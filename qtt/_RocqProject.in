@@ -1,8 +1,13 @@
--Q theories MetaRocq.QTT
+-R theories MetaRocq.QTT
 
 theories/QTTMult.v
 theories/QTTSyntax.v
 theories/QTTTyping.v
+theories/QTTMetatheory.v
+theories/QTTConvSound.v
 theories/QTTErasure.v
+theories/QTTErasureMulti.v
+theories/QTTSubjectReduction.v
+theories/QTTChecker.v
 theories/QTTConsistency.v
 theories/QTTAssumptions.v

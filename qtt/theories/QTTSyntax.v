@@ -18,7 +18,7 @@ From Stdlib Require Import List Bool Lia.
 Import ListNotations.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import BasicAst Universes Environment.
-From MetaRocq.PCUIC Require Import PCUICAst PCUICLiftSubst PCUICUnivSubst.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICLiftSubst PCUICUnivSubst PCUICCases PCUICSigmaCalculus.
 From MetaRocq.QTT Require Export QTTMult.
 
 Set Default Goal Selector "!".
@@ -409,4 +409,236 @@ Proof.
     f_equal; [| apply IHX].
     unfold forget_def, map_def_su; cbn.
     destruct p as [Hty Hbd]. f_equal; [apply Hty | apply Hbd].
+Qed.
+
+(** ** Spines, Unfolding, Iota Reduction, and Context Operations *)
+
+Record qapp_annot := mk_qapp_annot {
+  qaa_name : aname;
+  qaa_mult : mult;
+  qaa_sdom : sort;
+  qaa_scod : sort;
+  qaa_dom : qterm;
+  qaa_cod : qterm;
+  qaa_arg : qterm;
+}.
+
+Definition forget_app_annot (a : qapp_annot) : app_annot_ term :=
+  {| aa_name := a.(qaa_name);
+     aa_sdom := a.(qaa_sdom);
+     aa_scod := a.(qaa_scod);
+     aa_dom := forget a.(qaa_dom);
+     aa_cod := forget a.(qaa_cod);
+     aa_arg := forget a.(qaa_arg) |}.
+
+Fixpoint qmkApps (t : qterm) (l : list qapp_annot) : qterm :=
+  match l with
+  | [] => t
+  | a :: l' =>
+      qmkApps (qApp a.(qaa_name) a.(qaa_mult) a.(qaa_sdom) a.(qaa_scod)
+                    a.(qaa_dom) a.(qaa_cod) t a.(qaa_arg)) l'
+  end.
+
+Lemma forget_qmkApps t l :
+  forget (qmkApps t l) = mkApps (forget t) (List.map forget_app_annot l).
+Proof.
+  revert t. induction l as [| a l' IH]; intros t; cbn; [reflexivity |].
+  rewrite IH. reflexivity.
+Qed.
+
+Definition qfix_subst (l : list (qdef qterm)) : list qterm :=
+  let fix aux n :=
+    match n with
+    | 0 => []
+    | S n => qFix l n :: aux n
+    end
+  in aux #|l|.
+
+Lemma qfix_subst_length l : #|qfix_subst l| = #|l|.
+Proof.
+  unfold qfix_subst. generalize #|l| as n. induction n; cbn; auto.
+Qed.
+
+Lemma forget_qfix_subst l :
+  List.map forget (qfix_subst l) = fix_subst (List.map (forget_def forget) l).
+Proof.
+  unfold qfix_subst, fix_subst.
+  rewrite length_map.
+  generalize #|l| as n. induction n; cbn; [reflexivity | f_equal; exact IHn].
+Qed.
+
+Definition qunfold_fix (mfix : list (qdef qterm)) (idx : nat) : option (nat * qterm) :=
+  match nth_error mfix idx with
+  | Some d => Some (d.(qdef_rarg), qsubst0 (qfix_subst mfix) d.(qdef_body))
+  | None => None
+  end.
+
+Lemma forget_qunfold_fix mfix idx narg fn :
+  qunfold_fix mfix idx = Some (narg, fn) ->
+  unfold_fix (List.map (forget_def forget) mfix) idx = Some (narg, forget fn).
+Proof.
+  unfold qunfold_fix, unfold_fix.
+  rewrite nth_error_map.
+  destruct (nth_error mfix idx) as [d|]; [| discriminate].
+  cbn. intros Heq. injection Heq as <- <-.
+  f_equal. f_equal.
+  rewrite forget_qsubst0, forget_qfix_subst. reflexivity.
+Qed.
+
+Definition is_qconstructor (n : nat) (args : list qterm) : bool :=
+  match nth_error args n with
+  | Some (qConstruct _ _ _ _) => true
+  | _ => false
+  end.
+
+Lemma forget_is_qconstructor n args :
+  is_qconstructor n args = true ->
+  is_constructor n (List.map forget args) = true.
+Proof.
+  unfold is_qconstructor, is_constructor.
+  rewrite nth_error_map.
+  destruct (nth_error args n) as [a|]; [| discriminate].
+  destruct a; cbn; intro H; try discriminate.
+  reflexivity.
+Qed.
+
+Definition qiota_red (npar : nat) (args : list qterm) (br : qbranch qterm) : qterm :=
+  qsubst0 (List.rev (skipn npar args)) br.(qb_body).
+
+Definition context_no_lets (Δ : context) : bool :=
+  forallb (fun d => match d.(decl_body) with None => true | Some _ => false end) Δ.
+
+Lemma context_no_lets_assumption_context Δ :
+  context_no_lets Δ = true -> assumption_context Δ.
+Proof.
+  induction Δ as [| [na [b|] ty s] Δ' IH]; cbn; intro H; try discriminate.
+  - constructor.
+  - constructor. exact (IH H).
+Qed.
+
+Lemma expand_lets_k_no_lets Δ k t :
+  context_no_lets Δ = true ->
+  expand_lets_k Δ k t = t.
+Proof.
+  intros Hnl.
+  apply expand_lets_k_assumption_context.
+  apply context_no_lets_assumption_context. exact Hnl.
+Qed.
+
+Lemma assumption_context_subst_context s k Δ :
+  assumption_context Δ -> assumption_context (subst_context s k Δ).
+Proof.
+  induction 1.
+  - unfold subst_context, fold_context_k; constructor.
+  - rewrite subst_context_snoc; constructor; exact IHassumption_context.
+Qed.
+
+Lemma assumption_context_subst_instance u Δ :
+  assumption_context Δ -> assumption_context (subst_instance u Δ).
+Proof.
+  induction 1; cbn; constructor; exact IHassumption_context.
+Qed.
+
+Lemma forget_qiota_red npar p args br :
+  context_no_lets br.(qb_ctx) = true ->
+  forget (qiota_red npar args br) =
+  iota_red npar p (List.map forget args) (forget_branch forget br).
+Proof.
+  intros Hnl.
+  unfold qiota_red, iota_red, expand_lets.
+  rewrite forget_qsubst0, List.map_rev, skipn_map.
+  rewrite expand_lets_k_assumption_context; [reflexivity |].
+  unfold inst_case_branch_context, inst_case_context; cbn.
+  apply assumption_context_subst_context, assumption_context_subst_instance,
+        context_no_lets_assumption_context.
+  exact Hnl.
+Qed.
+
+(** Context lifting, substitution, and universe instantiation on [qcontext]. *)
+
+Definition qlift_decl (n k : nat) (d : qcontext_decl) : qcontext_decl :=
+  {| qd_name := d.(qd_name);
+     qd_mult := d.(qd_mult);
+     qd_sort := d.(qd_sort);
+     qd_body := option_map (qlift n k) d.(qd_body);
+     qd_type := qlift n k d.(qd_type) |}.
+
+Fixpoint qlift_ctx (n k : nat) (Γ : qcontext) : qcontext :=
+  match Γ with
+  | [] => []
+  | d :: Γ' => qlift_decl n (#|Γ'| + k) d :: qlift_ctx n k Γ'
+  end.
+
+Lemma qlift_ctx_length n k Γ : #|qlift_ctx n k Γ| = #|Γ|.
+Proof. induction Γ; cbn; auto. Qed.
+
+Lemma forget_qlift_ctx n k Γ :
+  forget_ctx (qlift_ctx n k Γ) = lift_context n k (forget_ctx Γ).
+Proof.
+  induction Γ as [| d Γ' IH].
+  - unfold lift_context, fold_context_k; reflexivity.
+  - cbn [qlift_ctx forget_ctx List.map].
+    change (forget_decl d :: List.map forget_decl Γ') with (forget_ctx Γ' ,, forget_decl d).
+    rewrite lift_context_snoc, <- IH.
+    unfold snoc. f_equal.
+    unfold forget_decl, qlift_decl, lift_decl, map_decl; cbn.
+    rewrite forget_ctx_length.
+    f_equal.
+    + destruct d.(qd_body); cbn; [f_equal; apply forget_qlift | reflexivity].
+    + apply forget_qlift.
+Qed.
+
+Definition qsubst_decl (s : list qterm) (k : nat) (d : qcontext_decl) : qcontext_decl :=
+  {| qd_name := d.(qd_name);
+     qd_mult := d.(qd_mult);
+     qd_sort := d.(qd_sort);
+     qd_body := option_map (qsubst s k) d.(qd_body);
+     qd_type := qsubst s k d.(qd_type) |}.
+
+Fixpoint qsubst_ctx (s : list qterm) (k : nat) (Γ : qcontext) : qcontext :=
+  match Γ with
+  | [] => []
+  | d :: Γ' => qsubst_decl s (#|Γ'| + k) d :: qsubst_ctx s k Γ'
+  end.
+
+Lemma qsubst_ctx_length s k Γ : #|qsubst_ctx s k Γ| = #|Γ|.
+Proof. induction Γ; cbn; auto. Qed.
+
+Lemma forget_qsubst_ctx s k Γ :
+  forget_ctx (qsubst_ctx s k Γ) = subst_context (List.map forget s) k (forget_ctx Γ).
+Proof.
+  induction Γ as [| d Γ' IH].
+  - unfold subst_context, fold_context_k; reflexivity.
+  - cbn [qsubst_ctx forget_ctx List.map].
+    rewrite subst_context_snoc.
+    unfold snoc. f_equal; [| exact IH].
+    unfold forget_decl, qsubst_decl, subst_decl, map_decl; cbn.
+    rewrite forget_ctx_length.
+    f_equal.
+    + destruct d.(qd_body); cbn; [f_equal; apply forget_qsubst | reflexivity].
+    + apply forget_qsubst.
+Qed.
+
+Definition qsubst_instance_decl (u : Instance.t) (d : qcontext_decl) : qcontext_decl :=
+  {| qd_name := d.(qd_name);
+     qd_mult := d.(qd_mult);
+     qd_sort := subst_instance_sort u d.(qd_sort);
+     qd_body := option_map (qsubst_instance u) d.(qd_body);
+     qd_type := qsubst_instance u d.(qd_type) |}.
+
+Definition qsubst_instance_ctx (u : Instance.t) (Γ : qcontext) : qcontext :=
+  List.map (qsubst_instance_decl u) Γ.
+
+Lemma qsubst_instance_ctx_length u Γ : #|qsubst_instance_ctx u Γ| = #|Γ|.
+Proof. unfold qsubst_instance_ctx. apply length_map. Qed.
+
+Lemma forget_qsubst_instance_ctx u Γ :
+  forget_ctx (qsubst_instance_ctx u Γ) = subst_instance u (forget_ctx Γ).
+Proof.
+  induction Γ as [| d Γ' IH]; cbn; [reflexivity |].
+  f_equal; [| exact IH].
+  unfold forget_decl, qsubst_instance_decl, map_decl_su; cbn.
+  f_equal.
+  - destruct d.(qd_body); cbn; [f_equal; apply forget_qsubst_instance | reflexivity].
+  - apply forget_qsubst_instance.
 Qed.

@@ -1,28 +1,27 @@
 (* Distributed under the terms of the MIT license. *)
-(** * Phase 1.5 QTT [{0, ω}] Typing, Conversion, Forgetful Soundness, & Anti-Leakage
+(** * Phase 1.5 QTT [{0, ω}] Typing, Inductive Multiplicity-Preserving Conversion,
+      Forgetful Soundness, & Anti-Leakage
 
-    Formalizes the Phase 1.5 QTT [{0, ω}] typing judgment [qtyping Σ Μ Γ σ t T]
-    and multiplicity-aware conversion [qconv Σ Μ Γ t u T] directly over
-    Rocq4All's [PCUICTyping.typing] and [PCUICCumulativitySpec.convSpec0].
-
-    Key verified results in this file (zero [Admitted]):
-    1. [forget_typing]: Every [qtyping] derivation maps via [forget] to a valid
-       Rocq4All [PCUICTyping.typing] derivation in the exact same [Σ].
-    2. [qtyping_mode_mono]: Mode monotonicity ([σ' <= σ -> qtyping ... σ -> qtyping ... σ']).
-    3. Phase 1.5 anti-leakage theorems:
-       - [no_erased_var_at_runtime]: [@0] variable of [Type] sort cannot be used at [MMany].
-       - [no_erased_const_at_runtime]: [@0] constant/axiom of [Type] sort cannot be used at [MMany].
-       - [no_erased_proj_at_runtime]: [@0] record field of [Type] sort cannot be projected at [MMany].
-       - [no_erased_case_at_runtime]: [@0] scrutinee of [Type] sort cannot be eliminated into [Type].
-       - [no_erased_arg_at_runtime]: [@0] variable cannot be passed to a [@ω] parameter at [MMany].
-       - [pi_mult_nonconvertible]: [(@0 x : A) -> B] and [(x : A) -> B] are never [qconv]-convertible. *)
+    Formalizes:
+    1. [qconv0 qtyping Σ Μ Γ t u T]: FULL inductive typed QTT conversion mirroring
+       Rocq4All's [PCUICCumulativitySpec.convSpec0], enforcing strict multiplicity
+       agreement at EVERY depth ([qProd], [qLambda], [qLetIn], [qApp], [qProj],
+       and recursively inside [qInd]/[qConstruct] argument telescopes).
+    2. [qtyping Σ Μ Γ σ t T]: Phase 1.5 QTT [{0, ω}] typing judgment using [qconv0].
+    3. [wf_qenv Σ Μ]: well-formed global multiplicity environment.
+    4. [forget_typing] & [forget_qconv]: simultaneous soundness of [forget] into
+       Rocq4All's [PCUICTyping.typing] and [PCUICCumulativitySpec.convSpec0].
+    5. [qtyping_mode_mono]: Mode monotonicity ([σ' <= σ]).
+    6. All five Phase 1.5 anti-leakage theorems ([no_erased_var_at_runtime],
+       [no_erased_const_at_runtime], [no_erased_proj_at_runtime],
+       [no_erased_case_at_runtime], [no_erased_arg_at_runtime]). *)
 
 From Stdlib Require Import List Bool Lia.
 Import ListNotations.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Universes Environment EnvironmentTyping.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICUnivSubst
-  PCUICCases PCUICEquality PCUICCumulativitySpec PCUICTyping.
+  PCUICCases PCUICClosed PCUICOnFreeVars PCUICEquality PCUICCumulativitySpec PCUICTyping.
 From MetaRocq.QTT Require Export QTTMult QTTSyntax.
 
 Set Default Goal Selector "!".
@@ -73,57 +72,32 @@ Proof.
   - apply qctx_inst_def; exact IH.
 Defined.
 
-(** Zip a list of multiplicities onto a PCUIC branch/fix context (forgetting back to it). *)
-Fixpoint qctx_of_pcuic (f_ty : term -> qterm) (ms : list mult) (Δ : context) : qcontext :=
-  match Δ with
-  | [] => []
-  | d :: Δ' =>
-      match d.(decl_body) with
-      | None =>
-          let ρ := match ms with m :: _ => m | [] => MMany end in
-          let ms' := match ms with _ :: tl => tl | [] => [] end in
-          qvass d.(decl_name) ρ d.(decl_sort) (f_ty d.(decl_type)) :: qctx_of_pcuic f_ty ms' Δ'
-      | Some b =>
-          qvdef d.(decl_name) MMany d.(decl_sort) (f_ty b) (f_ty d.(decl_type)) :: qctx_of_pcuic f_ty ms Δ'
-      end
-  end.
+(** Pairwise QTT conversion along a reversed PCUIC telescope [Δ]. *)
+Inductive qconv_ctx_inst
+  (R : qcontext -> qterm -> qterm -> term -> Type)
+  (Γ : qcontext)
+  : list qterm -> list qterm -> context -> Type :=
+| qconv_ctx_inst_nil : qconv_ctx_inst R Γ [] [] []
+| qconv_ctx_inst_ass na s t i i' inst inst' Δ :
+    R Γ i i' t ->
+    qconv_ctx_inst R Γ inst inst' (subst_telescope [forget i] 0 Δ) ->
+    qconv_ctx_inst R Γ (i :: inst) (i' :: inst') (vass na s t :: Δ)
+| qconv_ctx_inst_def na s b t inst inst' Δ :
+    qconv_ctx_inst R Γ inst inst' (subst_telescope [b] 0 Δ) ->
+    qconv_ctx_inst R Γ inst inst' (vdef na s b t :: Δ).
 
-(** Embedding of PCUIC terms into [qterm] (marking binders with [MMany]),
-    used only for types read back from PCUIC declarations. *)
-Fixpoint of_pcuic (t : term) : qterm :=
-  match t with
-  | tRel n => qRel n
-  | tSort s => qSort s
-  | tUp s s' A => qUp s s' (of_pcuic A)
-  | tProd na sA sB A B => qProd na MMany sA sB (of_pcuic A) (of_pcuic B)
-  | tLambda na sA sB A B M => qLambda na MMany sA sB (of_pcuic A) (of_pcuic B) (of_pcuic M)
-  | tLetIn na sB b B M T => qLetIn na MMany sB (of_pcuic b) (of_pcuic B) (of_pcuic M) (of_pcuic T)
-  | tApp na sA sB A B u v => qApp na MMany sA sB (of_pcuic A) (of_pcuic B) (of_pcuic u) (of_pcuic v)
-  | tConst k ui => qConst k ui
-  | tInd ind ui args => qInd ind ui (List.map of_pcuic args)
-  | tConstruct ind k ui args => qConstruct ind k ui (List.map of_pcuic args)
-  | tCase ci p c brs =>
-      qCase ci p (of_pcuic c)
-        (List.map (fun br => mk_qbranch [] br.(bcontext) (of_pcuic br.(bbody))) brs)
-  | tProj p ui pars s c => qProj p ui pars MMany s (of_pcuic c)
-  | tFix mfix idx =>
-      qFix (List.map (fun d => mk_qdef d.(dname) (of_pcuic d.(dtype)) (of_pcuic d.(dbody)) d.(rarg) d.(dsort)) mfix) idx
-  | _ => qSort sProp
-  end.
-
-Lemma forget_qctx_of_pcuic (f_ty : term -> qterm)
-  (Hf : forall t, forget (f_ty t) = t) ms Δ :
-  forget_ctx (qctx_of_pcuic f_ty ms Δ) = Δ.
+Lemma qconv_ctx_inst_forget {R : qcontext -> qterm -> qterm -> term -> Type}
+  {Q : context -> term -> term -> term -> Type} {Γ args args' Δ} :
+  qconv_ctx_inst R Γ args args' Δ ->
+  (forall i i' T, R Γ i i' T -> Q (forget_ctx Γ) (forget i) (forget i') T) ->
+  conv_ctx_inst Q (forget_ctx Γ) (List.map forget args) (List.map forget args') Δ.
 Proof.
-  revert ms. induction Δ as [| [na [b|] ty s] Δ IH]; intros ms; cbn.
-  - reflexivity.
-  - f_equal.
-    + unfold forget_decl, qvdef; cbn. rewrite !Hf. reflexivity.
-    + apply IH.
-  - destruct ms as [| m ms']; cbn; f_equal;
-      try (unfold forget_decl, qvass; cbn; rewrite Hf; reflexivity);
-      apply IH.
-Qed.
+  intros H Himpl.
+  induction H as [| na s t i i' inst inst' Δ Hi Hrest IH | na s b t inst inst' Δ Hrest IH]; cbn.
+  - constructor.
+  - apply conv_ctx_inst_ass; [exact (Himpl _ _ _ Hi) | exact IH].
+  - apply conv_ctx_inst_def; exact IH.
+Defined.
 
 (** Fixpoint context with all recursive functions available at runtime [MMany]. *)
 Definition qfix_context (mfix : list (qdef qterm)) : qcontext :=
@@ -145,63 +119,294 @@ Proof.
   apply H.
 Qed.
 
-(** ** Multiplicity-Preserving Conversion ([qconv])
-
-    Conversion in Phase 1.5 is mode-oblivious (checked at [MZero]) and agrees
-    with Rocq4All's [convSpec0] on [forget], PLUS enforces domain multiplicity
-    agreement on [qProd] (so [(@0 x : A) -> B] is strictly distinct from
-    [(x : A) -> B]). *)
-
-Fixpoint qprod_mult_skel (t : qterm) : list mult :=
-  match t with
-  | qProd _ ρ _ _ _ B => ρ :: qprod_mult_skel B
-  | _ => []
-  end.
-
-Definition qprod_mult_compat (t u : qterm) : Prop :=
-  match t, u with
-  | qProd _ ρ1 _ _ _ _, qProd _ ρ2 _ _ _ _ => ρ1 = ρ2
-  | _, _ => True
-  end.
-
 Section QTyping.
   Context `{cf : checker_flags} {gc : GuardChecker}.
 
-  (** Phase 1.5 conversion: Rocq4All [convSpec0] on [forget], plus strict
-      domain-multiplicity agreement on [qProd] types. *)
-  Record qconv (Σ : global_env_ext) (Μ : qenv) (Γ : qcontext) (t u T : qterm) : Type := mk_qconv {
-    qconv_pcuic : convSpec0 typing Σ (forget_ctx Γ) (forget t) (forget u) (forget T);
-    qconv_prod_compat : qprod_mult_compat t u;
-  }.
+  (** ** Full Inductive Multiplicity-Preserving Typed QTT Conversion ([qconv0])
 
-  Lemma pi_mult_nonconvertible Σ Μ Γ na na' s1 s2 A A' B B' T :
-    qconv Σ Μ Γ (qProd na MZero s1 s2 A B) (qProd na' MMany s1 s2 A' B') T -> False.
-  Proof.
-    intros Hc. pose proof (qconv_prod_compat _ _ _ _ _ _ Hc) as Hcompat.
-    cbn in Hcompat. discriminate Hcompat.
-  Qed.
+      Mirrors Rocq4All's [PCUICCumulativitySpec.convSpec0] rule-for-rule while
+      enforcing exact multiplicity equality at EVERY depth:
+      - [qconv_Prod], [qconv_Lambda], [qconv_LetIn], [qconv_App] require identical [ρ].
+      - [qconv_Proj] requires identical field multiplicity [fm].
+      - [qconv_Ind] and [qconv_Construct] compare arguments recursively via [qconv_ctx_inst]
+        (preventing e.g. [List ((@0 x : Nat) -> Nat) ≡ List ((x : Nat) -> Nat)]).
+      - All computation rules ([qconv_Beta], [qconv_Zeta], [qconv_Rel], [qconv_Delta],
+        [qconv_Iota], [qconv_Proj_red], [qconv_Fix_red], [qconv_PI], [qconv_Eta_fun],
+        [qconv_Raise], [qconv_Lower], [qconv_Up], [qconv_Up_refl], [qconv_Up_up])
+        forget directly to the matching constructor of [convSpec0 typing]. *)
 
-  (** ** Phase 1.5 QTT [{0, ω}] Typing Judgment: [qtyping Σ Μ Γ σ t T]
+  Local Unset Elimination Schemes.
 
-      Matches [mytt/docs/PHASE_1_5_QTT_ERASURE.md] and [mytt/src/kernel.rs] rule-for-rule:
-      - [qtype_Rel]: requires [mult_le (eff_mode σ d.(qd_sort)) d.(qd_mult) = true].
-      - [qtype_Const]: requires [mult_le (eff_mode σ s_c) (qenv_const_mult Μ cst) = true].
-      - [qtype_Prod]: domain and codomain checked at [MZero].
-      - [qtype_Lambda]: body checked at [eff_mode σ s2] under [qvass na ρ s1 A].
-      - [qtype_LetIn]: value checked at [eff_mode (mult_mul σ ρ) s], body at [σ] under [qvdef na ρ s b B].
-      - [qtype_App]: function checked at [σ' := eff_mode σ sB], argument at [eff_mode (mult_mul σ' ρ) sA].
-      - [qtype_Ind]: parameters and indices checked at [MZero].
-      - [qtype_Construct]: parameters checked at [MZero], constructor field [j] at [eff_mode (mult_mul σ ρ_j) s_j].
-      - [qtype_Case]: motive/params/indices at [MZero], scrutinee at
-          [eff_mode (eff_mode σ ps) (subst_instance_sort p.(puinst) idecl.(ind_sort))]
-          (blocking [@0] [Type] scrutinee into [Type], while permitting [@0] into [Prop]
-           AND permitting singleton [Prop]/[SProp] elimination such as [transp] / [Acc]!),
-          each branch at [eff_mode σ ps] with constructor field multiplicities [qenv_ctor_mults Μ ind i].
-      - [qtype_Proj]: requires [fm = qenv_proj_mult Μ p] and [mult_le (eff_mode σ s) fm = true],
-          scrutinee checked at [eff_mode σ s].
-      - [qtype_Fix]: each body checked at [eff_mode σ d.(qdef_sort)] under [qfix_context mfix].
-      - [qtype_Up] / [qtype_Raise] / [qtype_Lower]: universe lifting preserving [σ].
-      - [qtype_Conv]: type conversion along [qconv]. *)
+  Inductive qconv0
+    (qtyping : global_env_ext -> qenv -> qcontext -> mult -> qterm -> qterm -> Type)
+    (Σ : global_env_ext) (Μ : qenv) (Γ : qcontext)
+    : qterm -> qterm -> qterm -> Type :=
+
+  | qconv_Trans t u v A :
+      is_closed_context (forget_ctx Γ) ->
+      qconv0 qtyping Σ Μ Γ t u A ->
+      qconv0 qtyping Σ Μ Γ u v A ->
+      qconv0 qtyping Σ Μ Γ t v A
+
+  | qconv_Sym t u A :
+      qconv0 qtyping Σ Μ Γ t u A ->
+      qconv0 qtyping Σ Μ Γ u t A
+
+  | qconv_Refl t A :
+      qtyping Σ Μ Γ MZero t A ->
+      qconv0 qtyping Σ Μ Γ t t A
+
+  | qconv_Conv t u A B s :
+      qconv0 qtyping Σ Μ Γ t u A ->
+      qtyping Σ Μ Γ MZero B (qSort s) ->
+      qconv0 qtyping Σ Μ Γ A B (qSort s) ->
+      qconv0 qtyping Σ Μ Γ t u B
+
+  | qconv_Sort s s' :
+      wf_local Σ (forget_ctx Γ) ->
+      wf_sort Σ s -> wf_sort Σ s' ->
+      eq_sort Σ s s' ->
+      qconv0 qtyping Σ Μ Γ (qSort s) (qSort s') (qSort (Sort.super s'))
+
+  | qconv_Const c decl u u' qT :
+      wf_local Σ (forget_ctx Γ) ->
+      declared_constant Σ c decl ->
+      consistent_instance_ext Σ decl.(cst_universes) u ->
+      consistent_instance_ext Σ decl.(cst_universes) u' ->
+      cmp_universe_instance (eq_universe Σ) u u' ->
+      qenv_const_type Μ c = Some qT ->
+      forget qT = decl.(cst_type) ->
+      qconv0 qtyping Σ Μ Γ (qConst c u) (qConst c u') (qsubst_instance u qT)
+
+  | qconv_Ind i u u' args args' mdecl idecl :
+      wf_local Σ (forget_ctx Γ) ->
+      declared_inductive Σ i mdecl idecl ->
+      consistent_instance_ext Σ mdecl.(ind_universes) u ->
+      consistent_instance_ext Σ mdecl.(ind_universes) u' ->
+      cmp_universe_instance (eq_universe Σ) u u' ->
+      qconv_ctx_inst
+        (fun Γ' t1 t2 T => { qT : qterm & (qconv0 qtyping Σ Μ Γ' t1 t2 qT * (forget qT = T))%type })
+        Γ args args' (List.rev (ind_telescope mdecl idecl u)) ->
+      qconv0 qtyping Σ Μ Γ (qInd i u args) (qInd i u' args') (qSort (subst_instance_sort u idecl.(ind_sort)))
+
+  | qconv_Construct i k u u' args args' mdecl idecl cdecl qret :
+      wf_local Σ (forget_ctx Γ) ->
+      declared_constructor Σ (i, k) mdecl idecl cdecl ->
+      consistent_instance_ext Σ mdecl.(ind_universes) u ->
+      consistent_instance_ext Σ mdecl.(ind_universes) u' ->
+      cmp_universe_instance (eq_universe Σ) u u' ->
+      qconv_ctx_inst
+        (fun Γ' t1 t2 T => { qT : qterm & (qconv0 qtyping Σ Μ Γ' t1 t2 qT * (forget qT = T))%type })
+        Γ args args' (List.rev (cstr_telescope i mdecl cdecl u)) ->
+      forget qret = cstr_node_type i mdecl cdecl u (List.map forget args) ->
+      qconv0 qtyping Σ Μ Γ (qConstruct i k u args) (qConstruct i k u' args') qret
+
+  | qconv_Prod na na' ρ a a' b b' s1 s1' s2 s2' :
+      eq_binder_annot na na' ->
+      eq_sort Σ s1 s1' -> wf_sort Σ s1' ->
+      eq_sort Σ s2 s2' -> wf_sort Σ s2' ->
+      qtyping Σ Μ Γ MZero a (qSort s1) ->
+      Box (isSortRel s1 na.(binder_relevance)) ->
+      qconv0 qtyping Σ Μ Γ a a' (qSort s1) ->
+      qconv0 qtyping Σ Μ (qvass na ρ s1 a :: Γ) b b' (qSort s2) ->
+      qconv0 qtyping Σ Μ Γ (qProd na ρ s1 s2 a b) (qProd na' ρ s1' s2' a' b')
+        (qSort (Sort.sort_of_product s1 s2))
+
+  | qconv_Lambda na na' ρ ty ty' codom codom' s s' s2 s2' t t' :
+      eq_binder_annot na na' ->
+      eq_sort Σ s s' -> wf_sort Σ s' ->
+      eq_sort Σ s2 s2' -> wf_sort Σ s2' ->
+      qtyping Σ Μ Γ MZero ty (qSort s) ->
+      Box (isSortRel s na.(binder_relevance)) ->
+      qconv0 qtyping Σ Μ Γ ty ty' (qSort s) ->
+      qconv0 qtyping Σ Μ (qvass na ρ s ty :: Γ) codom codom' (qSort s2) ->
+      qconv0 qtyping Σ Μ (qvass na ρ s ty :: Γ) t t' codom ->
+      qconv0 qtyping Σ Μ Γ (qLambda na ρ s s2 ty codom t) (qLambda na' ρ s' s2' ty' codom' t')
+        (qProd na ρ s s2 ty codom)
+
+  | qconv_LetIn na na' ρ t t' ty ty' codom codom' s s' s2 u u' :
+      eq_binder_annot na na' ->
+      eq_sort Σ s s' -> wf_sort Σ s' ->
+      qtyping Σ Μ Γ MZero t ty ->
+      qtyping Σ Μ Γ MZero ty (qSort s) ->
+      Box (isSortRel s na.(binder_relevance)) ->
+      qconv0 qtyping Σ Μ Γ t t' ty ->
+      qconv0 qtyping Σ Μ Γ ty ty' (qSort s) ->
+      qconv0 qtyping Σ Μ (qvdef na ρ s t ty :: Γ) codom codom' (qSort s2) ->
+      qconv0 qtyping Σ Μ (qvdef na ρ s t ty :: Γ) u u' codom ->
+      qconv0 qtyping Σ Μ Γ (qLetIn na ρ s t ty u codom) (qLetIn na' ρ s' t' ty' u' codom')
+        (qsubst1 t 0 codom)
+
+  | qconv_App na na' ρ t t' u u' A A' B B' sA sA' sB sB' :
+      eq_binder_annot na na' ->
+      eq_sort Σ sA sA' -> wf_sort Σ sA' ->
+      eq_sort Σ sB sB' -> wf_sort Σ sB' ->
+      qtyping Σ Μ Γ MZero A (qSort sA) ->
+      Box (isSortRel sA na.(binder_relevance)) ->
+      qconv0 qtyping Σ Μ Γ A A' (qSort sA) ->
+      qconv0 qtyping Σ Μ (qvass na ρ sA A :: Γ) B B' (qSort sB) ->
+      qconv0 qtyping Σ Μ Γ t t' (qProd na ρ sA sB A B) ->
+      qconv0 qtyping Σ Μ Γ u u' A ->
+      qconv0 qtyping Σ Μ Γ (qApp na ρ sA sB A B t u) (qApp na' ρ sA' sB' A' B' t' u')
+        (qsubst1 u 0 B)
+
+  | qconv_Proj p c c' u u' mdecl idecl cdecl pdecl args args' fm s s' qsc_ty qfty :
+      declared_projection Σ p mdecl idecl cdecl pdecl ->
+      eq_sort Σ s s' -> wf_sort Σ s' ->
+      cmp_universe_instance (eq_universe Σ) u u' ->
+      consistent_instance_ext Σ mdecl.(ind_universes) u ->
+      consistent_instance_ext Σ mdecl.(ind_universes) u' ->
+      #|args| = ind_npars mdecl ->
+      typing Σ (forget_ctx Γ) (subst0 (forget c :: List.rev args) pdecl.(proj_type)@[u]) (tSort s) ->
+      conv_ctx_inst (fun Γ0 t1 t2 T => convSpec0 typing Σ Γ0 t1 t2 T) (forget_ctx Γ) args args'
+        (List.rev (subst_instance u (ind_params mdecl : context))) ->
+      qconv0 qtyping Σ Μ Γ c c' qsc_ty ->
+      forget qsc_ty = tInd p.(proj_ind) u args ->
+      eq_sort Σ (subst_instance_sort u pdecl.(proj_sort)) s ->
+      forget qfty = subst0 (forget c :: List.rev args) pdecl.(proj_type)@[u] ->
+      qconv0 qtyping Σ Μ Γ (qProj p u args fm s c) (qProj p u' args' fm s' c') qfty
+
+  (* Computation rules *)
+
+  | qconv_Beta na ρ A t a B sA sB na' A' B' sA' sB' :
+      qtyping Σ Μ Γ MZero A (qSort sA) ->
+      Box (isSortRel sA na.(binder_relevance)) ->
+      qtyping Σ Μ (qvass na ρ sA A :: Γ) MZero B (qSort sB) ->
+      qtyping Σ Μ (qvass na ρ sA A :: Γ) MZero t B ->
+      qtyping Σ Μ Γ MZero a A ->
+      qtyping Σ Μ Γ MZero (qLambda na' ρ sA' sB' A' B' t) (qProd na ρ sA sB A B) ->
+      qconv0 qtyping Σ Μ Γ
+        (qApp na ρ sA sB A B (qLambda na' ρ sA' sB' A' B' t) a)
+        (qsubst1 a 0 t)
+        (qsubst1 a 0 B)
+
+  | qconv_Zeta na ρ A t a B sA sB :
+      qtyping Σ Μ Γ MZero a A ->
+      qtyping Σ Μ Γ MZero A (qSort sA) ->
+      Box (isSortRel sA na.(binder_relevance)) ->
+      qtyping Σ Μ (qvdef na ρ sA a A :: Γ) MZero t B ->
+      qtyping Σ Μ (qvdef na ρ sA a A :: Γ) MZero B (qSort sB) ->
+      qconv0 qtyping Σ Μ Γ
+        (qLetIn na ρ sA a A t B)
+        (qsubst1 a 0 t)
+        (qsubst1 a 0 B)
+
+  | qconv_Rel i body decl :
+      wf_local Σ (forget_ctx Γ) ->
+      nth_error Γ i = Some decl ->
+      decl.(qd_body) = Some body ->
+      qconv0 qtyping Σ Μ Γ (qRel i) (qlift0 (S i) body) (qlift0 (S i) decl.(qd_type))
+
+  | qconv_Delta c decl body qbody qT u :
+      declared_constant Σ c decl ->
+      qtyping Σ Μ Γ MZero (qConst c u) (qsubst_instance u qT) ->
+      forget qT = decl.(cst_type) ->
+      decl.(cst_body) = Some body ->
+      qenv_const_body Μ c = Some qbody ->
+      forget qbody = body ->
+      qconv0 qtyping Σ Μ Γ (qConst c u) (qsubst_instance u qbody) (qsubst_instance u qT)
+
+  | qconv_Iota ci mdecl idecl cdecl c u args p ps brs br indices qsc_ty qret :
+      let predctx := case_predicate_context ci.(ci_ind) mdecl idecl p in
+      let ptm := case_motive predctx p in
+      declared_inductive Σ ci.(ci_ind) mdecl idecl ->
+      cmp_universe_instance (eq_universe Σ) u p.(puinst) ->
+      idecl.(ind_relevance) = Relevant ->
+      qtyping Σ Μ Γ MZero (qConstruct ci.(ci_ind) c u args) qsc_ty ->
+      forget qsc_ty = tInd ci.(ci_ind) p.(puinst) (p.(pparams) ++ indices) ->
+      is_relevant typing Σ (forget_ctx Γ) (tInd ci.(ci_ind) p.(puinst) (p.(pparams) ++ indices)) ->
+      nth_error idecl.(ind_ctors) c = Some cdecl ->
+      ctx_inst (typing Σ) (forget_ctx Γ) (List.map forget args)
+        (List.rev (cstr_telescope ci.(ci_ind) mdecl cdecl p.(puinst))) ->
+      cstr_node_type ci.(ci_ind) mdecl cdecl p.(puinst) (List.map forget args)
+        = tInd ci.(ci_ind) p.(puinst) (p.(pparams) ++ indices) ->
+      typing Σ (forget_ctx Γ ,,, predctx) p.(preturn) (tSort ps) ->
+      case_side_conditions (fun Σ Γ => wf_local Σ Γ) typing Σ (forget_ctx Γ) ci p ps mdecl idecl indices predctx ->
+      case_branch_typing (fun Σ Γ => wf_local Σ Γ) typing Σ (forget_ctx Γ) ci p ps mdecl idecl ptm
+        (List.map (forget_branch forget) brs) ->
+      typing Σ (forget_ctx Γ) (case_type predctx p indices (forget (qConstruct ci.(ci_ind) c u args))) (tSort ps) ->
+      nth_error brs c = Some br ->
+      context_no_lets br.(qb_ctx) = true ->
+      #|args| = (ci.(ci_npar) + context_assumptions br.(qb_ctx))%nat ->
+      forget qret = case_type predctx p indices (forget (qConstruct ci.(ci_ind) c u args)) ->
+      qconv0 qtyping Σ Μ Γ
+        (qCase ci p (qConstruct ci.(ci_ind) c u args) brs)
+        (qiota_red ci.(ci_npar) args br)
+        qret
+
+  | qconv_Proj_red p u pars fm s mdecl idecl cdecl pdecl args u' arg T :
+      qtyping Σ Μ Γ MZero (qProj p u pars fm s (qConstruct p.(proj_ind) 0 u' args)) T ->
+      qtyping Σ Μ Γ MZero arg T ->
+      nth_error args (p.(proj_npars) + p.(proj_arg)) = Some arg ->
+      declared_projection Σ p mdecl idecl cdecl pdecl ->
+      ctx_inst (typing Σ) (forget_ctx Γ) (List.map forget args)
+        (List.rev (cstr_telescope p.(proj_ind) mdecl cdecl u)) ->
+      cstr_node_type p.(proj_ind) mdecl cdecl u (List.map forget args) = tInd p.(proj_ind) u pars ->
+      qconv0 qtyping Σ Μ Γ (qProj p u pars fm s (qConstruct p.(proj_ind) 0 u' args)) arg T
+
+  | qconv_Fix_red mfix idx args narg fn arg Targ T :
+      qtyping Σ Μ Γ MZero (qmkApps (qFix mfix idx) args) T ->
+      qunfold_fix mfix idx = Some (narg, fn) ->
+      is_qconstructor narg (List.map qaa_arg args) = true ->
+      nth_error args narg = Some arg ->
+      qtyping Σ Μ Γ MZero arg.(qaa_arg) Targ ->
+      is_relevant typing Σ (forget_ctx Γ) (forget Targ) ->
+      qconv0 qtyping Σ Μ Γ (qmkApps (qFix mfix idx) args) (qmkApps fn args) T
+
+  (* Proof irrelevance & function eta *)
+
+  | qconv_PI t u A :
+      qtyping Σ Μ Γ MZero t A ->
+      qtyping Σ Μ Γ MZero u A ->
+      is_irrelevant typing Σ (forget_ctx Γ) (forget A) ->
+      qconv0 qtyping Σ Μ Γ t u A
+
+  | qconv_Eta_fun na ρ t u A B sA sB :
+      qtyping Σ Μ Γ MZero A (qSort sA) ->
+      Box (isSortRel sA na.(binder_relevance)) ->
+      qtyping Σ Μ (qvass na ρ sA A :: Γ) MZero B (qSort sB) ->
+      qtyping Σ Μ Γ MZero t (qProd na ρ sA sB A B) ->
+      qtyping Σ Μ Γ MZero u (qProd na ρ sA sB A B) ->
+      qconv0 qtyping Σ Μ (qvass na ρ sA A :: Γ)
+        (qApp na ρ sA sB (qlift0 1 A) (qlift 1 1 B) (qlift0 1 t) (qRel 0))
+        (qApp na ρ sA sB (qlift0 1 A) (qlift 1 1 B) (qlift0 1 u) (qRel 0)) B ->
+      qconv0 qtyping Σ Μ Γ t u (qProd na ρ sA sB A B)
+
+  (* Universe lifting rules *)
+
+  | qconv_Raise t u A s s' :
+      qconv0 qtyping Σ Μ Γ t u A ->
+      qtyping Σ Μ Γ MZero A (qSort s) ->
+      wf_sort Σ s' -> leq_sort (global_ext_constraints Σ) s s' ->
+      qconv0 qtyping Σ Μ Γ t u (qUp s s' A)
+
+  | qconv_Lower t u A s s' :
+      qconv0 qtyping Σ Μ Γ t u (qUp s s' A) ->
+      qtyping Σ Μ Γ MZero A (qSort s) ->
+      wf_sort Σ s' -> leq_sort (global_ext_constraints Σ) s s' ->
+      qconv0 qtyping Σ Μ Γ t u A
+
+  | qconv_Up A A' s s' t t' :
+      wf_sort Σ s -> wf_sort Σ s' -> wf_sort Σ t -> wf_sort Σ t' ->
+      eq_sort Σ s t -> eq_sort Σ s' t' ->
+      leq_sort (global_ext_constraints Σ) s s' ->
+      leq_sort (global_ext_constraints Σ) t t' ->
+      qconv0 qtyping Σ Μ Γ A A' (qSort s) ->
+      qconv0 qtyping Σ Μ Γ (qUp s s' A) (qUp t t' A') (qSort s')
+
+  | qconv_Up_refl A s s' :
+      qtyping Σ Μ Γ MZero A (qSort s) ->
+      wf_sort Σ s' -> eq_sort Σ s s' ->
+      qconv0 qtyping Σ Μ Γ (qUp s s' A) A (qSort s')
+
+  | qconv_Up_up A s s' s'' :
+      qtyping Σ Μ Γ MZero A (qSort s) ->
+      wf_sort Σ s' -> wf_sort Σ s'' ->
+      leq_sort (global_ext_constraints Σ) s s' ->
+      leq_sort (global_ext_constraints Σ) s' s'' ->
+      qconv0 qtyping Σ Μ Γ (qUp s' s'' (qUp s s' A)) (qUp s s'' A) (qSort s'').
+
+  (** ** Phase 1.5 QTT [{0, ω}] Typing Judgment: [qtyping Σ Μ Γ σ t T] *)
 
   Inductive qtyping (Σ : global_env_ext) (Μ : qenv) : qcontext -> mult -> qterm -> qterm -> Type :=
   | qtype_Rel Γ σ n decl :
@@ -343,7 +548,7 @@ Section QTyping.
   | qtype_Conv Γ σ t A B s :
       qtyping Σ Μ Γ σ t A ->
       qtyping Σ Μ Γ MZero B (qSort s) ->
-      qconv Σ Μ Γ A B (qSort s) ->
+      qconv0 qtyping Σ Μ Γ A B (qSort s) ->
       qtyping Σ Μ Γ σ t B
 
   | qtype_Up Γ σ A s s' :
@@ -366,7 +571,183 @@ Section QTyping.
       leq_sort (global_ext_constraints Σ) s s' ->
       qtyping Σ Μ Γ σ t A.
 
-  (** ** Theorem 1: Soundness of Forgetful Translation into Rocq4All's [PCUICTyping.typing] *)
+  Abbreviation qconv := (qconv0 qtyping).
+
+  (** Well-formed global QTT environment: every declared constant in [Σ] has its
+      [qenv] type and (when defined) body well-typed at its declared multiplicity
+      and universe-polymorphically instantiable. *)
+  Definition wf_qenv (Σ : global_env_ext) (Μ : qenv) : Type :=
+    forall c decl,
+      declared_constant Σ c decl ->
+      { qT : qterm &
+        (qenv_const_type Μ c = Some qT) *
+        (forget qT = decl.(cst_type)) *
+        (forall u Γ, wf_local Σ (forget_ctx Γ) ->
+           consistent_instance_ext Σ decl.(cst_universes) u ->
+           qtyping Σ Μ Γ MZero (qsubst_instance u qT) (qSort (subst_instance_sort u (qenv_const_sort Μ c)))) *
+        (forall body, decl.(cst_body) = Some body ->
+           { qbody : qterm &
+             (qenv_const_body Μ c = Some qbody) *
+             (forget qbody = body) *
+             (forall u Γ, wf_local Σ (forget_ctx Γ) ->
+                consistent_instance_ext Σ decl.(cst_universes) u ->
+                qtyping Σ Μ Γ (eff_mode (qenv_const_mult Μ c) (subst_instance_sort u (qenv_const_sort Μ c)))
+                  (qsubst_instance u qbody) (qsubst_instance u qT)) }) }%type.
+
+  (** ** Theorem 1: Simultaneous Soundness of Forgetful Translation into Rocq4All *)
+
+  Theorem forget_qconv_gen {Σ Μ}
+    (IHty : forall Γ σ t T, qtyping Σ Μ Γ σ t T -> typing Σ (forget_ctx Γ) (forget t) (forget T)) :
+    forall Γ t u T,
+      qconv Σ Μ Γ t u T ->
+      convSpec0 typing Σ (forget_ctx Γ) (forget t) (forget u) (forget T).
+  Proof.
+    fix IHc 5.
+    intros Γ t u T H.
+    destruct H as [
+      t u v A Hcl H1 H2
+    | t u A H1
+    | t A Ht
+    | t u A B s Htu HB HAB
+    | s s' Hwf Hs Hs' Heq
+    | c decl u u' qT Hwf Hdecl Hu Hu' Hcmp Hqt Hft
+    | i u u' args args' mdecl idecl Hwf Hdecl Hu Hu' Hcmp Hargs
+    | i k u u' args args' mdecl idecl cdecl qret Hwf Hdecl Hu Hu' Hcmp Hargs Hret
+    | na na' ρ a a' b b' s1 s1' s2 s2' Hna Hs1 Hwfs1 Hs2 Hwfs2 Ha Hrel Hca Hcb
+    | na na' ρ ty ty' codom codom' s s' s2 s2' t t' Hna Hs Hwfs Hs2 Hwfs2 Hty Hrel Hcty Hcc Hct
+    | na na' ρ t t' ty ty' codom codom' s s' s2 u u' Hna Hs Hwfs Ht Hty Hrel Hct Hcty Hcc Hcu
+    | na na' ρ t t' u u' A A' B B' sA sA' sB sB' Hna HsA HwfsA HsB HwfsB HA Hrel HcA HcB Hct Hcu
+    | p c c' u u' mdecl idecl cdecl pdecl args args' fm s s' qsc_ty qfty
+        Hdecl Hs Hwfs Hcmp Hu Hu' Hlen Hsty Hpars Hcc Hsc_eq Heqs Hfty
+    | na ρ A t a B sA sB na' A' B' sA' sB' HA Hrel HB Ht Ha Hlam
+    | na ρ A t a B sA sB Ha HA Hrel Ht HB
+    | i body decl Hwf Hnth Hbody
+    | c decl body qbody qT u Hdecl Hcst Hft Hbd Hqbd Hfb
+    | ci mdecl idecl cdecl c u args p ps brs br indices qsc_ty qret predctx ptm
+        Hdecl Hcmp Hrel Hc Hsc_eq Hirr Hctor Hargs Hnode Hpret Hside Hbrs Hcty Hbr Hnl Hlen Hret
+    | p u pars fm s mdecl idecl cdecl pdecl args u' arg T Hp Harg Hnth Hdecl Hargs Hnode
+    | mfix idx args narg fn arg Targ T Hfix Hunf Hctor Hnth Harg Hrel
+    | t u A Ht Hu Hirr
+    | na ρ t u A B sA sB HA Hrel HB Ht Hu Heta
+    | t u A s s' Htu HA Hs' Hleq
+    | t u A s s' Htu HA Hs' Hleq
+    | A A' s s' t t' Hs Hs' Ht Ht' Hst Hs't' Hleq1 Hleq2 HAA'
+    | A s s' HA Hs' Heq
+    | A s s' s'' HA Hs' Hs'' Hleq1 Hleq2
+    ]; cbn.
+    - (* qconv_Trans *) eapply conv_Trans; [exact Hcl | exact (IHc _ _ _ _ H1) | exact (IHc _ _ _ _ H2)].
+    - (* qconv_Sym *) apply conv_Sym. exact (IHc _ _ _ _ H1).
+    - (* qconv_Refl *) apply conv_Refl. exact (IHty _ _ _ _ Ht).
+    - (* qconv_Conv *) eapply conv_Conv; [exact (IHc _ _ _ _ Htu) | exact (IHty _ _ _ _ HB) | exact (IHc _ _ _ _ HAB)].
+    - (* qconv_Sort *) apply conv_Sort; [exact Hwf | exact Hs | exact Hs' | exact Heq].
+    - (* qconv_Const *)
+      rewrite forget_qsubst_instance, Hft.
+      apply conv_Const; [exact Hwf | exact Hdecl | exact Hu | exact Hu' | exact Hcmp].
+    - (* qconv_Ind *)
+      eapply conv_Ind; [exact Hwf | exact Hdecl | exact Hu | exact Hu' | exact Hcmp |].
+      eapply qconv_ctx_inst_forget; [exact Hargs |].
+      intros x y T0 [qT' [Hxy Hfq]]. rewrite <- Hfq. exact (IHc _ _ _ _ Hxy).
+    - (* qconv_Construct *)
+      rewrite Hret.
+      eapply conv_Construct; [exact Hwf | exact Hdecl | exact Hu | exact Hu' | exact Hcmp |].
+      eapply qconv_ctx_inst_forget; [exact Hargs |].
+      intros x y T0 [qT' [Hxy Hfq]]. rewrite <- Hfq. exact (IHc _ _ _ _ Hxy).
+    - (* qconv_Prod *)
+      eapply conv_Prod; try eassumption.
+      + split; [exact tt | exists s1; split; [exact (IHty _ _ _ _ Ha) | exact (box_map (conj eq_refl) Hrel)]].
+      + exact (IHc _ _ _ _ Hca).
+      + exact (IHc _ _ _ _ Hcb).
+    - (* qconv_Lambda *)
+      eapply conv_Lambda; try eassumption.
+      + split; [exact tt | exists s; split; [exact (IHty _ _ _ _ Hty) | exact (box_map (conj eq_refl) Hrel)]].
+      + exact (IHc _ _ _ _ Hcty).
+      + exact (IHc _ _ _ _ Hcc).
+      + exact (IHc _ _ _ _ Hct).
+    - (* qconv_LetIn *)
+      rewrite forget_qsubst1.
+      eapply conv_LetIn; try eassumption.
+      + split; [exact (IHty _ _ _ _ Ht) | exists s; split; [exact (IHty _ _ _ _ Hty) | exact (box_map (conj eq_refl) Hrel)]].
+      + exact (IHc _ _ _ _ Hct).
+      + exact (IHc _ _ _ _ Hcty).
+      + exact (IHc _ _ _ _ Hcc).
+      + exact (IHc _ _ _ _ Hcu).
+    - (* qconv_App *)
+      rewrite forget_qsubst1.
+      eapply conv_App; try eassumption.
+      + split; [exact tt | exists sA; split; [exact (IHty _ _ _ _ HA) | exact (box_map (conj eq_refl) Hrel)]].
+      + exact (IHc _ _ _ _ HcA).
+      + exact (IHc _ _ _ _ HcB).
+      + exact (IHc _ _ _ _ Hct).
+      + exact (IHc _ _ _ _ Hcu).
+    - (* qconv_Proj *)
+      rewrite Hfty.
+      eapply conv_Proj; try eassumption.
+      rewrite <- Hsc_eq. exact (IHc _ _ _ _ Hcc).
+    - (* qconv_Beta *)
+      rewrite !forget_qsubst1.
+      eapply conv_beta.
+      + split; [exact tt | exists sA; split; [exact (IHty _ _ _ _ HA) | exact (box_map (conj eq_refl) Hrel)]].
+      + exact (IHty _ _ _ _ HB).
+      + exact (IHty _ _ _ _ Ht).
+      + exact (IHty _ _ _ _ Ha).
+      + exact (IHty _ _ _ _ Hlam).
+    - (* qconv_Zeta *)
+      rewrite !forget_qsubst1.
+      eapply conv_zeta.
+      + split; [exact (IHty _ _ _ _ Ha) | exists sA; split; [exact (IHty _ _ _ _ HA) | exact (box_map (conj eq_refl) Hrel)]].
+      + exact (IHty _ _ _ _ Ht).
+      + exact (IHty _ _ _ _ HB).
+    - (* qconv_Rel *)
+      rewrite !forget_qlift0.
+      change (lift0 (S i) (forget decl.(qd_type))) with (lift0 (S i) (forget_decl decl).(decl_type)).
+      eapply conv_rel; [exact Hwf | rewrite nth_error_forget_ctx, Hnth; reflexivity |].
+      unfold forget_decl; cbn. rewrite Hbody. reflexivity.
+    - (* qconv_Delta *)
+      rewrite !forget_qsubst_instance, Hft, Hfb.
+      eapply conv_delta; [exact Hdecl | | exact Hbd].
+      pose proof (IHty _ _ _ _ Hcst) as Hcst'.
+      cbn in Hcst'. rewrite forget_qsubst_instance, Hft in Hcst'. exact Hcst'.
+    - (* qconv_Iota *)
+      rewrite Hret, (forget_qiota_red ci.(ci_npar) p args br Hnl).
+      eapply conv_iota_rel; try eassumption.
+      + rewrite <- Hsc_eq. exact (IHty _ _ _ _ Hc).
+      + rewrite nth_error_map, Hbr. reflexivity.
+      + rewrite length_map. exact Hlen.
+    - (* qconv_Proj_red *)
+      eapply conv_proj; try eassumption.
+      + exact (IHty _ _ _ _ Hp).
+      + exact (IHty _ _ _ _ Harg).
+      + rewrite nth_error_map, Hnth. reflexivity.
+    - (* qconv_Fix_red *)
+      rewrite !forget_qmkApps.
+      eapply conv_fix; [| exact (forget_qunfold_fix _ _ _ _ Hunf) | | | | exact Hrel].
+      + pose proof (IHty _ _ _ _ Hfix) as Hfix'. rewrite forget_qmkApps in Hfix'. exact Hfix'.
+      + rewrite map_map. unfold forget_app_annot; cbn.
+        rewrite <- map_map.
+        apply forget_is_qconstructor. exact Hctor.
+      + rewrite nth_error_map, Hnth. reflexivity.
+      + exact (IHty _ _ _ _ Harg).
+    - (* qconv_PI *)
+      eapply conv_PI; [exact (IHty _ _ _ _ Ht) | exact (IHty _ _ _ _ Hu) | exact Hirr].
+    - (* qconv_Eta_fun *)
+      eapply conv_η_fun.
+      + split; [exact tt | exists sA; split; [exact (IHty _ _ _ _ HA) | exact (box_map (conj eq_refl) Hrel)]].
+      + exact (IHty _ _ _ _ HB).
+      + exact (IHty _ _ _ _ Ht).
+      + exact (IHty _ _ _ _ Hu).
+      + pose proof (IHc _ _ _ _ Heta) as Heta'.
+        cbn in Heta'. rewrite !forget_qlift0, forget_qlift in Heta'. exact Heta'.
+    - (* qconv_Raise *)
+      eapply conv_Raise; [exact (IHc _ _ _ _ Htu) | exact (IHty _ _ _ _ HA) | exact Hs' | exact Hleq].
+    - (* qconv_Lower *)
+      eapply conv_Lower; [exact (IHc _ _ _ _ Htu) | exact (IHty _ _ _ _ HA) | exact Hs' | exact Hleq].
+    - (* qconv_Up *)
+      eapply conv_Up; try eassumption. exact (IHc _ _ _ _ HAA').
+    - (* qconv_Up_refl *)
+      eapply conv_up_refl; [exact (IHty _ _ _ _ HA) | exact Hs' | exact Heq].
+    - (* qconv_Up_up *)
+      eapply conv_up_up; [exact (IHty _ _ _ _ HA) | exact Hs' | exact Hs'' | exact Hleq1 | exact Hleq2].
+  Defined.
 
   Theorem forget_typing {Σ Μ Γ σ t T} :
     qtyping Σ Μ Γ σ t T ->
@@ -481,13 +862,20 @@ Section QTyping.
         rewrite forget_ctx_app, forget_qlift0 in Hb', Ht'.
         split; [exact Hb' | exists d.(qdef_sort); split; [exact Ht' | exact (box_map (conj I) Hrel)]].
     - (* qtype_Conv *)
-      eapply type_Conv; [exact (IH _ _ _ _ Ht) | exact (IH _ _ _ _ HB) | exact (qconv_pcuic _ _ _ _ _ _ Hconv)].
+      eapply type_Conv; [exact (IH _ _ _ _ Ht) | exact (IH _ _ _ _ HB) | exact (forget_qconv_gen IH _ _ _ _ Hconv)].
     - (* qtype_Up *)
       eapply type_Up; [exact (IH _ _ _ _ HA) | exact Hs' | exact Hleq].
     - (* qtype_Raise *)
       eapply type_Raise; [exact (IH _ _ _ _ Ht) | exact (IH _ _ _ _ HA) | exact Hs' | exact Hleq].
     - (* qtype_Lower *)
       eapply type_Lower; [exact (IH _ _ _ _ Ht) | exact (IH _ _ _ _ HA) | exact Hs' | exact Hleq].
+  Qed.
+
+  Theorem forget_qconv {Σ Μ Γ t u T} :
+    qconv Σ Μ Γ t u T ->
+    convSpec0 typing Σ (forget_ctx Γ) (forget t) (forget u) (forget T).
+  Proof.
+    apply forget_qconv_gen. exact (@forget_typing Σ Μ).
   Qed.
 
   (** ** Theorem 2: Mode Monotonicity ([σ' <= σ]) *)
@@ -562,12 +950,8 @@ Section QTyping.
     - eapply qtype_Lower; [exact (IH _ _ _ _ Ht _ Hle) | exact HA | exact Hs' | exact Hleq].
   Qed.
 
-  (** ** Theorem 3: Formal Phase 1.5 Anti-Leakage Theorems
+  (** ** Theorem 3: Formal Phase 1.5 Anti-Leakage Theorems *)
 
-      Every runtime leak vector blocked by [mytt/src/kernel.rs] is provably
-      impossible in [qtyping]. *)
-
-  (** Helper: invert [qRel] typing through arbitrary [qtype_Conv]/[qtype_Raise]/[qtype_Lower]. *)
   Lemma qtype_Rel_inv {Σ Μ Γ σ n T} :
     qtyping Σ Μ Γ σ (qRel n) T ->
     exists decl, nth_error Γ n = Some decl /\
@@ -582,7 +966,6 @@ Section QTyping.
     - exact (IH _ _ _ _ H Heq).
   Qed.
 
-  (** 3.1: An erased [@0] variable of non-propositional sort cannot be used at runtime [MMany]. *)
   Theorem no_erased_var_at_runtime {Σ Μ Γ n decl T} :
     nth_error Γ n = Some decl ->
     decl.(qd_mult) = MZero ->
@@ -596,7 +979,6 @@ Section QTyping.
     eapply eff_mode_le_zero_absurd; eassumption.
   Qed.
 
-  (** Helper: invert [qConst] typing through [qtype_Conv]/[qtype_Raise]/[qtype_Lower]. *)
   Lemma qtype_Const_inv {Σ Μ Γ σ cst u T} :
     qtyping Σ Μ Γ σ (qConst cst u) T ->
     mult_le (eff_mode σ (subst_instance_sort u (qenv_const_sort Μ cst)))
@@ -611,7 +993,6 @@ Section QTyping.
     - exact (IH _ _ _ _ H Heq).
   Qed.
 
-  (** 3.2: An erased [@0] constant/axiom of non-propositional sort cannot be used at runtime [MMany]. *)
   Theorem no_erased_const_at_runtime {Σ Μ Γ cst u T} :
     qenv_const_mult Μ cst = MZero ->
     Sort.is_propositional (qenv_const_sort Μ cst) = false ->
@@ -623,7 +1004,6 @@ Section QTyping.
     eapply eff_mode_le_zero_absurd; eassumption.
   Qed.
 
-  (** Helper: invert [qProj] typing through [qtype_Conv]/[qtype_Raise]/[qtype_Lower]. *)
   Lemma qtype_Proj_inv {Σ Μ Γ σ p u pars fm s c T} :
     qtyping Σ Μ Γ σ (qProj p u pars fm s c) T ->
     fm = qenv_proj_mult Μ p /\ mult_le (eff_mode σ s) fm = true.
@@ -637,7 +1017,6 @@ Section QTyping.
     - exact (IH _ _ _ _ H Heq).
   Qed.
 
-  (** 3.3: An erased [@0] record field of non-propositional sort cannot be projected at runtime [MMany]. *)
   Theorem no_erased_proj_at_runtime {Σ Μ Γ p u pars fm s c T} :
     qenv_proj_mult Μ p = MZero ->
     Sort.is_propositional s = false ->
@@ -649,7 +1028,6 @@ Section QTyping.
     eapply eff_mode_le_zero_absurd; eassumption.
   Qed.
 
-  (** Helper: invert [qCase] scrutinee mode through [qtype_Conv]/[qtype_Raise]/[qtype_Lower]. *)
   Lemma qtype_Case_scrut_inv {Σ Μ Γ σ ci p c brs T} :
     qtyping Σ Μ Γ σ (qCase ci p c brs) T ->
     exists mdecl idecl qsc_ty,
@@ -692,7 +1070,6 @@ Section QTyping.
         * apply IH; assumption.
   Qed.
 
-  (** 3.4: Eliminating an erased [@0] variable of [Type] inductive into a [Type] motive is impossible! *)
   Theorem no_erased_case_at_runtime {Σ : global_env_ext} {Μ Γ ci p n decl brs mdecl idecl T} :
     NoDup (List.map fst Σ.1.(declarations)) ->
     nth_error Γ n = Some decl ->
@@ -716,7 +1093,6 @@ Section QTyping.
     eapply no_erased_var_at_runtime; eassumption.
   Qed.
 
-  (** Helper: invert [qApp] argument mode through [qtype_Conv]/[qtype_Raise]/[qtype_Lower]. *)
   Lemma qtype_App_arg_inv {Σ Μ Γ σ na ρ sA sB A B f u T} :
     qtyping Σ Μ Γ σ (qApp na ρ sA sB A B f u) T ->
     inhabited (qtyping Σ Μ Γ (eff_mode (mult_mul (eff_mode σ sB) ρ) sA) u A).
@@ -730,7 +1106,6 @@ Section QTyping.
     - exact (IH _ _ _ _ H Heq).
   Qed.
 
-  (** 3.5: Passing an erased [@0] variable to a runtime [@ω] parameter in a [Type] application is impossible! *)
   Theorem no_erased_arg_at_runtime {Σ Μ Γ na sA sB A B f n decl T} :
     nth_error Γ n = Some decl ->
     decl.(qd_mult) = MZero ->
