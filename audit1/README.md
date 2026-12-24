@@ -117,6 +117,160 @@ Right application congruence requires syntactic equality of the two
 substituted result types. A progress or adequacy proof would need to justify
 these restrictions for the intended executable fragment.
 
+## 4. How the intended calculus compares with QTT literature
+
+**Keep the two-mode design.** The intended calculus is a reasonable
+specialization of quantitative type theory for computational erasure. The
+main gap is proving that the observable result survives erasure. Sections
+1–3 describe the audited Rocq revision. The comparisons and proposed
+theorems below concern the Phase 1.5 design and do not certify the Rust
+implementation or subsequent changes to the Rocq rules.
+
+### Quantities and conversion
+
+[Atkey, *The Syntax and Semantics of Quantitative Type Theory*, §2](https://bentnib.org/quantitative-type-theory.pdf)
+includes a Boolean semiring for tracking whether a resource is present.
+Phase 1.5 can use that algebra with the present element written `ω`.
+Addition is maximum under `0 ≤ ω`, multiplication is minimum, and `ω` is
+the multiplicative identity. Combining two runtime uses still gives `ω`.
+This explains why the implementation can check both subterms against the
+same availability context without splitting a linear budget. The intended
+judgment treats each binder's grade as an upper bound on use.
+
+[QTTMult.v](../qtt/theories/QTTMult.v) implements the order, multiplication
+and effective modes. Defining addition and proving the semiring laws would
+make the relationship explicit. The shared algebra alone does not show
+that the typing rules coincide with Atkey's.
+
+The distinction between run-time erasure and definitional irrelevance
+also matches [Agda's run-time irrelevance](https://agda.readthedocs.io/en/latest/language/runtime-irrelevance.html).
+An erased length can still distinguish `Vec A 0` from `Vec A 1` during
+conversion. A function's binder grade must likewise survive conversion
+because it determines whether the caller supplies a value. Erasing proofs
+automatically based on the result sort adds a separate obligation to
+Phase 1.5.
+
+### What a soundness proof needs to establish
+
+[Choudhury et al., *Counting on Quantitative Type Theory*, §4](https://richarde.dev/papers/2020/quantitative/quantitative.pdf)
+use a heap semantics that records resource consumption. Their proof connects
+static allowances to actual execution and exposes a restriction on case
+analysis. For Phase 1.5, an extraction theorem gives a more direct test of
+the intended guarantee.
+
+The closest benchmark is [Abel, Danielsson and Eriksson, *A Graded Modal
+Dependent Type Theory with Erasure, Formalized*](https://arxiv.org/pdf/2603.29716).
+Their language and assumptions differ from TTsEq. The following comparison
+uses their theorem statements as proof targets.
+
+| Benchmark | What it tests in Phase 1.5 | Evidence at the audited revision |
+| --- | --- | --- |
+| [Usage substitution, Thm. 5.3](https://arxiv.org/pdf/2603.29716#page=21) | Substitution charges the argument according to the binder grade. The premises for an application should suffice for beta substitution. | Substitution is proved with a stronger premise for some propositional arguments. |
+| [Usage preservation, Thms. 5.4 and 8.1](https://arxiv.org/pdf/2603.29716#page=21) | A typed reduction preserves a valid usage assignment. | Preservation covers a restricted core. Section 2 shows why the coherent relation cannot cover ordinary data iota. |
+| [Logical erasure soundness, Thm. 6.8](https://arxiv.org/pdf/2603.29716#page=29) | Every well-typed, usage-correct term is related to its extraction, including at function types. | Static variable exclusion and forward simulation provide partial evidence. Section 1 shows how a caller and a function can disagree. |
+| [Operational erasure soundness, Thms. 6.9 and 8.2](https://arxiv.org/pdf/2603.29716#page=38) | Under the stated context and elimination hypotheses, the source and extracted program reduce to the same numeral. | No corresponding result. The audited record application admits an erased execution ending in `eBox`. |
+
+Three guarantees should be tracked separately. Forgetting annotations
+transfers **logical consistency** under the upstream model assumptions.
+**Usage preservation** ensures computation respects declared grades.
+**Evaluation correctness** connects the result of running the erased
+program to the original term. A proof of the first cannot discriminate
+between the two arrow types in Section 1 because their images coincide.
+Even a forward simulation can say nothing further once the source is stuck.
+
+## 5. Additional obligations for the TTsEq combination
+
+### Make substitution match the application rule
+
+For a runtime application with a propositional argument, the
+[application rule](../qtt/theories/QTTTyping.v#L444) can check the argument
+at mode `0`. [qsubst_mode](../qtt/theories/QTTMetatheory.v#L2412) instead
+asks for the ambient mode `ω` when substituting for that binder. A proof
+can contain a runtime-annotated let whose value mentions erased data.
+Such a proof can pass at mode `0` and fail at mode `ω`.
+
+One possible repair is to apply the sort-based mode drop uniformly to the
+whole proof judgment. Prove that if `P` is propositional and `p` checks at
+`P` in mode `0`, it also checks at `P` in ambient mode `ω` with its uses
+still erased. This is a proposed rule and lemma. The decisive test is
+whether beta and let substitution follow from the original typing premises.
+
+### Specify which eliminations may inspect erased inputs
+
+An erased natural number cannot select a runtime branch. For a retained
+constructor with an erased recursive field, its induction hypothesis must
+also be unavailable at runtime. For singleton transport, prove that the
+retained value has the required interpretation at the destination type.
+For accessibility recursion, justify termination after removing both the
+accessibility proof and any erased measure. Quotient elimination needs its
+own argument that the observable result respects the quotient relation.
+
+[Abel et al., §7.2](https://arxiv.org/pdf/2603.29716#page=32) explain why
+erased matches complicate extraction in open contexts. State the policy
+for empty elimination and singleton matches explicitly, including which
+assumptions on the context each rule needs.
+
+### Define admissible axioms for execution
+
+An axiom can affect computation even if its proof takes no runtime space.
+Consider the following hypothetical inconsistent declaration.
+
+```text
+bad : Eq Type Nat (Nat → Nat)
+f   = transport (λ X. X) bad 0
+result = f 42
+```
+
+Removing the transport leaves an application of zero as a function.
+An unjustified accessibility axiom can similarly invalidate a termination
+argument. These are design tests, additional to the Rocq counterexamples
+in [Audit.v](Audit.v). They do not establish that the Rust kernel accepts
+these declarations. Define a checkable class of admissible dependencies or
+require semantic evidence that the axioms preserve the evaluation theorem.
+Scanning only for surviving axiom names cannot supply that evidence.
+
+### Check agreement between separately stored declarations
+
+The intended record rule computes the result from the declared field type,
+instantiating parameters and earlier projections. A deterministic lookup
+fixes the result of each projection. If constructor and projection types
+are stored separately, environment well-formedness must also relate them
+**before** applying `forget`. Test a retained constructor field containing
+an `@ω` function paired with a projection declaration claiming an `@0`
+function. Reject that signature even when both declarations separately
+agree with PCUIC. This is a regression criterion for the declaration
+redesign, which this audit has not reverified.
+
+## 6. Proposed acceptance theorem for Phase 1.5
+
+[Felicissimo et al., *Consolidating Equality in a Proof Irrelevant Universe*](https://popl27.sigplan.org/details/POPL-2027-popl-research-papers/67/Consolidating-Equality-in-a-Proof-Irrelevant-Universe)
+use propositional canonicity to justify reflecting computations performed
+after erasure. For TTsEq with transport, use propositional equality to
+connect the source program to its result. The following is a proposed
+statement in pseudocode.
+
+```text
+WF_QTT(Σ)    SafeForEvaluation(Σ, t)    Σ ⊢ω t : Nat    closed(t)
+─────────────────────────────────────────────────────────────────
+∃ n : ℕ.  eval(erase(Σ), erase(t)) ⇓ numeral(n)
+        ∧ (∃ p. Σ ⊢ p : Eq Nat t (numeral(n)))
+```
+
+Here the second conjunct requires a proof in the source theory. The first
+requires an actual numeral from the designated evaluator. It rules out
+divergence, getting stuck and returning `eBox` for admitted inputs.
+`SafeForEvaluation` must be defined independently of successful execution.
+Prove that it includes ordinary closed programs and the intended safe uses
+of ghost axioms. Otherwise the premise could exclude exactly the cases the
+theorem is meant to cover.
+
+One proof route is a logical relation between source terms and runtime
+values. At function types, relate applications with a real argument for
+`@ω` and a placeholder for `@0`. At records, require the relation field
+by field at the instantiated types. At `Nat`, require the numeral and
+equality above. Prove the fundamental theorem by induction on typing,
+then specialize to closed natural-number programs.
+
 ## Repair priorities
 
 1. Preserve QTT annotations in declaration telescopes, constructor results,
