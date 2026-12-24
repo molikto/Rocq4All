@@ -211,7 +211,7 @@ Module Export InformativeProducts.
 Definition pi_range (A : ZFSet) (B : ZFSet -> ZFSet) : ZFSet :=
   ⋃ (repl A B).
 
-Lemma in_pi_range A B y : y ∈ pi_range A B ↔ ∃ a ∈ A, y ∈ B a.
+Lemma in_pi_range A B y : y ∈ pi_range A B ↔ (∃ a ∈ A, y ∈ B a).
 Proof.
   unfold pi_range. split.
   - intros hy. apply ZFinunion in hy. destruct hy as [X [hX hy]].

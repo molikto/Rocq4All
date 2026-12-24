@@ -1407,7 +1407,7 @@ Proof.
   - exact (GqF_IR w' w h' _ _ e2).
 Qed.
 
-Context (hg : genv_ok gb) (hPu : (dP.(decl_type))@[ai] == dP.(decl_type) = true).
+Context (hg : genv_ok gb) (hPu : ((dP.(decl_type))@[ai] == dP.(decl_type)) = true).
 (** Run 266: the container fields are invariant under agreement and at the abstract instance. *)
 Context (hCv : forall w w', vagree w w' -> forall Z γ k t, cfb k t = true -> CF w Z γ k t ≡ CF w' Z γ k t)
   (hCwa : forall w Z γ k t, cfb k t = true -> CF (wa w) Z γ k t ≡ CF w Z γ k t).

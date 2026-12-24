@@ -143,6 +143,7 @@ template/_TemplateRocqProject
 template/_PluginProject
 template/_RocqProject
 /setmodel/_RocqProject
+/qtt/_RocqProject
 export/_RocqProject
 export/Makefile.rocq
 export/Makefile.rocq.conf
