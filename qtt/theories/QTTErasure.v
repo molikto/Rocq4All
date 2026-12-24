@@ -30,7 +30,7 @@ Set Default Goal Selector "!".
 
 (** ** Erased Runtime Target Language ([eterm]) *)
 
-Inductive eterm : Type :=
+#[warning="-register-all"] Inductive eterm : Type :=
 | eBox
 | eRel (n : nat)
 | eLambda (body : eterm)
@@ -250,9 +250,11 @@ Fixpoint qerase (Σ : global_env_ext) (Μ : qenv) (t : qterm) : eterm :=
   | qUp _ _ _ => eBox
   | qLambda _ _ _ sB _ _ body =>
       if Sort.is_propositional sB then eBox else eLambda (qerase Σ Μ body)
-  | qLetIn _ ρ sB b _ body _ =>
-      let eb := if mult_eqb (eff_mode ρ sB) MZero then eBox else qerase Σ Μ b in
-      eLetIn eb (qerase Σ Μ body)
+  | qLetIn _ ρ sB sT b _ body _ =>
+      if Sort.is_propositional sT then eBox
+      else
+        let eb := if mult_eqb (eff_mode ρ sB) MZero then eBox else qerase Σ Μ b in
+        eLetIn eb (qerase Σ Μ body)
   | qApp _ ρ sA sB _ _ f u =>
       if Sort.is_propositional sB then eBox
       else
@@ -276,7 +278,7 @@ Fixpoint qerase (Σ : global_env_ext) (Μ : qenv) (t : qterm) : eterm :=
       | None => eBox
       end
   | qCase ci p c brs =>
-      if Sort.is_propositional p.(psort) then eBox
+      if Sort.is_propositional p.(qpsort) then eBox
       else
         match lookup_ind_info Σ.1 ci.(ci_ind) with
         | Some (_, idecl) =>
@@ -301,9 +303,24 @@ Fixpoint qerase (Σ : global_env_ext) (Μ : qenv) (t : qterm) : eterm :=
   | qProj p _ _ fm s c =>
       if mult_eqb (eff_mode fm s) MZero then eBox else eProj p (qerase Σ Μ c)
   | qFix mfix idx =>
-      eFix (List.map (fun d => if Sort.is_propositional d.(qdef_sort) then eBox
-                               else qerase Σ Μ d.(qdef_body)) mfix) idx
+      match nth_error mfix idx with
+      | Some decl =>
+          if Sort.is_propositional decl.(qdef_sort) then eBox
+          else eFix (List.map (fun d => if Sort.is_propositional d.(qdef_sort) then eBox
+                                        else qerase Σ Μ d.(qdef_body)) mfix) idx
+      | None => eBox
+      end
   end.
+
+Lemma qerase_fix_nonprop_eq Σ Μ mfix idx decl :
+  nth_error mfix idx = Some decl ->
+  Sort.is_propositional decl.(qdef_sort) = false ->
+  qerase Σ Μ (qFix mfix idx) =
+  eFix (List.map (fun d => if Sort.is_propositional d.(qdef_sort) then eBox
+                           else qerase Σ Μ d.(qdef_body)) mfix) idx.
+Proof.
+  intros Hnth Hsort. cbn [qerase]. rewrite Hnth, Hsort. reflexivity.
+Qed.
 
 (** ** Basic Commutation Properties of [qerase] *)
 
@@ -341,6 +358,7 @@ Proof.
   - (* qLambda *)
     destruct sB; cbn; [reflexivity | reflexivity | f_equal; apply IHt3].
   - (* qLetIn *)
+    destruct sT; cbn; [reflexivity | reflexivity |].
     rewrite eff_mode_subst_instance.
     f_equal; [destruct (mult_eqb (eff_mode ρ sB) MZero); [reflexivity | apply IHt1] | apply IHt3].
   - (* qApp *)
@@ -357,24 +375,27 @@ Proof.
     assert (Hin : In a args) by (eapply skipn_In; eassumption).
     clear Ha. induction X; inversion Hin; subst; [apply p | apply IHX; assumption].
   - (* qCase *)
-    destruct p.(psort) eqn:Hps; cbn; [reflexivity | reflexivity |].
+    destruct p.(qpsort) eqn:Hps; cbn; [reflexivity | reflexivity |].
     destruct (lookup_ind_info Σ.1 ci.(ci_ind)) as [[mdecl idecl]|]; [| reflexivity].
     assert (Hmap : List.map (fun b => (#|b.(qb_ctx)|, qerase Σ Μ (qsubst_instance u0 b.(qb_body)))) brs =
                    List.map (fun b => (#|b.(qb_ctx)|, qerase Σ Μ b.(qb_body))) brs).
-    { clear -X. induction X; cbn; [reflexivity | f_equal; [f_equal; apply p | apply IHX]]. }
+    { clear -X2. induction X2; cbn; [reflexivity | f_equal; [f_equal; apply (snd p) | apply IHX2]]. }
     destruct (Sort.is_propositional idecl.(ind_sort)).
     + destruct brs as [| br [| br2 brs']]; cbn in *.
       * reflexivity.
-      * inversion X as [| ? ? Hbr _]; subst.
+      * inversion X2 as [| ? ? Hbr _]; subst.
         destruct br.(qb_ctx) as [| d ds]; cbn.
-        -- apply Hbr.
-        -- f_equal. f_equal. f_equal. apply Hbr.
+        -- apply (snd Hbr).
+        -- f_equal. f_equal. f_equal. apply (snd Hbr).
       * f_equal. rewrite map_map. exact Hmap.
-    + f_equal; [apply IHt | rewrite map_map; exact Hmap].
+    + f_equal; [apply IHt0 | rewrite map_map; exact Hmap].
   - (* qProj *)
     rewrite eff_mode_subst_instance.
     destruct (mult_eqb (eff_mode fm s) MZero); [reflexivity | f_equal; apply IHt].
   - (* qFix *)
+    rewrite nth_error_map.
+    destruct (nth_error mfix idx) as [decl|]; [| reflexivity].
+    cbn. destruct decl.(qdef_sort); cbn; [reflexivity | reflexivity |].
     f_equal. rewrite map_map.
     induction X; cbn; [reflexivity |].
     f_equal; [| apply IHX].
@@ -390,6 +411,7 @@ Proof.
   - (* qLambda *)
     destruct (Sort.is_propositional sB); cbn; [reflexivity | f_equal; apply IHt3].
   - (* qLetIn *)
+    destruct (Sort.is_propositional sT); cbn; [reflexivity |].
     f_equal; [destruct (mult_eqb (eff_mode ρ sB) MZero); cbn; [reflexivity | apply IHt1] | apply IHt3].
   - (* qApp *)
     destruct (Sort.is_propositional sB); cbn; [reflexivity |].
@@ -413,23 +435,26 @@ Proof.
     + match goal with |- context[if ?c then _ else _] => destruct c end; cbn; [reflexivity | apply p].
     + apply IHHskip.
   - (* qCase *)
-    destruct (Sort.is_propositional p.(psort)); [reflexivity |].
+    destruct (Sort.is_propositional p.(qpsort)); [reflexivity |].
     destruct (lookup_ind_info Σ.1 ci.(ci_ind)) as [[mdecl idecl]|]; [| reflexivity].
     assert (Hmap : List.map (fun b => (#|b.(qb_ctx)|, qerase Σ Μ (qlift n0 (#|b.(qb_ctx)| + k0) b.(qb_body)))) brs =
                    List.map (fun b => (#|b.(qb_ctx)|, elift n0 (#|b.(qb_ctx)| + k0) (qerase Σ Μ b.(qb_body)))) brs).
-    { clear -X. induction X; cbn; [reflexivity | f_equal; [f_equal; apply p | apply IHX]]. }
+    { clear -X2. induction X2; cbn; [reflexivity | f_equal; [f_equal; apply (snd p) | apply IHX2]]. }
     destruct (Sort.is_propositional idecl.(ind_sort)).
     + destruct brs as [| br [| br2 brs']]; cbn in *.
       * reflexivity.
-      * inversion X as [| ? ? Hbr _]; subst.
+      * inversion X2 as [| ? ? Hbr _]; subst.
         destruct br.(qb_ctx) as [| d ds]; cbn.
-        -- apply Hbr.
-        -- f_equal. f_equal. f_equal. apply Hbr.
+        -- apply (snd Hbr).
+        -- f_equal. f_equal. f_equal. apply (snd Hbr).
       * cbn. f_equal. rewrite !map_map. exact Hmap.
-    + cbn. f_equal; [apply IHt | rewrite !map_map; exact Hmap].
+    + cbn. f_equal; [apply IHt0 | rewrite !map_map; exact Hmap].
   - (* qProj *)
     destruct (mult_eqb (eff_mode fm s) MZero); cbn; [reflexivity | f_equal; apply IHt].
   - (* qFix *)
+    rewrite nth_error_map.
+    destruct (nth_error mfix idx) as [decl|]; [| reflexivity].
+    cbn. destruct (Sort.is_propositional decl.(qdef_sort)); [reflexivity |].
     cbn. f_equal. rewrite !map_map, length_map.
     generalize (#|mfix| + k0) as kk. intros kk.
     induction X; cbn; [reflexivity |].
@@ -450,6 +475,7 @@ Proof.
   - (* qLambda *)
     destruct (Sort.is_propositional sB); cbn; [reflexivity | f_equal; apply IHt3].
   - (* qLetIn *)
+    destruct (Sort.is_propositional sT); cbn; [reflexivity |].
     f_equal; [destruct (mult_eqb (eff_mode ρ sB) MZero); cbn; [reflexivity | apply IHt1] | apply IHt3].
   - (* qApp *)
     destruct (Sort.is_propositional sB); cbn; [reflexivity |].
@@ -473,23 +499,26 @@ Proof.
     + match goal with |- context[if ?c then _ else _] => destruct c end; cbn; [reflexivity | apply p].
     + apply IHHskip.
   - (* qCase *)
-    destruct (Sort.is_propositional p.(psort)); [reflexivity |].
+    destruct (Sort.is_propositional p.(qpsort)); [reflexivity |].
     destruct (lookup_ind_info Σ.1 ci.(ci_ind)) as [[mdecl idecl]|]; [| reflexivity].
     assert (Hmap : List.map (fun b => (#|b.(qb_ctx)|, qerase Σ Μ (qsubst s0 (#|b.(qb_ctx)| + k0) b.(qb_body)))) brs =
                    List.map (fun b => (#|b.(qb_ctx)|, esubst (List.map (qerase Σ Μ) s0) (#|b.(qb_ctx)| + k0) (qerase Σ Μ b.(qb_body)))) brs).
-    { clear -X. induction X; cbn; [reflexivity | f_equal; [f_equal; apply p | apply IHX]]. }
+    { clear -X2. induction X2; cbn; [reflexivity | f_equal; [f_equal; apply (snd p) | apply IHX2]]. }
     destruct (Sort.is_propositional idecl.(ind_sort)).
     + destruct brs as [| br [| br2 brs']]; cbn in *.
       * reflexivity.
-      * inversion X as [| ? ? Hbr _]; subst.
+      * inversion X2 as [| ? ? Hbr _]; subst.
         destruct br.(qb_ctx) as [| d ds]; cbn.
-        -- apply Hbr.
-        -- f_equal. f_equal. f_equal. apply Hbr.
+        -- apply (snd Hbr).
+        -- f_equal. f_equal. f_equal. apply (snd Hbr).
       * cbn. f_equal. rewrite !map_map. exact Hmap.
-    + cbn. f_equal; [apply IHt | rewrite !map_map; exact Hmap].
+    + cbn. f_equal; [apply IHt0 | rewrite !map_map; exact Hmap].
   - (* qProj *)
     destruct (mult_eqb (eff_mode fm s) MZero); cbn; [reflexivity | f_equal; apply IHt].
   - (* qFix *)
+    rewrite nth_error_map.
+    destruct (nth_error mfix idx) as [decl|]; [| reflexivity].
+    cbn. destruct (Sort.is_propositional decl.(qdef_sort)); [reflexivity |].
     cbn. f_equal. rewrite !map_map, length_map.
     generalize (#|mfix| + k0) as kk. intros kk.
     induction X; cbn; [reflexivity |].
@@ -523,6 +552,7 @@ Proof.
     try reflexivity.
   - (* qLambda *) destruct (Sort.is_propositional sB); [reflexivity | exact IHt3].
   - (* qLetIn *)
+    destruct (Sort.is_propositional sT); [reflexivity |].
     apply Bool.orb_false_iff. split; [| exact IHt3].
     destruct (mult_eqb _ MZero); [reflexivity | exact IHt1].
   - (* qApp *)
@@ -546,21 +576,23 @@ Proof.
     intros a Ha. assert (Hin : In a args) by (eapply skipn_In; eassumption).
     clear Ha. induction X; inversion Hin; subst; [exact p | apply IHX; assumption].
   - (* qCase *)
-    destruct (Sort.is_propositional p.(psort)); [reflexivity |].
+    destruct (Sort.is_propositional p.(qpsort)); [reflexivity |].
     destruct (lookup_ind_info Σ.1 ci.(ci_ind)) as [[mdecl idecl]|]; [| reflexivity].
     assert (Hbrs_no : existsb (fun br : nat * eterm => euses_const c (snd br))
                         (List.map (fun b => (#|b.(qb_ctx)|, qerase Σ Μ b.(qb_body))) brs) = false).
-    { clear -X. induction X; cbn; [reflexivity | apply Bool.orb_false_iff; split; assumption]. }
+    { clear -X2. induction X2; cbn; [reflexivity | apply Bool.orb_false_iff; split; [exact (snd p) | exact IHX2]]. }
     destruct (Sort.is_propositional idecl.(ind_sort)).
     + destruct brs as [| br [| br2 brs']]; cbn in *.
       * reflexivity.
-      * inversion X as [| ? ? Hbr _]; subst.
-        destruct br.(qb_ctx); cbn; [exact Hbr | rewrite Bool.orb_false_r; exact Hbr].
+      * inversion X2 as [| ? ? Hbr _]; subst.
+        destruct br.(qb_ctx); cbn; [exact (snd Hbr) | rewrite Bool.orb_false_r; exact (snd Hbr)].
       * exact Hbrs_no.
-    + cbn. apply Bool.orb_false_iff. split; [exact IHt | exact Hbrs_no].
+    + cbn. apply Bool.orb_false_iff. split; [exact IHt0 | exact Hbrs_no].
   - (* qProj *)
     destruct (mult_eqb _ MZero); [reflexivity | exact IHt].
   - (* qFix *)
+    destruct (nth_error mfix idx) as [decl|]; [| reflexivity].
+    destruct (Sort.is_propositional decl.(qdef_sort)); [reflexivity |].
     cbn. induction X; cbn; [reflexivity |].
     destruct p as [_ Hbd].
     apply Bool.orb_false_iff; split; [| exact IHX].
@@ -608,77 +640,130 @@ Section StaticNonInterference.
     apply H.
   Qed.
 
-  Lemma context_assumptions_mapi_rec_map_decl (f : nat -> term -> term) Δ k :
-    context_assumptions (mapi_rec (fun k' decl => map_decl (f k') decl) Δ k) =
-    context_assumptions Δ.
+  Lemma qcontext_assumptions_mapi_rec_qsubst_decl s Δ k :
+    qcontext_assumptions (mapi_rec (fun k' decl => qsubst_decl s (k' + 0) decl) Δ k) =
+    qcontext_assumptions Δ.
   Proof.
-    revert k. induction Δ as [| [? [?|] ? ?] tl IH]; intros k; cbn; auto.
+    revert k. induction Δ as [| [? ? ? [?|] ?] tl IH]; intros k; cbn; auto.
     f_equal. apply IH.
   Qed.
 
-  Lemma is_prop_filter_mapi_rec_map_decl (f : nat -> term -> term) (Δ : context) k :
+  Lemma qctx_mults_mapi_rec_qsubst_decl s (f : nat -> nat) (Δ : qcontext) k :
+    List.map qd_mult
+      (List.filter (fun d => match d.(qd_body) with None => true | Some _ => false end)
+        (mapi_rec (fun k' decl => qsubst_decl s (f k') decl) Δ k)) =
+    List.map qd_mult
+      (List.filter (fun d => match d.(qd_body) with None => true | Some _ => false end) Δ).
+  Proof.
+    revert k. induction Δ as [| [? ? ? [?|] ?] tl IH]; intros k; cbn; auto.
+    f_equal. apply IH.
+  Qed.
+
+  Lemma qctx_is_prop_mapi_rec_qsubst_decl s (f : nat -> nat) (Δ : qcontext) k :
+    List.map (fun d => Sort.is_propositional d.(qd_sort))
+      (List.filter (fun d => match d.(qd_body) with None => true | Some _ => false end)
+        (mapi_rec (fun k' decl => qsubst_decl s (f k') decl) Δ k)) =
+    List.map (fun d => Sort.is_propositional d.(qd_sort))
+      (List.filter (fun d => match d.(qd_body) with None => true | Some _ => false end) Δ).
+  Proof.
+    revert k. induction Δ as [| [? ? ? [?|] ?] tl IH]; intros k; cbn; auto.
+    f_equal. apply IH.
+  Qed.
+
+  Lemma qctx_mults_rev_subst_instance u (Δ : qcontext) :
+    List.map qd_mult
+      (List.filter (fun d => match d.(qd_body) with None => true | Some _ => false end)
+        (List.rev (qsubst_instance_ctx u Δ))) =
+    qctx_assumption_mults Δ.
+  Proof.
+    unfold qctx_assumption_mults, qsubst_instance_ctx.
+    rewrite <- List.map_rev.
+    assert (Hrev : forall l : qcontext,
+      List.map qd_mult (List.filter (fun d => match d.(qd_body) with None => true | Some _ => false end) (List.rev l)) =
+      List.rev (List.map qd_mult (List.filter (fun d => match d.(qd_body) with None => true | Some _ => false end) l))).
+    { induction l as [| [? ? ? [?|] ?] tl IH]; cbn; [reflexivity | |].
+      - rewrite filter_app, map_app; cbn. rewrite app_nil_r. exact IH.
+      - rewrite filter_app, map_app; cbn. rewrite IH. reflexivity. }
+    rewrite <- Hrev.
+    generalize (List.rev Δ) as l. intros l.
+    induction l as [| [? ? ? [?|] ?] tl IH]; cbn; [reflexivity | exact IH | f_equal; exact IH].
+  Qed.
+
+  Lemma qctx_is_prop_rev_subst_instance u (Δ : qcontext) :
+    List.map (fun d => Sort.is_propositional d.(qd_sort))
+      (List.filter (fun d => match d.(qd_body) with None => true | Some _ => false end)
+        (List.rev (qsubst_instance_ctx u Δ))) =
     List.map (fun d => Sort.is_propositional d.(decl_sort))
       (List.filter (fun d => match d.(decl_body) with None => true | Some _ => false end)
-        (mapi_rec (fun k' decl => map_decl (f k') decl) Δ k)) =
-    List.map (fun d => Sort.is_propositional d.(decl_sort))
-      (List.filter (fun d => match d.(decl_body) with None => true | Some _ => false end) Δ).
+        (List.rev (forget_ctx Δ))).
   Proof.
-    revert k. induction Δ as [| [? [?|] ? ?] tl IH]; intros k; cbn; auto.
-    f_equal. apply IH.
+    unfold qsubst_instance_ctx, forget_ctx.
+    rewrite <- !List.map_rev.
+    generalize (List.rev Δ) as l. intros l.
+    induction l as [| [? ? ? [?|] ?] tl IH]; cbn; [reflexivity | exact IH |].
+    f_equal; [apply is_prop_subst_instance_sort | exact IH].
   Qed.
 
-  Lemma qctx_inst_skipn_ctor {P : mult -> qcontext -> qterm -> term -> Type}
-    {Γ σ params_n ms args} {Δp Δf : context} :
-    context_assumptions Δp = params_n ->
-    qctx_inst P Γ σ (repeat MZero params_n ++ ms) args (Δp ++ Δf) ->
-    exists Δf' : context,
-      (List.map (fun d => Sort.is_propositional d.(decl_sort))
-         (List.filter (fun d => match d.(decl_body) with None => true | Some _ => false end) Δf') =
-       List.map (fun d => Sort.is_propositional d.(decl_sort))
-         (List.filter (fun d => match d.(decl_body) with None => true | Some _ => false end) Δf)) /\
-      inhabited (qctx_inst P Γ σ ms (skipn params_n args) Δf').
+  Lemma qctx_inst_skipn_ctor {P : mult -> qcontext -> qterm -> qterm -> Type}
+    {Γ σ params_n args} {Δp Δf : qcontext} :
+    qcontext_assumptions Δp = params_n ->
+    qctx_inst P Γ σ args (Δp ++ Δf) ->
+    exists Δf' : qcontext,
+      (List.map qd_mult
+         (List.filter (fun d => match d.(qd_body) with None => true | Some _ => false end) Δf') =
+       List.map qd_mult
+         (List.filter (fun d => match d.(qd_body) with None => true | Some _ => false end) Δf)) /\
+      (List.map (fun d => Sort.is_propositional d.(qd_sort))
+         (List.filter (fun d => match d.(qd_body) with None => true | Some _ => false end) Δf') =
+       List.map (fun d => Sort.is_propositional d.(qd_sort))
+         (List.filter (fun d => match d.(qd_body) with None => true | Some _ => false end) Δf)) /\
+      inhabited (qctx_inst P Γ σ (skipn params_n args) Δf').
   Proof.
     remember #|Δp| as len eqn:Hlen_dp.
     revert Δp params_n args Δf Hlen_dp.
-    induction len as [| len IH]; intros [| [na [b|] ty s] Δp'] params_n args Δf Hlen_dp Hlen Hinst;
+    induction len as [| len IH]; intros [| [na ρ s [b|] ty] Δp'] params_n args Δf Hlen_dp Hlen Hinst;
       cbn in *; try discriminate.
-    - subst params_n. cbn in *. exists Δf. split; [reflexivity | constructor; exact Hinst].
+    - subst params_n. cbn in *. exists Δf. split; [reflexivity | split; [reflexivity | exact (inhabits Hinst)]].
     - injection Hlen_dp as Hlen_dp.
       inversion Hinst as [| | ? ? ? ? ? ? ? Hrest]; subst.
-      unfold subst_telescope in Hrest. rewrite mapi_app in Hrest.
-      destruct (IH (mapi (fun k' decl => map_decl (subst [b] (k' + 0)) decl) Δp')
-                  (context_assumptions Δp') args
-                  (mapi (fun n x => map_decl (subst [b] (#|Δp'| + n + 0)) x) Δf))
-        as [Δf' [Hprops Hout]]; [| | exact Hrest |].
+      unfold qsubst_telescope in Hrest. rewrite mapi_app in Hrest.
+      destruct (IH (mapi (fun k' decl => qsubst_decl [b] (k' + 0) decl) Δp')
+                  (qcontext_assumptions Δp') args
+                  (mapi (fun n x => qsubst_decl [b] (#|Δp'| + n + 0) x) Δf))
+        as [Δf' [Hmults [Hprops Hout]]]; [| | exact Hrest |].
       + rewrite mapi_length. reflexivity.
-      + unfold mapi. apply context_assumptions_mapi_rec_map_decl.
-      + exists Δf'. split; [| exact Hout].
-        rewrite Hprops. unfold mapi. apply is_prop_filter_mapi_rec_map_decl.
+      + unfold mapi. apply qcontext_assumptions_mapi_rec_qsubst_decl.
+      + exists Δf'. split; [| split; [| exact Hout]].
+        * rewrite Hmults. unfold mapi. apply qctx_mults_mapi_rec_qsubst_decl.
+        * rewrite Hprops. unfold mapi. apply qctx_is_prop_mapi_rec_qsubst_decl.
     - injection Hlen_dp as Hlen_dp.
       destruct params_n as [| pn]; [discriminate |].
       injection Hlen as Hlen. cbn in Hinst.
-      inversion Hinst as [| ? ? ? ? ? i inst ? Hi Hrest |]; subst.
-      unfold subst_telescope in Hrest. rewrite mapi_app in Hrest.
-      destruct (IH (mapi (fun k' decl => map_decl (subst [forget i] (k' + 0)) decl) Δp')
-                  (context_assumptions Δp') inst
-                  (mapi (fun n x => map_decl (subst [forget i] (#|Δp'| + n + 0)) x) Δf))
-        as [Δf' [Hprops Hout]]; [| | exact Hrest |].
+      inversion Hinst as [| ? ? ? ? i inst ? Hi Hrest |]; subst.
+      unfold qsubst_telescope in Hrest. rewrite mapi_app in Hrest.
+      destruct (IH (mapi (fun k' decl => qsubst_decl [i] (k' + 0) decl) Δp')
+                  (qcontext_assumptions Δp') inst
+                  (mapi (fun n x => qsubst_decl [i] (#|Δp'| + n + 0) x) Δf))
+        as [Δf' [Hmults [Hprops Hout]]]; [| | exact Hrest |].
       + rewrite mapi_length. reflexivity.
-      + unfold mapi. apply context_assumptions_mapi_rec_map_decl.
-      + exists Δf'. split; [| exact Hout].
-        rewrite Hprops. unfold mapi. apply is_prop_filter_mapi_rec_map_decl.
+      + unfold mapi. apply qcontext_assumptions_mapi_rec_qsubst_decl.
+      + exists Δf'. split; [| split; [| exact Hout]].
+        * rewrite Hmults. unfold mapi. apply qctx_mults_mapi_rec_qsubst_decl.
+        * rewrite Hprops. unfold mapi. apply qctx_is_prop_mapi_rec_qsubst_decl.
   Qed.
 
-  Lemma erase_ctor_fields_enoccur {Σ Μ Γ ms args Δf k} :
+  Lemma erase_ctor_fields_enoccur {Σ Μ Γ args Δf k} :
     qctx_inst (fun m Γ' x _ => m = MMany -> enoccur k (qerase Σ Μ x) = true)
-      Γ MMany ms args Δf ->
+      Γ MMany args Δf ->
     forallb (enoccur k)
-      (erase_ctor_fields (qerase Σ Μ) ms
-        (List.map (fun d => Sort.is_propositional d.(decl_sort))
-          (List.filter (fun d => match d.(decl_body) with None => true | Some _ => false end) Δf))
+      (erase_ctor_fields (qerase Σ Μ)
+        (List.map qd_mult
+          (List.filter (fun d => match d.(qd_body) with None => true | Some _ => false end) Δf))
+        (List.map (fun d => Sort.is_propositional d.(qd_sort))
+          (List.filter (fun d => match d.(qd_body) with None => true | Some _ => false end) Δf))
         args) = true.
   Proof.
-    induction 1 as [| na s t ρ ms i inst Δ Hi Hrest IH | na s b t ms inst Δ Hrest IH]; cbn.
+    induction 1 as [| na ρ s t i inst Δ Hi Hrest IH | na ρ s b t inst Δ Hrest IH]; cbn.
     - reflexivity.
     - apply Bool.andb_true_iff. split.
       + destruct (mult_eqb ρ MZero || Sort.is_propositional s) eqn:He; [reflexivity |].
@@ -687,31 +772,33 @@ Section StaticNonInterference.
         destruct ρ; [discriminate |].
         rewrite mult_mul_many_l.
         apply eff_mode_type. exact Hs.
-      + unfold subst_telescope, mapi in IH.
-        rewrite is_prop_filter_mapi_rec_map_decl in IH. exact IH.
-    - unfold subst_telescope, mapi in IH.
-      rewrite is_prop_filter_mapi_rec_map_decl in IH. exact IH.
+      + unfold qsubst_telescope, mapi in IH.
+        rewrite (qctx_mults_mapi_rec_qsubst_decl [i] (fun k' => k' + 0) Δ 0) in IH.
+        rewrite (qctx_is_prop_mapi_rec_qsubst_decl [i] (fun k' => k' + 0) Δ 0) in IH.
+        exact IH.
+    - unfold qsubst_telescope, mapi in IH.
+      rewrite (qctx_mults_mapi_rec_qsubst_decl [b] (fun k' => k' + 0) Δ 0) in IH.
+      rewrite (qctx_is_prop_mapi_rec_qsubst_decl [b] (fun k' => k' + 0) Δ 0) in IH.
+      exact IH.
   Qed.
 
-  Lemma eq_context_upto_names_length {ctx1 ctx2} :
-    eq_context_upto_names ctx1 ctx2 -> #|ctx1| = #|ctx2|.
-  Proof. apply All2_length. Qed.
-
-  Lemma len_map2 {A B C} (f : A -> B -> C) l1 l2 : #|map2 f l1 l2| = Nat.min #|l1| #|l2|.
+  Lemma qinst_case_context_length params puinst ctx :
+    #|qinst_case_context params puinst ctx| = #|ctx|.
   Proof.
-    revert l2. induction l1 as [| x xs IH]; intros [| y ys]; cbn; [reflexivity | reflexivity | reflexivity | f_equal; apply IH].
+    unfold qinst_case_context.
+    now rewrite qsubst_ctx_length, qsubst_instance_ctx_length.
   Qed.
 
-  Lemma case_branch_ctx_length_eq (ci : case_info) mdecl idecl p br ptm i cdecl :
-    eq_context_upto_names br.(bcontext) (cstr_branch_context ci mdecl cdecl) ->
-    #|(case_branch_type ci.(ci_ind) mdecl idecl p br ptm i cdecl).1| = #|br.(bcontext)|.
+  Lemma qcase_branch_ctx_length_eq (ci : case_info) mdecl idecl qmdecl qidecl p br qptm i qcdecl :
+    qeq_context_upto_names br.(qb_ctx) (qcstr_branch_context ci.(ci_ind) qmdecl qcdecl) ->
+    #|(qcase_branch_type ci.(ci_ind) mdecl idecl qmdecl qidecl p br qptm i qcdecl).1| = #|br.(qb_ctx)|.
   Proof.
     intros Heq.
-    pose proof (eq_context_upto_names_length Heq) as Hlen.
-    unfold case_branch_type, case_branch_type_gen, case_branch_context_gen,
-      pre_case_branch_context_gen, inst_case_context, forget_types; cbn.
-    rewrite len_map2, length_map, subst_context_length, subst_instance_length, Hlen.
-    apply Nat.min_id.
+    unfold qcase_branch_type, qcase_branch_type_gen; cbn [fst].
+    change (qcase_branch_context_gen ci.(ci_ind) qmdecl p.(qpparams) p.(qpuinst) (qforget_types br.(qb_ctx)) qcdecl)
+      with (qcase_branch_context ci.(ci_ind) qmdecl p (qforget_types br.(qb_ctx)) qcdecl).
+    rewrite (qcase_branch_context_eq _ _ _ _ _ Heq).
+    apply qinst_case_context_length.
   Qed.
 
   Lemma nth_error_app_ge_len {A : Type} (l1 l2 : list A) n :
@@ -752,12 +839,12 @@ Section StaticNonInterference.
     | Γ σ na ρ b B t A s sA HB Hrel Hb HA Ht
     | Γ σ t na ρ A B sA sB u HA Hrel HB Ht Hu
     | Γ σ cst u decl qT Hwf Hdecl Hinst Hqt Hft Hml
-    | Γ σ ind u args mdecl idecl Hwf Hdecl Hinst Hargs
-    | Γ σ ind i u args mdecl idecl cdecl qret Hwf Hdecl Hinst ind_sort_u Hargs Hret
-    | Γ σ ci p c brs indices ps mdecl idecl qsc_ty qret predctx ptm ind_sort_u
-        Hdecl Hpret Hc Hsc_eq Hside Hwfbrs Hbrs Hcty Hret
-    | Γ σ p c u mdecl idecl cdecl pdecl args fm s qsc_ty qfty
-        Hdecl Hinst Hfm Hml Hc Hsc_eq Hlen Hpars Hsty Heqs Hfty
+    | Γ σ ind u args mdecl idecl qmdecl qidecl Hwf Hdi Hinst Hargs
+    | Γ σ ind i u args mdecl idecl cdecl qmdecl qidecl qcdecl Hwf Hdc Hinst ind_sort_u Hargs
+    | Γ σ ci p c brs indices ps mdecl idecl qmdecl qidecl qpredctx qptm ind_sort_u
+        Hdi Hpret Hc Hside [Hwfbrs Hbrs] Hcty
+    | Γ σ p c u mdecl idecl cdecl pdecl qmdecl qidecl qcdecl qpdecl args fm s
+        Hdp Hinst Hfm Hml Hc Hlen Hpars Hsty Heqs
     | Γ σ mfix n decl Hwf Hguard Hnth Htypes Hbodies Hwffix Hobs
     | Γ σ t A B s Ht HB Hconv
     | Γ σ A s s' HA Hs' Hleq
@@ -775,11 +862,13 @@ Section StaticNonInterference.
       destruct (Sort.is_propositional s2) eqn:Hs2; [reflexivity |].
       eapply IH; [exact Ht | apply eff_mode_type; exact Hs2 | cbn; exact Hnth0 | exact Hm0 | exact Hsort0].
     - (* qtype_LetIn *)
+      destruct (Sort.is_propositional sA) eqn:HsA; [reflexivity |].
       apply Bool.andb_true_iff. split.
       + destruct (mult_eqb (eff_mode ρ s) MZero) eqn:He; [reflexivity |].
         eapply IH; [exact Hb | | exact Hnth0 | exact Hm0 | exact Hsort0].
-        rewrite mult_mul_many_l. destruct (eff_mode ρ s); [discriminate | reflexivity].
-      + eapply IH; [exact Ht | reflexivity | cbn; exact Hnth0 | exact Hm0 | exact Hsort0].
+        rewrite (eff_mode_type MMany sA HsA), mult_mul_many_l.
+        destruct (eff_mode ρ s); [discriminate | reflexivity].
+      + eapply IH; [exact Ht | apply eff_mode_type; exact HsA | cbn; exact Hnth0 | exact Hm0 | exact Hsort0].
     - (* qtype_App *)
       destruct (Sort.is_propositional sB) eqn:HsB; [reflexivity |].
       apply Bool.andb_true_iff. split.
@@ -792,53 +881,54 @@ Section StaticNonInterference.
       destruct (mult_eqb _ MZero); reflexivity.
     - (* qtype_Ind *) reflexivity.
     - (* qtype_Construct *)
-      destruct Hdecl as [Hdecl_ind Hnth_ctor]. cbn in Hdecl_ind, Hnth_ctor.
+      pose proof Hdc.(qdc_ind).(qdi_pcuic) as Hdecl_ind.
+      pose proof Hdc.(qdc_cdecl) as Hnth_ctor.
+      cbn in Hdecl_ind, Hnth_ctor.
       rewrite (lookup_ind_info_declared _ _ _ _ Hnd Hdecl_ind).
       destruct (Sort.is_propositional idecl.(ind_sort)) eqn:His; [reflexivity |].
       rewrite Hnth_ctor, mask_ctor_fields_skip_map. cbn.
-      unfold cstr_telescope, app_context in Hargs.
+      unfold qcstr_telescope in Hargs.
       rewrite List.rev_app_distr in Hargs.
-      assert (Hpar_len : context_assumptions (List.rev (subst_instance u mdecl.(ind_params))) =
+      assert (Hpar_len : qcontext_assumptions (List.rev (qsubst_instance_ctx u qmdecl.(qind_params))) =
                          context_assumptions mdecl.(ind_params)).
-      { rewrite context_assumptions_rev, context_assumptions_subst_instance. reflexivity. }
+      { rewrite <- forget_qcontext_assumptions, forget_ctx_rev, forget_qsubst_instance_ctx,
+                Hdc.(qdc_ind).(qdi_params_forget), context_assumptions_rev, context_assumptions_subst_instance.
+        reflexivity. }
       assert (Hmode_ind : eff_mode MMany (subst_instance_sort u idecl.(ind_sort)) = MMany).
       { rewrite eff_mode_subst_instance. apply eff_mode_type. exact His. }
       unfold ind_sort_u in Hargs.
       rewrite Hmode_ind in Hargs.
       assert (Hargs_no :
         qctx_inst (fun m Γ' x _ => m = MMany -> enoccur k0 (qerase Σ Μ x) = true)
-          Γ MMany
-          (repeat MZero (context_assumptions mdecl.(ind_params)) ++ qenv_ctor_mults Μ ind i)
-          args
-          (List.rev (subst_instance u mdecl.(ind_params)) ++ List.rev (subst_instance u cdecl.(cstr_args)))).
+          Γ MMany args
+          (List.rev (qsubst_instance_ctx u qmdecl.(qind_params)) ++ List.rev (qsubst_instance_ctx u qcdecl.(qcstr_args)))).
       { clear -IH Hargs Hnth0 Hm0 Hsort0.
         induction Hargs; constructor; [| exact IHHargs | exact IHHargs].
-        destruct p as [qT' [Hx _]]. intros Hm.
-        exact (IH _ _ _ _ Hx Hm k0 decl0 Hnth0 Hm0 Hsort0). }
-      destruct (qctx_inst_skipn_ctor Hpar_len Hargs_no) as [Δf' [Hprops [Hfield_inst]]].
+        intros Hm. exact (IH _ _ _ _ p Hm k0 decl0 Hnth0 Hm0 Hsort0). }
+      destruct (qctx_inst_skipn_ctor Hpar_len Hargs_no) as [Δf' [Hmults [Hprops [Hfield_inst]]]].
+      rewrite (qdeclared_constructor_mults Hdc).
       unfold ctor_field_is_prop.
-      rewrite <- (ctor_field_is_prop_subst_instance u cdecl.(cstr_args)).
-      rewrite <- Hprops.
+      rewrite <- Hdc.(qdc_args_forget).
+      rewrite <- (qctx_mults_rev_subst_instance u qcdecl.(qcstr_args)), <- Hmults.
+      rewrite <- (qctx_is_prop_rev_subst_instance u qcdecl.(qcstr_args)), <- Hprops.
       exact (erase_ctor_fields_enoccur Hfield_inst).
     - (* qtype_Case *)
-      destruct (Sort.is_propositional p.(psort)) eqn:Hps; [reflexivity |].
-      rewrite (lookup_ind_info_declared _ _ _ _ Hnd Hdecl).
-      destruct Hside as [_ _ _ _ _ _ _ _ _ _ _ Hps_eq].
+      destruct (Sort.is_propositional p.(qpsort)) eqn:Hps; [reflexivity |].
+      rewrite (lookup_ind_info_declared _ _ _ _ Hnd Hdi.(qdi_pcuic)).
+      destruct Hside as [_ [_ [_ [_ [_ [_ [_ [_ [_ [_ [_ Hps_eq]]]]]]]]]]].
       rewrite Hps_eq in Hps.
       assert (Hmode_ps : eff_mode MMany ps = MMany) by (apply eff_mode_type; exact Hps).
       assert (Hbrs_no :
         forallb (fun b : nat * eterm => enoccur (fst b + k0) (snd b))
           (List.map (fun b : qbranch qterm => (#|b.(qb_ctx)|, qerase Σ Μ b.(qb_body))) brs) = true).
-      { clear -IH Hbrs Hmode_ps Hnth0 Hm0 Hsort0.
-        induction Hbrs as [| i cd br cds brs' X Hrest IHrest]; cbn; [reflexivity |].
+      { unfold qptm, qpredctx in Hbrs.
+        clear -IH Hbrs Hmode_ps Hnth0 Hm0 Hsort0.
+        induction Hbrs as [| i qcd br qcds brs' [Heq [_ [Hbody _]]] Hrest IHrest]; cbn; [reflexivity |].
         apply Bool.andb_true_iff. split; [| exact IHrest].
-        destruct X as [_ [Heq [_ [[qbr_ctx [[Hfctx _] [qbr_ty [Hbody _]]]] _]]]].
         eapply IH; [exact Hbody | exact Hmode_ps | | exact Hm0 | exact Hsort0].
-        assert (Hlen : #|qbr_ctx| = #|br.(qb_ctx)|).
-        { rewrite <- forget_ctx_length, Hfctx.
-          exact (case_branch_ctx_length_eq ci mdecl idecl p (forget_branch forget br)
-                   (case_motive (case_predicate_context ci.(ci_ind) mdecl idecl p) p) i cd Heq). }
-        rewrite <- Hlen, nth_error_app_ge_len. exact Hnth0. }
+        rewrite <- (qcase_branch_ctx_length_eq ci mdecl idecl qmdecl qidecl p br
+                     (qcase_motive (qcase_predicate_context ci.(ci_ind) mdecl idecl qmdecl qidecl p) p) i qcd Heq).
+        rewrite nth_error_app_ge_len. exact Hnth0. }
       destruct (Sort.is_propositional idecl.(ind_sort)) eqn:His.
       + destruct brs as [| br [| br2 brs']].
         * reflexivity.
@@ -857,17 +947,20 @@ Section StaticNonInterference.
       { destruct (Sort.is_propositional s) eqn:Hp; [rewrite (eff_mode_prop _ _ Hp) in He; discriminate | reflexivity]. }
       eapply IH; [exact Hc | apply eff_mode_type; exact Hs | exact Hnth0 | exact Hm0 | exact Hsort0].
     - (* qtype_Fix *)
+      rewrite Hnth.
+      destruct (Sort.is_propositional decl.(qdef_sort)) eqn:Hdecl; [reflexivity |].
       cbn. rewrite length_map.
+      assert (Hmode_decl : eff_mode MMany decl.(qdef_sort) = MMany) by (apply eff_mode_type; exact Hdecl).
       assert (Hfix_len : #|qfix_context mfix| = #|mfix|) by apply qfix_context_length.
       assert (Hnth_fix : nth_error (qfix_context mfix ++ Γ) (#|mfix| + k0) = Some decl0).
       { rewrite <- Hfix_len, nth_error_app_ge_len. exact Hnth0. }
-      clear -IH Hbodies Hnth_fix Hm0 Hsort0.
+      clear -IH Hbodies Hmode_decl Hnth_fix Hm0 Hsort0.
       revert Hbodies Hnth_fix. generalize (#|mfix| + k0) as kk. generalize (qfix_context mfix) as fctx.
       intros fctx kk Hbodies Hnth_fix.
       induction Hbodies as [| d ds [Hb _] Hrest IHb]; cbn; [reflexivity |].
       apply Bool.andb_true_iff. split; [| exact IHb].
       destruct (Sort.is_propositional d.(qdef_sort)) eqn:Hds; [reflexivity |].
-      eapply IH; [exact Hb | apply eff_mode_type; exact Hds | exact Hnth_fix | exact Hm0 | exact Hsort0].
+      eapply IH; [exact Hb | rewrite Hmode_decl; apply eff_mode_type; exact Hds | exact Hnth_fix | exact Hm0 | exact Hsort0].
     - (* qtype_Conv *)
       eapply IH; [exact Ht | reflexivity | exact Hnth0 | exact Hm0 | exact Hsort0].
     - (* qtype_Up *) reflexivity.
@@ -976,30 +1069,32 @@ Proof.
   - eapply qtyping_erase_no_zero_var; [exact Hnd | exact Hbody | reflexivity | cbn; reflexivity | reflexivity | exact HsA].
 Qed.
 
-(** Zeta (let-binding) simulation for BOTH [@ω] and [@0] let-bindings! *)
-Theorem qerase_zeta_sim_many Σ Μ na sB b B body T :
+(** Zeta (let-binding) simulation for BOTH [@ω] and [@0] let-bindings (in [Type] result sort)! *)
+Theorem qerase_zeta_sim_many Σ Μ na sB sT b B body T :
   Sort.is_propositional sB = false ->
+  Sort.is_propositional sT = false ->
   ered1 Σ Μ
-    (qerase Σ Μ (qLetIn na MMany sB b B body T))
+    (qerase Σ Μ (qLetIn na MMany sB sT b B body T))
     (qerase Σ Μ (qsubst1 b 0 body)).
 Proof.
-  intros HsB. cbn.
-  rewrite (eff_mode_type MMany sB HsB). cbn.
+  intros HsB HsT. cbn.
+  rewrite HsT, (eff_mode_type MMany sB HsB). cbn.
   unfold qsubst1. rewrite qerase_qsubst. cbn.
   apply ered_zeta.
 Qed.
 
 Theorem qerase_zeta_sim_zero `{cf : checker_flags} {gc : GuardChecker}
-  Σ Μ Γ na sB b B body T T' :
+  Σ Μ Γ na sB sT b B body T T' :
   NoDup (List.map fst Σ.1.(declarations)) ->
   Sort.is_propositional sB = false ->
+  Sort.is_propositional sT = false ->
   qtyping Σ Μ (qvdef na MZero sB b B :: Γ) MMany body T' ->
   ered1 Σ Μ
-    (qerase Σ Μ (qLetIn na MZero sB b B body T))
+    (qerase Σ Μ (qLetIn na MZero sB sT b B body T))
     (qerase Σ Μ (qsubst1 b 0 body)).
 Proof.
-  intros Hnd HsB Hbody. cbn.
-  rewrite eff_mode_zero. cbn.
+  intros Hnd HsB HsT Hbody. cbn.
+  rewrite HsT, eff_mode_zero. cbn.
   unfold qsubst1. rewrite qerase_qsubst. cbn.
   change (ered1 Σ Μ (eLetIn eBox (qerase Σ Μ body))
                     (esubst1 (qerase Σ Μ b) 0 (qerase Σ Μ body))).
@@ -1028,7 +1123,7 @@ Qed.
 Theorem qerase_transp_zero_steps Σ Μ ci p c br mdecl idecl :
   NoDup (List.map fst Σ.1.(declarations)) ->
   declared_inductive Σ.1 ci.(ci_ind) mdecl idecl ->
-  Sort.is_propositional p.(psort) = false ->
+  Sort.is_propositional p.(qpsort) = false ->
   Sort.is_propositional idecl.(ind_sort) = true ->
   br.(qb_ctx) = [] ->
   qerase Σ Μ (qCase ci p c [br]) = qerase Σ Μ br.(qb_body).

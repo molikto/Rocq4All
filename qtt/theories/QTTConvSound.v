@@ -1,10 +1,11 @@
 (* Distributed under the terms of the MIT license. *)
 (** * Phase 1.5 QTT [{0, ω}] Deep Multiplicity Soundness & Disjointness of [qconv]
 
-    Proves deep multiplicity preservation and disjointness for the full 27-rule
-    inductive typed QTT conversion relation [qconv0 qtyping] in [QTTTyping.v],
-    closing the gap where shallow head-only checks missed nested types such as
-    [List ((@0 x : Nat) -> Nat)] vs [List ((x : Nat) -> Nat)].
+    Proves deep multiplicity preservation and disjointness for the full 28-rule
+    inductive typed QTT conversion relation [qconv0 qtyping] in [QTTTyping.v]
+    (including [qconv_Case]), closing the gap where shallow head-only checks
+    missed nested types such as [List ((@0 x : Nat) -> Nat)] vs
+    [List ((x : Nat) -> Nat)] and proving anti-laundering across [qCase].
 
     Proof architecture (zero [Admitted], zero extra axioms):
     1. Multiplicity-preserving, SProp-erasing untyped language [mterm] with
@@ -14,16 +15,18 @@
        η/ηS reduction [eta1] via the Hindley-Rosen lemma -> [mred_confluent].
     3. Erasure [merase] from [qterm] to [mterm] preserving [qProd] multiplicities
        and [qInd] argument telescopes at arbitrary nesting depth, proved sound
-       for all 27 constructors of [qconv0] (including [qconv_PI] and [qconv_Eta_fun]).
+       for all 28 constructors of [qconv0] (including [qconv_Case], [qconv_PI],
+       and [qconv_Eta_fun]).
     4. Main theorems:
-       - [qconv_prod_mult_eq], [pi_mult_nonconvertible], [ind_arg_pi_mult_nonconvertible]
+       - [qconv_prod_mult_eq], [pi_mult_nonconvertible],
+         [ind_arg_pi_mult_nonconvertible], [no_case_mult_laundering]
          (general for any [checker_flags] under [SortRelevanceUnique Σ]).
        - [qconv_prod_mult_eq_prop], [pi_mult_nonconvertible_prop],
-         [ind_arg_pi_mult_nonconvertible_prop]
+         [ind_arg_pi_mult_nonconvertible_prop], [no_case_mult_laundering_prop]
          (unconditional under [prop_checker_flags], discharging [SortRelevanceUnique Σ]
          directly from [wf Σ]).
        - [qconv_prod_mult_eq_sprop], [pi_mult_nonconvertible_sprop],
-         [ind_arg_pi_mult_nonconvertible_sprop]
+         [ind_arg_pi_mult_nonconvertible_sprop], [no_case_mult_laundering_sprop]
          (under [sprop_checker_flags] via [PCUICNormalComplete.sort_is_prop_unique]). *)
 
 From Stdlib Require Import List Bool Lia Relations.
@@ -35,7 +38,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICLiftSubst PCUICUn
   PCUICGlobalEnv PCUICWfUniverses PCUICClosedTyp PCUICConversionBoundary
   PCUICAnnotatedCumulTyping PCUICAnnotatedTypingUnique PCUICConversionChain
   PCUICAnnotatedTypingBoundary PCUICSubstitution PCUICWeakeningTyp PCUICWeakeningEnvTyp
-  PCUICIrrelevantFields.
+  PCUICIrrelevantFields PCUICContextSubst PCUICSubslet PCUICCtxInst PCUICBranchInstantiation.
 From MetaRocq.PCUIC.Conversion Require Import PCUICNormalCertificate PCUICNormalInjectivity
   PCUICNormalComplete.
 From MetaRocq.QTT Require Export QTTMult QTTSyntax QTTTyping.
@@ -48,7 +51,7 @@ Local Unset Elimination Schemes.
 Inductive mterm : Type :=
 | mBox
 | mRel (n : nat)
-| mSort (is_sprop : bool)
+| mSort (fam : Sort.family)
 | mProd (ρ : mult) (dom_sprop cod_sprop : bool) (A B : mterm)
 | mLam (ρ : mult) (t : mterm)
 | mLamS (ρ : mult) (t : mterm)
@@ -2612,7 +2615,49 @@ Qed.
 Lemma mjoin_proj δ p c c' : mjoin δ c c' -> mjoin δ (mProj p c) (mProj p c').
 Proof. intros [w [H1 H2]]; exists (mProj p w); split; apply mred_proj; assumption. Qed.
 
+Lemma mjoin_case δ ind npar c c' brs brs' :
+  mjoin δ c c' ->
+  Forall2 (fun b1 b2 => fst b1 = fst b2 /\ mjoin δ (snd b1) (snd b2)) brs brs' ->
+  mjoin δ (mCase ind npar c brs) (mCase ind npar c' brs').
+Proof.
+  intros [wc [Hc1 Hc2]] Hbrs.
+  assert (Hex : exists wbrs,
+    Forall2 (fun b1 b2 => fst b1 = fst b2 /\ mred δ (snd b1) (snd b2)) brs wbrs /\
+    Forall2 (fun b1 b2 => fst b1 = fst b2 /\ mred δ (snd b1) (snd b2)) brs' wbrs).
+  { induction Hbrs as [| [k1 b1] [k2 b2] l1 l2 [Hk [wb [Hb1 Hb2]]] _ [ws [Hl1 Hl2]]]; cbn in *.
+    - exists []; split; constructor.
+    - subst k2. exists ((k1, wb) :: ws); split; constructor; auto. }
+  destruct Hex as [wbrs [Hb1 Hb2]].
+  exists (mCase ind npar wc wbrs); split; apply mred_case; assumption.
+Qed.
+
 (** ** Head Stability & Deep Injectivity for [mProd] and [mInd] *)
+
+Lemma mstep_mSort_inv δ f w :
+  mstep δ (mSort f) w -> w = mSort f.
+Proof.
+  intros [H | H]; inversion H; reflexivity.
+Qed.
+
+Lemma mred_mSort_inv δ f w :
+  mred δ (mSort f) w -> w = mSort f.
+Proof.
+  intros H. remember (mSort f) as t eqn:Heq.
+  induction H as [t | t t1 w Hstep Hrest IH]; subst.
+  - reflexivity.
+  - pose proof (mstep_mSort_inv δ f t1 Hstep) as ->.
+    exact (IH eq_refl).
+Qed.
+
+Lemma mjoin_mSort_inv δ f1 f2 :
+  mjoin δ (mSort f1) (mSort f2) ->
+  f1 = f2.
+Proof.
+  intros [w [H1 H2]].
+  pose proof (mred_mSort_inv δ _ _ H1) as Heq1.
+  pose proof (mred_mSort_inv δ _ _ H2) as Heq2.
+  rewrite Heq1 in Heq2. injection Heq2 as ->. reflexivity.
+Qed.
 
 Lemma mstep_mProd_inv δ ρ d c A B w :
   mstep δ (mProd ρ d c A B) w ->
@@ -2719,10 +2764,125 @@ Proof.
   rewrite Hgen, Hbody. reflexivity.
 Qed.
 
+(** Branch-context let-expansion and SProp erasure for [qCase]:
+    given erased parameter terms [params] (in forward parameter order), a branch
+    context [bctx] (in de Bruijn head-first order), and starting assumption
+    index [n], produces the [#|bctx|]-element substitution list mapping:
+    - SProp assumptions and SProp let-bindings to [mBox],
+    - non-SProp assumptions to [mRel n], [mRel (S n)], ...,
+    - non-SProp let-bindings to their let-expanded erased body with parameter
+      references shifted by [qcontext_assumptions bctx + n] and out-of-scope
+      variables defaulted to [mBox] (never reached on closed branch contexts). *)
+Fixpoint mbranch_subst_list_gen (f : qterm -> mterm)
+  (params : list mterm) (bctx : qcontext) (n : nat) : list mterm :=
+  match bctx with
+  | [] => []
+  | d :: vs =>
+      match d.(qd_body) with
+      | Some b =>
+          let s := mbranch_subst_list_gen f params vs n in
+          let k_total := qcontext_assumptions vs + n in
+          let b' :=
+            if Sort.is_sprop d.(qd_sort) then mBox
+            else msubst_fn
+                   (mscons_list s
+                     (mscons_list (List.map (mren (Nat.add k_total)) (List.rev params))
+                       (fun _ => mBox)))
+                   (f b) in
+          b' :: s
+      | None =>
+          let v := if Sort.is_sprop d.(qd_sort) then mBox else mRel n in
+          v :: mbranch_subst_list_gen f params vs (S n)
+      end
+  end.
+
+Lemma mbranch_subst_list_length f params bctx n :
+  #|mbranch_subst_list_gen f params bctx n| = #|bctx|.
+Proof.
+  revert n. induction bctx as [| [na ρ s [b|] ty] vs IH]; intros n; cbn; [reflexivity | f_equal; apply IH | f_equal; apply IH].
+Qed.
+
+Lemma mbranch_subst_list_ren f params bctx n ξ :
+  List.map (mren (upren_k (qcontext_assumptions bctx + n) ξ))
+    (mbranch_subst_list_gen f params bctx n) =
+  mbranch_subst_list_gen f (List.map (mren ξ) params) bctx n.
+Proof.
+  revert n.
+  induction bctx as [| [na ρ ds [b|] ty] vs IH]; intros n; cbn [qcontext_assumptions mbranch_subst_list_gen List.map qd_body qd_sort].
+  - reflexivity.
+  - f_equal; [| apply IH].
+    destruct (Sort.is_sprop ds); [reflexivity |].
+    rewrite mren_msubst. apply msubst_ext. intros i.
+    set (s := mbranch_subst_list_gen f params vs n).
+    set (k := qcontext_assumptions vs + n).
+    unfold mscons_list. rewrite <- IH.
+    change (mbranch_subst_list_gen f params vs n) with s.
+    change (qcontext_assumptions vs + n) with k.
+    rewrite !nth_error_map, !length_map.
+    destruct (nth_error s i) as [v|] eqn:Hi; cbn [option_map]; [reflexivity |].
+    rewrite <- List.map_rev, !nth_error_map.
+    destruct (nth_error (List.rev params) (i - #|s|)) as [p|] eqn:Hp; cbn [option_map]; [| reflexivity].
+    rewrite !mren_comp. apply mren_ext. intros x.
+    unfold upren_k.
+    destruct (Nat.ltb (k + x) k) eqn:Hlt; [apply Nat.ltb_lt in Hlt; lia |].
+    f_equal. f_equal. lia.
+  - replace (S (qcontext_assumptions vs) + n) with (qcontext_assumptions vs + S n) by lia.
+    f_equal; [| apply IH].
+    destruct (Sort.is_sprop ds); [reflexivity |].
+    cbn [mren]. f_equal. unfold upren_k.
+    destruct (Nat.ltb n (qcontext_assumptions vs + S n)) eqn:Hlt; [reflexivity |].
+    apply Nat.ltb_ge in Hlt. lia.
+Qed.
+
+Lemma mbranch_subst_list_subst f params bctx n σ :
+  List.map (msubst_fn (up_sub_k (qcontext_assumptions bctx + n) σ))
+    (mbranch_subst_list_gen f params bctx n) =
+  mbranch_subst_list_gen f (List.map (msubst_fn σ) params) bctx n.
+Proof.
+  revert n.
+  induction bctx as [| [na ρ ds [b|] ty] vs IH]; intros n; cbn [qcontext_assumptions mbranch_subst_list_gen List.map qd_body qd_sort].
+  - reflexivity.
+  - f_equal; [| apply IH].
+    destruct (Sort.is_sprop ds); [reflexivity |].
+    rewrite msubst_comp. apply msubst_ext. intros i.
+    set (s := mbranch_subst_list_gen f params vs n).
+    set (k := qcontext_assumptions vs + n).
+    unfold mscons_list. rewrite <- IH.
+    change (mbranch_subst_list_gen f params vs n) with s.
+    change (qcontext_assumptions vs + n) with k.
+    rewrite !nth_error_map, !length_map.
+    destruct (nth_error s i) as [v|] eqn:Hi; cbn [option_map]; [reflexivity |].
+    rewrite <- List.map_rev, !nth_error_map.
+    destruct (nth_error (List.rev params) (i - #|s|)) as [p|] eqn:Hp; cbn [option_map]; [| reflexivity].
+    rewrite msubst_mren, mren_msubst. apply msubst_ext. intros x.
+    unfold up_sub_k.
+    destruct (Nat.ltb (k + x) k) eqn:Hlt; [apply Nat.ltb_lt in Hlt; lia |].
+    replace (k + x - k) with x by lia. reflexivity.
+  - replace (S (qcontext_assumptions vs) + n) with (qcontext_assumptions vs + S n) by lia.
+    f_equal; [| apply IH].
+    destruct (Sort.is_sprop ds); [reflexivity |].
+    cbn [msubst_fn]. unfold up_sub_k.
+    destruct (Nat.ltb n (qcontext_assumptions vs + S n)) eqn:Hlt; [reflexivity |].
+    apply Nat.ltb_ge in Hlt. lia.
+Qed.
+
+Lemma mbranch_subst_list_alpha f params bctx1 bctx2 n :
+  qeq_context_upto_names bctx1 bctx2 ->
+  mbranch_subst_list_gen f params bctx1 n =
+  mbranch_subst_list_gen f params bctx2 n.
+Proof.
+  intros H. revert n.
+  induction H as [| d1 d2 vs1 vs2 Hd Hrest IH]; intros n; [reflexivity |].
+  pose proof (qeq_context_upto_names_assumptions Hrest) as Hass.
+  destruct Hd; cbn [mbranch_subst_list_gen qd_body qd_sort].
+  - rewrite (IH (S n)). reflexivity.
+  - rewrite (IH n), Hass. reflexivity.
+Qed.
+
 Fixpoint merase0 (Σ : global_env_ext) (Μ : qenv) (t : qterm) : mterm :=
   match t with
   | qRel n => mRel n
-  | qSort s => mSort (Sort.is_sprop s)
+  | qSort s => mSort (Sort.to_family s)
   | qUp _ _ A => merase0 Σ Μ A
   | qProd _ ρ sA sB A B =>
       mProd ρ (Sort.is_sprop sA) (Sort.is_sprop sB)
@@ -2734,7 +2894,7 @@ Fixpoint merase0 (Σ : global_env_ext) (Μ : qenv) (t : qterm) : mterm :=
       if Sort.is_sprop sB then mBox
       else if Sort.is_sprop sA then mLamS ρ (msubst1 mBox (merase0 Σ Μ body))
       else mLam ρ (merase0 Σ Μ body)
-  | qLetIn _ _ sB b _ body _ =>
+  | qLetIn _ _ sB _ b _ body _ =>
       msubst1 (if Sort.is_sprop sB then mBox else merase0 Σ Μ b) (merase0 Σ Μ body)
   | qApp _ ρ sA sB _ _ f u =>
       if Sort.is_sprop sB then mBox
@@ -2747,9 +2907,35 @@ Fixpoint merase0 (Σ : global_env_ext) (Μ : qenv) (t : qterm) : mterm :=
   | qConstruct ind k _ args =>
       if is_sprop_ind Σ ind then mBox else mConstruct ind k (List.map (merase0 Σ Μ) args)
   | qCase ci p c brs =>
-      if Sort.is_sprop p.(psort) then mBox
-      else mCase ci.(ci_ind) ci.(ci_npar) (merase0 Σ Μ c)
-             (List.map (fun br => (#|br.(qb_ctx)|, merase0 Σ Μ br.(qb_body))) brs)
+      if Sort.is_sprop p.(qpsort) then mBox
+      else
+        let params := List.map (merase0 Σ Μ) p.(qpparams) in
+        mCase ci.(ci_ind) ci.(ci_npar) (merase0 Σ Μ c)
+          (List.map (fun br =>
+            let k := qcontext_assumptions br.(qb_ctx) in
+            let s :=
+              (fix go (bctx : qcontext) (n : nat) : list mterm :=
+                 match bctx with
+                 | [] => []
+                 | d :: vs =>
+                     match d.(qd_body) with
+                     | Some b =>
+                         let sv := go vs n in
+                         let k_total := qcontext_assumptions vs + n in
+                         let b' :=
+                           if Sort.is_sprop d.(qd_sort) then mBox
+                           else msubst_fn
+                                  (mscons_list sv
+                                    (mscons_list (List.map (mren (Nat.add k_total)) (List.rev params))
+                                      (fun _ => mBox)))
+                                  (merase0 Σ Μ b) in
+                         b' :: sv
+                     | None =>
+                         let v := if Sort.is_sprop d.(qd_sort) then mBox else mRel n in
+                         v :: go vs (S n)
+                     end
+                 end) br.(qb_ctx) 0 in
+            (k, msubst_fn (mscons_list s (fun j => mRel (k + j))) (merase0 Σ Μ br.(qb_body)))) brs)
   | qProj p _ _ _ s c =>
       if Sort.is_sprop s then mBox else mProj p (merase0 Σ Μ c)
   | qFix mfix idx =>
@@ -2761,6 +2947,26 @@ Fixpoint merase0 (Σ : global_env_ext) (Μ : qenv) (t : qterm) : mterm :=
       | None => mBox
       end
   end.
+
+Lemma merase0_qCase_eq Σ Μ ci p c brs :
+  merase0 Σ Μ (qCase ci p c brs) =
+  if Sort.is_sprop p.(qpsort) then mBox
+  else
+    let params := List.map (merase0 Σ Μ) p.(qpparams) in
+    mCase ci.(ci_ind) ci.(ci_npar) (merase0 Σ Μ c)
+      (List.map (fun br =>
+        let k := qcontext_assumptions br.(qb_ctx) in
+        let s := mbranch_subst_list_gen (merase0 Σ Μ) params br.(qb_ctx) 0 in
+        (k, msubst_fn (mscons_list s (fun j => mRel (k + j))) (merase0 Σ Μ br.(qb_body)))) brs).
+Proof.
+  cbn [merase0].
+  destruct (Sort.is_sprop p.(qpsort)); [reflexivity |].
+  f_equal. apply map_ext. intros br.
+  f_equal. f_equal. f_equal.
+  generalize 0 as n.
+  induction br.(qb_ctx) as [| [na ρ ds [b|] ty] vs IH]; intros n; cbn;
+    [reflexivity | rewrite IH; reflexivity | rewrite IH; reflexivity].
+Qed.
 
 Definition merase (Σ : global_env_ext) (Μ : qenv) (σ : nat -> mterm) (t : qterm) : mterm :=
   msubst_fn σ (merase0 Σ Μ t).
@@ -2798,11 +3004,18 @@ Lemma is_sprop_subst_instance u s :
   Sort.is_sprop (subst_instance_sort u s) = Sort.is_sprop s.
 Proof. destruct s; reflexivity. Qed.
 
+Lemma to_family_subst_instance u s :
+  Sort.to_family (subst_instance_sort u s) = Sort.to_family s.
+Proof. destruct s; reflexivity. Qed.
+
 Lemma merase0_qsubst_instance Σ Μ u t :
   merase0 Σ Μ (qsubst_instance u t) = merase0 Σ Μ t.
 Proof.
-  induction t using qterm_rect_all; cbn;
-    rewrite ?is_sprop_subst_instance; try reflexivity.
+  induction t using qterm_rect_all;
+    match goal with
+    | |- context[qCase] => idtac
+    | _ => cbn; rewrite ?is_sprop_subst_instance, ?to_family_subst_instance; try reflexivity
+    end.
   - (* qUp *) exact IHt.
   - (* qProd *)
     f_equal; [exact IHt1 |].
@@ -2821,10 +3034,17 @@ Proof.
     destruct (is_sprop_ind Σ ind); [reflexivity |].
     f_equal. rewrite map_map. induction X; cbn; [reflexivity | f_equal; auto].
   - (* qCase *)
-    cbn [map_predicate_k psort].
-    destruct (Sort.is_sprop (psort p)); [reflexivity |].
-    f_equal; [exact IHt |].
-    rewrite map_map. induction X; cbn; [reflexivity | f_equal; [f_equal; exact p0 | exact IHX]].
+    cbn [qsubst_instance]. rewrite !merase0_qCase_eq.
+    cbn [qpsort qpparams]. rewrite is_sprop_subst_instance.
+    destruct (Sort.is_sprop p.(qpsort)); [reflexivity |].
+    assert (Hpars : List.map (merase0 Σ Μ) (List.map (qsubst_instance u) p.(qpparams)) = List.map (merase0 Σ Μ) p.(qpparams)).
+    { rewrite map_map. induction X; cbn; [reflexivity | f_equal; auto]. }
+    rewrite Hpars.
+    f_equal; [exact IHt0 |].
+    rewrite map_map.
+    induction X2 as [| br brs' [_ Hbod] Hrest IH]; cbn; [reflexivity |].
+    f_equal; [| exact IH].
+    f_equal. f_equal. exact Hbod.
   - (* qProj *)
     destruct (Sort.is_sprop s); [reflexivity | f_equal; exact IHt].
   - (* qFix *)
@@ -2864,7 +3084,11 @@ Lemma merase0_qlift Σ Μ n k t :
   merase0 Σ Μ (qlift n k t) = mren (qlift_ren n k) (merase0 Σ Μ t).
 Proof.
   revert n k.
-  induction t using qterm_rect_all; intros n0 k0; cbn [qlift merase0 mren]; try reflexivity.
+  induction t using qterm_rect_all; intros n0 k0;
+    match goal with
+    | |- context[qCase] => idtac
+    | _ => cbn [qlift merase0 mren]; try reflexivity
+    end.
   - (* qUp *) apply IHt.
   - (* qProd *)
     f_equal; [apply IHt1 |].
@@ -2893,12 +3117,49 @@ Proof.
     destruct (is_sprop_ind Σ ind); [reflexivity |].
     cbn [mren]. f_equal. rewrite !map_map. induction X; cbn; [reflexivity | f_equal; auto].
   - (* qCase *)
-    cbn [map_predicate_k psort].
-    destruct (Sort.is_sprop (psort p)); [reflexivity |].
-    cbn [mren]. f_equal; [apply IHt |].
-    rewrite !map_map. induction X; cbn; [reflexivity |].
-    f_equal; [| exact IHX]. f_equal.
-    rewrite p0. apply mren_ext, qlift_ren_add.
+    cbn [qlift]. rewrite !merase0_qCase_eq.
+    unfold qmap_predicate_k; cbn [qpsort qpparams].
+    destruct (Sort.is_sprop p.(qpsort)); [reflexivity |].
+    cbn [mren].
+    assert (Hpars : List.map (merase0 Σ Μ) (List.map (qlift n0 k0) p.(qpparams)) =
+                    List.map (mren (qlift_ren n0 k0)) (List.map (merase0 Σ Μ) p.(qpparams))).
+    { rewrite !map_map. induction X; cbn; [reflexivity | f_equal; auto]. }
+    f_equal; [apply IHt0 |].
+    rewrite (map_map _ _ brs), (map_map _ _ brs). rewrite Hpars.
+    induction X2 as [| br brs' [_ Hbod] Hrest IH]; cbn; [reflexivity |].
+    f_equal; [| exact IH].
+    unfold qlift_branch; cbn [qb_ctx qb_body fst snd].
+    f_equal.
+    rewrite Hbod, mren_msubst, msubst_mren.
+    set (k := qcontext_assumptions br.(qb_ctx)).
+    set (params := List.map (merase0 Σ Μ) p.(qpparams)).
+    set (s := mbranch_subst_list_gen (merase0 Σ Μ) params br.(qb_ctx) 0).
+    pose proof (mbranch_subst_list_ren (merase0 Σ Μ) params br.(qb_ctx) 0 (qlift_ren n0 k0)) as Hren.
+    rewrite Nat.add_0_r in Hren.
+    rewrite <- Hren.
+    change (mbranch_subst_list_gen (merase0 Σ Μ) params br.(qb_ctx) 0) with s.
+    assert (Hs_len : #|s| = #|br.(qb_ctx)|) by apply mbranch_subst_list_length.
+    apply msubst_ext. intros i.
+    unfold mscons_list. rewrite nth_error_map, length_map, Hs_len.
+    destruct (Nat.ltb i #|br.(qb_ctx)|) eqn:Hlt.
+    + apply Nat.ltb_lt in Hlt.
+      unfold qlift_ren.
+      destruct (Nat.leb (#|br.(qb_ctx)| + k0) i) eqn:Hle; [apply Nat.leb_le in Hle; lia |].
+      destruct (nth_error s i) as [v|] eqn:Hi; [reflexivity |].
+      exfalso. apply nth_error_None in Hi. rewrite Hs_len in Hi. lia.
+    + apply Nat.ltb_ge in Hlt.
+      destruct (nth_error s i) as [v|] eqn:Hi.
+      * exfalso. assert (i < #|s|) by (apply nth_error_Some; congruence). rewrite Hs_len in H. lia.
+      * destruct (nth_error s (qlift_ren n0 (#|br.(qb_ctx)| + k0) i)) as [v|] eqn:Hi'.
+        -- exfalso. assert (qlift_ren n0 (#|br.(qb_ctx)| + k0) i < #|s|) by (apply nth_error_Some; congruence).
+           rewrite Hs_len in H. unfold qlift_ren in H.
+           destruct (Nat.leb (#|br.(qb_ctx)| + k0) i); lia.
+        -- cbn [option_map mren]. f_equal.
+           unfold upren_k, qlift_ren.
+           destruct (Nat.ltb (k + (i - #|br.(qb_ctx)|)) k) eqn:Hk; [apply Nat.ltb_lt in Hk; lia |].
+           destruct (Nat.leb (#|br.(qb_ctx)| + k0) i) eqn:Hle1, (Nat.leb k0 (k + (i - #|br.(qb_ctx)|) - k)) eqn:Hle2;
+             try (apply Nat.leb_le in Hle1; apply Nat.leb_gt in Hle2; lia);
+             try (apply Nat.leb_gt in Hle1; apply Nat.leb_le in Hle2; lia); lia.
   - (* qProj *)
     destruct (Sort.is_sprop s); [reflexivity | cbn [mren]; f_equal; apply IHt].
   - (* qFix *)
@@ -2955,7 +3216,11 @@ Lemma merase0_qsubst Σ Μ s k t :
   merase0 Σ Μ (qsubst s k t) = msubst_fn (qsubst_sub Σ Μ s k) (merase0 Σ Μ t).
 Proof.
   revert s k.
-  induction t using qterm_rect_all; intros s0 k0; cbn [qsubst merase0 msubst_fn]; try reflexivity.
+  induction t using qterm_rect_all; intros s0 k0;
+    match goal with
+    | |- context[qCase] => idtac
+    | _ => cbn [qsubst merase0 msubst_fn]; try reflexivity
+    end.
   - (* qRel *)
     unfold qsubst_sub. destruct (Nat.leb k0 n); [| reflexivity].
     destruct (nth_error s0 (n - k0)) as [b|]; [| reflexivity].
@@ -2989,12 +3254,64 @@ Proof.
     destruct (is_sprop_ind Σ ind); [reflexivity |].
     cbn [msubst_fn]. f_equal. rewrite !map_map. induction X; cbn; [reflexivity | f_equal; auto].
   - (* qCase *)
-    cbn [map_predicate_k psort].
-    destruct (Sort.is_sprop (psort p)); [reflexivity |].
-    cbn [msubst_fn]. f_equal; [apply IHt |].
-    rewrite !map_map. induction X; cbn; [reflexivity |].
-    f_equal; [| exact IHX]. f_equal.
-    rewrite p0. apply msubst_ext, qsubst_sub_add.
+    cbn [qsubst]. rewrite !merase0_qCase_eq.
+    unfold qmap_predicate_k; cbn [qpsort qpparams].
+    destruct (Sort.is_sprop p.(qpsort)); [reflexivity |].
+    cbn [msubst_fn].
+    assert (Hpars : List.map (merase0 Σ Μ) (List.map (qsubst s0 k0) p.(qpparams)) =
+                    List.map (msubst_fn (qsubst_sub Σ Μ s0 k0)) (List.map (merase0 Σ Μ) p.(qpparams))).
+    { rewrite !map_map. induction X; cbn; [reflexivity | f_equal; auto]. }
+    f_equal; [apply IHt0 |].
+    rewrite (map_map _ _ brs), (map_map _ _ brs). rewrite Hpars.
+    induction X2 as [| br brs' [_ Hbod] Hrest IH]; cbn; [reflexivity |].
+    f_equal; [| exact IH].
+    unfold qlift_branch; cbn [qb_ctx qb_body fst snd].
+    f_equal.
+    rewrite Hbod, !msubst_comp.
+    set (k := qcontext_assumptions br.(qb_ctx)).
+    set (params := List.map (merase0 Σ Μ) p.(qpparams)).
+    set (s := mbranch_subst_list_gen (merase0 Σ Μ) params br.(qb_ctx) 0).
+    pose proof (mbranch_subst_list_subst (merase0 Σ Μ) params br.(qb_ctx) 0 (qsubst_sub Σ Μ s0 k0)) as Hsub.
+    rewrite Nat.add_0_r in Hsub.
+    rewrite <- Hsub.
+    change (mbranch_subst_list_gen (merase0 Σ Μ) params br.(qb_ctx) 0) with s.
+    assert (Hs_len : #|s| = #|br.(qb_ctx)|) by apply mbranch_subst_list_length.
+    apply msubst_ext. intros i.
+    unfold mscons_list. rewrite Hs_len.
+    destruct (Nat.ltb i #|br.(qb_ctx)|) eqn:Hlt.
+    + apply Nat.ltb_lt in Hlt.
+      unfold qsubst_sub.
+      destruct (Nat.leb (#|br.(qb_ctx)| + k0) i) eqn:Hle; [apply Nat.leb_le in Hle; lia |].
+      cbn [msubst_fn]. unfold mscons_list. rewrite nth_error_map, length_map, Hs_len.
+      destruct (nth_error s i) as [v|] eqn:Hi; [reflexivity |].
+      exfalso. apply nth_error_None in Hi. rewrite Hs_len in Hi. lia.
+    + apply Nat.ltb_ge in Hlt.
+      destruct (nth_error s i) as [v|] eqn:Hi.
+      * exfalso. assert (i < #|s|) by (apply nth_error_Some; congruence). rewrite Hs_len in H. lia.
+      * cbn [option_map msubst_fn].
+        unfold qsubst_sub, up_sub_k.
+        destruct (Nat.ltb (k + (i - #|br.(qb_ctx)|)) k) eqn:Hk; [apply Nat.ltb_lt in Hk; lia |].
+        replace (k + (i - #|br.(qb_ctx)|) - k) with (i - #|br.(qb_ctx)|) by lia.
+        destruct (Nat.leb (#|br.(qb_ctx)| + k0) i) eqn:Hle1, (Nat.leb k0 (i - #|br.(qb_ctx)|)) eqn:Hle2;
+          try (apply Nat.leb_le in Hle1; apply Nat.leb_gt in Hle2; lia);
+          try (apply Nat.leb_gt in Hle1; apply Nat.leb_le in Hle2; lia).
+        -- replace (i - (#|br.(qb_ctx)| + k0)) with (i - #|br.(qb_ctx)| - k0) by lia.
+           destruct (nth_error s0 (i - #|br.(qb_ctx)| - k0)) as [b|] eqn:Hb.
+           ++ rewrite msubst_mren, mren_comp. symmetry.
+              erewrite mren_as_msubst. apply msubst_ext. intros x.
+              unfold mscons_list. rewrite nth_error_map, length_map, Hs_len.
+              destruct (nth_error s (#|br.(qb_ctx)| + k0 + x)) as [v|] eqn:Hx.
+              ** exfalso. assert (#|br.(qb_ctx)| + k0 + x < #|s|) by (apply nth_error_Some; congruence).
+                 rewrite Hs_len in H. lia.
+              ** cbn [option_map]. f_equal. lia.
+           ++ cbn [msubst_fn]. unfold mscons_list. rewrite nth_error_map, length_map, Hs_len.
+              apply nth_error_None in Hb. apply Nat.leb_le in Hle1.
+              destruct (nth_error s (i - #|s0|)) as [v|] eqn:Hx.
+              ** exfalso. assert (i - #|s0| < #|s|) by (apply nth_error_Some; congruence).
+                 rewrite Hs_len in H. lia.
+              ** cbn [option_map mren]. f_equal. lia.
+        -- cbn [msubst_fn]. unfold mscons_list. rewrite nth_error_map, length_map, Hs_len.
+           rewrite Hi. cbn [option_map mren]. reflexivity.
   - (* qProj *)
     destruct (Sort.is_sprop s); [reflexivity | cbn [msubst_fn]; f_equal; apply IHt].
   - (* qFix *)
@@ -3117,12 +3434,110 @@ Proof.
   intros [| n] Hlt; cbn; [exact Hu | apply Nat.ltb_lt; lia].
 Qed.
 
+Lemma msubst_ext_closedn k σ1 σ2 e :
+  (forall n, n < k -> σ1 n = σ2 n) ->
+  mclosedn k e = true ->
+  msubst_fn σ1 e = msubst_fn σ2 e.
+Proof.
+  revert k σ1 σ2.
+  induction e using mterm_ind_all; intros k σ1 σ2 Heq Hcl; cbn in *; try reflexivity.
+  - apply Nat.ltb_lt in Hcl. exact (Heq n Hcl).
+  - apply andb_true_iff in Hcl as [H1 H2].
+    f_equal; [eapply IHe1; eauto |].
+    eapply IHe2; [| exact H2].
+    intros [| n] Hlt; cbn; [reflexivity | f_equal; apply Heq; lia].
+  - f_equal. eapply IHe; [| exact Hcl].
+    intros [| n] Hlt; cbn; [reflexivity | f_equal; apply Heq; lia].
+  - f_equal. eapply IHe; eauto.
+  - apply andb_true_iff in Hcl as [H1 H2]. f_equal; [eapply IHe1 | eapply IHe2]; eauto.
+  - f_equal. eapply IHe; eauto.
+  - f_equal. induction H; cbn in *; [reflexivity |].
+    apply andb_true_iff in Hcl as [Hx Hxs]. f_equal; [eapply H; eauto | exact (IHForall Hxs)].
+  - f_equal. induction H; cbn in *; [reflexivity |].
+    apply andb_true_iff in Hcl as [Hx Hxs]. f_equal; [eapply H; eauto | exact (IHForall Hxs)].
+  - apply andb_true_iff in Hcl as [Hc Hbrs].
+    f_equal; [eapply IHe; eauto |].
+    induction H; cbn in *; [reflexivity |].
+    apply andb_true_iff in Hbrs as [Hx Hxs].
+    f_equal; [| exact (IHForall Hxs)].
+    f_equal. eapply H; [| exact Hx].
+    intros n Hlt. unfold up_sub_k.
+    destruct (Nat.ltb n (fst x)) eqn:Hn; [reflexivity |].
+    apply Nat.ltb_ge in Hn. f_equal. apply Heq. lia.
+  - f_equal. eapply IHe; eauto.
+  - f_equal. revert Hcl. generalize #|bodies| as m. intros m Hcl.
+    induction H; cbn in *; [reflexivity |].
+    apply andb_true_iff in Hcl as [Hx Hxs].
+    f_equal; [| exact (IHForall Hxs)].
+    eapply H; [| exact Hx].
+    intros n Hlt. unfold up_sub_k.
+    destruct (Nat.ltb n m) eqn:Hn; [reflexivity |].
+    apply Nat.ltb_ge in Hn. f_equal. apply Heq. lia.
+Qed.
+
+Lemma mclosedn_subst_all k σ e :
+  (forall n, mclosedn k (σ n) = true) ->
+  mclosedn k (msubst_fn σ e) = true.
+Proof.
+  revert k σ.
+  induction e using mterm_ind_all; intros k σ Hσ; cbn in *; try reflexivity.
+  - apply Hσ.
+  - apply andb_true_iff; split; [apply IHe1; exact Hσ |].
+    apply IHe2. intros [| n]; cbn; [apply Nat.ltb_lt; lia |].
+    eapply (mclosedn_ren k); [intros y Hy; lia | apply Hσ].
+  - apply IHe. intros [| n]; cbn; [apply Nat.ltb_lt; lia |].
+    eapply (mclosedn_ren k); [intros y Hy; lia | apply Hσ].
+  - apply IHe; exact Hσ.
+  - apply andb_true_iff; split; [apply IHe1 | apply IHe2]; exact Hσ.
+  - apply IHe; exact Hσ.
+  - induction H; cbn; [reflexivity | apply andb_true_iff; split; [apply H; exact Hσ | exact IHForall]].
+  - induction H; cbn; [reflexivity | apply andb_true_iff; split; [apply H; exact Hσ | exact IHForall]].
+  - apply andb_true_iff; split; [apply IHe; exact Hσ |].
+    induction H; cbn; [reflexivity | apply andb_true_iff; split; [| exact IHForall]].
+    apply H. intros n. unfold up_sub_k.
+    destruct (Nat.ltb n (fst x)) eqn:Hn; [cbn; apply Nat.ltb_lt in Hn; apply Nat.ltb_lt; lia |].
+    eapply (mclosedn_ren k); [intros y Hy; lia | apply Hσ].
+  - apply IHe; exact Hσ.
+  - rewrite length_map. generalize #|bodies| as m. intros m.
+    induction H; cbn; [reflexivity | apply andb_true_iff; split; [| exact IHForall]].
+    apply H. intros n. unfold up_sub_k.
+    destruct (Nat.ltb n m) eqn:Hn; [cbn; apply Nat.ltb_lt in Hn; apply Nat.ltb_lt; lia |].
+    eapply (mclosedn_ren k); [intros y Hy; lia | apply Hσ].
+Qed.
+
+Lemma mbranch_subst_list_closedn f d params bctx n :
+  Forall (mclosedn d) params ->
+  Forall (mclosedn (qcontext_assumptions bctx + n + d)) (mbranch_subst_list_gen f params bctx n).
+Proof.
+  intros Hpars. revert n.
+  induction bctx as [| [na ρ ds [b|] ty] vs IH]; intros n; cbn [qcontext_assumptions mbranch_subst_list_gen qd_body qd_sort].
+  - constructor.
+  - constructor; [| apply IH].
+    destruct (Sort.is_sprop ds); [reflexivity |].
+    apply mclosedn_subst_all. intros i.
+    unfold mscons_list.
+    destruct (nth_error (mbranch_subst_list_gen f params vs n) i) as [v|] eqn:Hi.
+    + pose proof (IH n) as Hih. rewrite Forall_forall in Hih. exact (Hih _ (nth_error_In _ _ Hi)).
+    + rewrite nth_error_map.
+      destruct (nth_error (List.rev params) (i - #|mbranch_subst_list_gen f params vs n|)) as [p|] eqn:Hp; cbn [option_map]; [| reflexivity].
+      eapply (mclosedn_ren d); [intros y Hy; lia |].
+      rewrite Forall_forall in Hpars. apply Hpars. apply in_rev. exact (nth_error_In _ _ Hp).
+  - replace (S (qcontext_assumptions vs) + n + d) with (qcontext_assumptions vs + S n + d) by lia.
+    constructor; [| apply IH].
+    destruct (Sort.is_sprop ds); [reflexivity |].
+    cbn. apply Nat.ltb_lt. lia.
+Qed.
+
 Lemma merase0_mclosedn Σ Μ k t :
   closedn k (forget t) = true ->
   mclosedn k (merase0 Σ Μ t) = true.
 Proof.
   revert k.
-  induction t using qterm_rect_all; intros k0 Hcl; cbn in *; try reflexivity.
+  induction t using qterm_rect_all; intros k0 Hcl;
+    match goal with
+    | |- context[qCase] => idtac
+    | _ => cbn in *; try reflexivity
+    end.
   - (* qRel *) exact Hcl.
   - (* qUp *) apply IHt, Hcl.
   - (* qProd *)
@@ -3159,17 +3574,37 @@ Proof.
     induction X; cbn in *; [reflexivity |].
     apply andb_true_iff in Hcl as [Hx Hxs]. apply andb_true_iff; split; [apply p, Hx | exact (IHX Hxs)].
   - (* qCase *)
-    cbn [map_predicate_k psort].
-    destruct (Sort.is_sprop (psort p)); [reflexivity |].
+    rewrite forget_qCase_eq in Hcl. cbn [closedn] in Hcl.
+    rewrite merase0_qCase_eq.
+    destruct (Sort.is_sprop p.(qpsort)); [reflexivity |].
     apply andb_true_iff in Hcl as [H1 Hbrs].
-    apply andb_true_iff in H1 as [_ Hc].
-    apply andb_true_iff; split; [apply IHt, Hc |].
-    rewrite forallb_map in Hbrs.
-    induction X; cbn in *; [reflexivity |].
+    apply andb_true_iff in H1 as [Hpred Hc].
+    unfold test_predicate_k in Hpred; cbn in Hpred.
+    apply andb_true_iff in Hpred as [Hpred _].
+    apply andb_true_iff in Hpred as [Hpred _].
+    apply andb_true_iff in Hpred as [Hpars _].
+    rewrite forallb_map in Hpars.
+    assert (Hpars_cl : Forall (mclosedn k0) (List.map (merase0 Σ Μ) p.(qpparams))).
+    { clear -X Hpars. induction X; cbn in *; [constructor |].
+      apply andb_true_iff in Hpars as [Hx Hxs]. constructor; [apply p0, Hx | exact (IHX Hxs)]. }
+    cbn [mclosedn]. apply andb_true_iff; split; [apply IHt0, Hc |].
+    unfold test_branches_k in Hbrs.
+    induction X2 as [| br brs' [_ Hbod] Hrest IH]; cbn in *; [reflexivity |].
     apply andb_true_iff in Hbrs as [Hx Hxs].
-    unfold test_branch_k, forget_branch in Hx; cbn in Hx.
+    unfold test_branch_k in Hx; cbn in Hx.
     apply andb_true_iff in Hx as [_ Hxb].
-    apply andb_true_iff; split; [apply p0, Hxb | exact (IHX Hxs)].
+    rewrite length_map in Hxb.
+    apply andb_true_iff; split; [| exact (IH Hxs)].
+    eapply mclosedn_subst; [| apply Hbod, Hxb].
+    intros n Hlt. unfold mscons_list.
+    set (s := mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase0 Σ Μ) p.(qpparams)) br.(qb_ctx) 0).
+    assert (Hs_len : #|s| = #|br.(qb_ctx)|) by apply mbranch_subst_list_length.
+    destruct (nth_error s n) as [v|] eqn:Hn.
+    + pose proof (mbranch_subst_list_closedn (merase0 Σ Μ) k0 _ br.(qb_ctx) 0 Hpars_cl) as Hscl.
+      rewrite Nat.add_0_r in Hscl. rewrite Forall_forall in Hscl.
+      exact (Hscl _ (nth_error_In _ _ Hn)).
+    + rewrite Hs_len. cbn. apply Nat.ltb_lt.
+      apply nth_error_None in Hn. rewrite Hs_len in Hn. lia.
   - (* qProj *)
     destruct (Sort.is_sprop s); [reflexivity |].
     apply andb_true_iff in Hcl as [_ Hc]. apply IHt, Hc.
@@ -3220,6 +3655,10 @@ Definition SortRelevanceUnique {cf : checker_flags} {gc : GuardChecker}
 Lemma isSortRel_irrel_sprop (s : sort) :
   isSortRel s Irrelevant -> s = sSProp.
 Proof. destruct s; cbn; try reflexivity; discriminate. Qed.
+
+Lemma eq_sort_to_family {Σ : global_env_ext} {s1 s2 : sort} :
+  eq_sort Σ s1 s2 -> Sort.to_family s1 = Sort.to_family s2.
+Proof. destruct s1, s2; cbn; try reflexivity; intro H; exfalso; inversion H. Qed.
 
 Lemma eq_sort_is_sprop {Σ : global_env_ext} {s1 s2 : sort} :
   eq_sort Σ s1 s2 -> Sort.is_sprop s1 = Sort.is_sprop s2.
@@ -3363,14 +3802,16 @@ Section QConvSoundness.
       pose proof (is_sprop_ind_declared wfΣ (proj1 d)) as Hsi; cbn in Hsi.
       rewrite Hsi, Hsp. constructor.
     - (* type_Case *)
-      destruct qt; cbn in He; try discriminate. injection He as <- <- -> _.
+      destruct qt; try (cbn in He; discriminate).
+      rewrite forget_qCase_eq in He. injection He as <- -> -> _.
       match goal with Hs : _ |- _ =>
         pose proof (case_side_conditions_of_c Hs) as [_ _ _ _ _ _ _ _ _ _ _ Hps_eq] end.
       match goal with Ht : typing Σ Γ (case_type _ _ _ _) (tSort ps) |- _ =>
         pose proof (Hsr _ _ _ _ Ht HA) as Hsp end.
-      cbn in Hsp. unfold merase; cbn. rewrite Hps_eq, Hsp. constructor.
+      cbn in Hsp, Hps_eq. unfold merase. rewrite merase0_qCase_eq.
+      rewrite Hps_eq, Hsp. constructor.
     - (* type_Proj *)
-      destruct qt; cbn in He; try discriminate. injection He as <- <- <- <- ->.
+      destruct qt; cbn in He; try discriminate. injection He as <- <- _ <- ->.
       pose proof (Hsr _ _ _ _ Hty2 HA) as Hsp. cbn in Hsp.
       unfold merase; cbn. rewrite Hsp. constructor.
     - (* type_Fix *)
@@ -3453,7 +3894,7 @@ Section QConvSoundness.
       replace (merase Σ Μ (fun j => mscons (if Sort.is_sprop d.(qd_sort) then mBox else merase Σ Μ (env_of_ctx Σ Μ Γ') body) (env_of_ctx Σ Μ Γ') (S j)) body)
         with (merase Σ Μ (env_of_ctx Σ Μ Γ') body) by reflexivity.
       destruct (Sort.is_sprop d.(qd_sort)) eqn:Hsp; [| apply mjoin_refl].
-      unfold forget_decl in Hwf. rewrite Hbody in Hwf. cbn in Hwf.
+      unfold forget_decl, forget_decl_gen in Hwf. rewrite Hbody in Hwf. cbn in Hwf.
       inversion Hwf as [| | ? ? ? ? ? Hwf' Hdef]; subst.
       destruct Hdef as [Hbd [s0 [Hty [[Heqs _]]]]]. cbn in Hbd, Hty, Heqs.
       subst s0.
@@ -3632,10 +4073,11 @@ Section QConvSoundness.
     intros Γ0 σ0 t0 T0 Hty Heq. destruct Hty; try discriminate.
     - clear IH. injection Heq as <- <- <- <- <- <-.
       assert (Hp_eq : pdecl0 = pdecl).
-      { unshelve eapply declared_projection_to_gen in Hdecl; tea.
-        unshelve eapply declared_projection_to_gen in d; tea.
-        destruct (declared_projection_inj d Hdecl) as [_ [_ [_ ->]]]. reflexivity. }
-      subst pdecl0. exact e3.
+      { pose proof (qdeclared_projection_pcuic q) as Hdecl0.
+        unshelve eapply declared_projection_to_gen in Hdecl; tea.
+        unshelve eapply declared_projection_to_gen in Hdecl0; tea.
+        destruct (declared_projection_inj Hdecl0 Hdecl) as [_ [_ [_ ->]]]. reflexivity. }
+      subst pdecl0. exact e2.
     - exact (IH _ _ _ _ Hty1 Heq).
     - exact (IH _ _ _ _ Hty1 Heq).
     - exact (IH _ _ _ _ Hty1 Heq).
@@ -3672,7 +4114,723 @@ Section QConvSoundness.
     exact (Hlen #|mfix| (le_n _)).
   Qed.
 
-  (** ** Simultaneous Soundness Theorem for ALL 27 Constructors of [qconv0] *)
+  (** ** Helper Lemmas for [qconv_Case] and [qconv_Iota] *)
+
+  Lemma mjoin_subst_list l1 l2 σ t1 t2 :
+    Forall2 (mjoin qδ) l1 l2 ->
+    mjoin qδ t1 t2 ->
+    mjoin qδ (msubst_fn (mscons_list l1 σ) t1) (msubst_fn (mscons_list l2 σ) t2).
+  Proof.
+    intros Hl [wt [Ht1 Ht2]].
+    assert (Hex : exists lw, Forall2 (mred qδ) l1 lw /\ Forall2 (mred qδ) l2 lw).
+    { induction Hl as [| x y xs ys [w [Hx Hy]] _ [ws [H1 H2]]].
+      - exists []; split; constructor.
+      - exists (w :: ws); split; constructor; assumption. }
+    destruct Hex as [lw [H1 H2]].
+    exists (msubst_fn (mscons_list lw σ) wt).
+    split; apply mred_subst; try exact Hdc; try assumption; intros i; unfold mscons_list.
+    - rewrite (Forall2_length_eq H1).
+      destruct (nth_error l1 i) as [v|] eqn:Hi.
+      + destruct (Forall2_nth_error_l H1 Hi) as [w [Hw Hvw]]. rewrite Hw. exact Hvw.
+      + destruct (nth_error lw i) as [w|] eqn:Hw.
+        * exfalso. destruct (Forall2_nth_error_r H1 Hw) as [v [Hv _]]. congruence.
+        * constructor.
+    - rewrite (Forall2_length_eq H2).
+      destruct (nth_error l2 i) as [v|] eqn:Hi.
+      + destruct (Forall2_nth_error_l H2 Hi) as [w [Hw Hvw]]. rewrite Hw. exact Hvw.
+      + destruct (nth_error lw i) as [w|] eqn:Hw.
+        * exfalso. destruct (Forall2_nth_error_r H2 Hw) as [v [Hv _]]. congruence.
+        * constructor.
+  Qed.
+
+  Lemma mbranch_subst_list_mjoin f params1 params2 bctx n :
+    Forall2 (mjoin qδ) params1 params2 ->
+    Forall2 (mjoin qδ)
+      (mbranch_subst_list_gen f params1 bctx n)
+      (mbranch_subst_list_gen f params2 bctx n).
+  Proof.
+    intros Hpars. revert n.
+    induction bctx as [| [na ρ ds [b|] ty] vs IH]; intros n;
+      cbn [mbranch_subst_list_gen qd_body qd_sort].
+    - constructor.
+    - constructor; [| apply IH].
+      destruct (Sort.is_sprop ds); [apply mjoin_refl |].
+      set (k := qcontext_assumptions vs + n).
+      assert (Hrpars : Forall2 (mjoin qδ)
+        (List.map (mren (Nat.add k)) (List.rev params1))
+        (List.map (mren (Nat.add k)) (List.rev params2))).
+      { apply Forall2_map, Forall2_rev.
+        eapply Forall2_impl_gen; [exact Hpars | intros x y Hxy; apply mjoin_ren, Hxy]. }
+      assert (Happ : Forall2 (mjoin qδ)
+        (mbranch_subst_list_gen f params1 vs n ++ List.map (mren (Nat.add k)) (List.rev params1))
+        (mbranch_subst_list_gen f params2 vs n ++ List.map (mren (Nat.add k)) (List.rev params2))).
+      { apply Forall2_app; [apply IH | exact Hrpars]. }
+      assert (Hms : forall l1 l2 x,
+        mscons_list l1 (mscons_list l2 (fun _ => mBox)) x =
+        mscons_list (l1 ++ l2) (fun _ => mBox) x).
+      { intros l1 l2 x. unfold mscons_list.
+        destruct (Nat.ltb x #|l1|) eqn:Hlt.
+        - apply Nat.ltb_lt in Hlt. rewrite nth_error_app1; [| exact Hlt].
+          destruct (nth_error l1 x) eqn:Hx; [reflexivity | exfalso; apply nth_error_None in Hx; lia].
+        - apply Nat.ltb_ge in Hlt. rewrite nth_error_app2; [| exact Hlt].
+          destruct (nth_error l1 x) eqn:Hx.
+          + exfalso. assert (x < #|l1|) by (apply nth_error_Some; congruence). lia.
+          + destruct (nth_error l2 (x - #|l1|)); reflexivity. }
+      rewrite (msubst_ext _ _ _ (Hms _ _)), (msubst_ext _ _ _ (Hms _ _)).
+      apply mjoin_subst_list; [exact Happ | apply mjoin_refl].
+    - constructor; [apply mjoin_refl | apply IH].
+  Qed.
+
+  Fixpoint qctx_rel_ren (Δ : qcontext) (n : nat) (i : nat) : nat :=
+    match Δ with
+    | [] => n + i
+    | d :: vs =>
+        match d.(qd_body) with
+        | Some _ => qctx_rel_ren vs n i
+        | None =>
+            if Sort.is_sprop d.(qd_sort) then qctx_rel_ren vs (S n) i
+            else match i with
+                 | 0 => n
+                 | S i' => qctx_rel_ren vs (S n) i'
+                 end
+        end
+    end.
+
+  Lemma env_of_ctx_inst_case_ren params u bctx Γ n :
+    closedn_ctx #|params| (forget_ctx bctx) = true ->
+    forall i,
+      mren (qctx_rel_ren bctx n)
+        (env_of_ctx Σ Μ (qinst_case_context params u bctx ++ Γ) i) =
+      mscons_list
+        (mbranch_subst_list_gen (merase0 Σ Μ)
+           (List.map (merase Σ Μ (env_of_ctx Σ Μ Γ)) params) bctx n)
+        (fun j => mren (Nat.add (qcontext_assumptions bctx + n)) (env_of_ctx Σ Μ Γ j)) i.
+  Proof.
+    revert n.
+    induction bctx as [| [na ρ ds [b|] ty] vs IH]; intros n Hcl i.
+    - cbn [qinst_case_context qsubst_instance_ctx qsubst_ctx List.map app
+           qctx_rel_ren qcontext_assumptions mbranch_subst_list_gen].
+      unfold mscons_list. destruct i; cbn [nth_error length]; rewrite ?Nat.sub_0_r;
+        apply mren_ext; intros x; reflexivity.
+    - cbn [forget_ctx List.map test_context_k] in Hcl.
+      apply andb_true_iff in Hcl as [Hcl_vs Hcl_d].
+      unfold forget_decl, forget_decl_gen, test_decl in Hcl_d; cbn in Hcl_d.
+      apply andb_true_iff in Hcl_d as [Hcl_b _].
+      rewrite forget_ctx_length in Hcl_b.
+      cbn [qinst_case_context qsubst_instance_ctx qsubst_ctx List.map app
+           qsubst_instance_decl qsubst_decl qd_body qd_sort qd_name qd_mult qd_type
+           option_map env_of_ctx qctx_rel_ren qcontext_assumptions mbranch_subst_list_gen].
+      rewrite length_map, Nat.add_0_r, is_sprop_subst_instance.
+      change (qsubst_ctx (List.rev params) 0 (List.map (qsubst_instance_decl u) vs)) with (qinst_case_context params u vs).
+      destruct i as [| i']; cbn [mscons mscons_list nth_error].
+      + destruct (Sort.is_sprop ds); [reflexivity |].
+        set (k := qcontext_assumptions vs + n).
+        set (s := mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase Σ Μ (env_of_ctx Σ Μ Γ)) params) vs n).
+        assert (Hs_len : #|s| = #|vs|) by apply mbranch_subst_list_length.
+        unfold merase. rewrite merase0_qsubst, merase0_qsubst_instance, mren_msubst, msubst_comp.
+        eapply msubst_ext_closedn; [| apply merase0_mclosedn, Hcl_b].
+        intros m Hmlt.
+        unfold qsubst_sub, mscons_list. rewrite Hs_len.
+        destruct (Nat.leb #|vs| m) eqn:Hle.
+        * apply Nat.leb_le in Hle.
+          destruct (nth_error s m) as [v|] eqn:Hm.
+          { exfalso. assert (m < #|s|) by (apply nth_error_Some; congruence). rewrite Hs_len in H. lia. }
+          rewrite <- List.map_rev, !nth_error_map.
+          destruct (nth_error (List.rev params) (m - #|vs|)) as [par|] eqn:Hpar; cbn [option_map].
+          -- unfold merase. rewrite msubst_mren, !mren_msubst. apply msubst_ext. intros x. cbn beta.
+             specialize (IH n Hcl_vs (#|vs| + x)).
+             etransitivity; [exact IH |]. unfold mscons_list.
+             change (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase Σ Μ (env_of_ctx Σ Μ Γ)) params) vs n) with s.
+             destruct (nth_error s (#|vs| + x)) as [v|] eqn:Hx.
+             ++ exfalso. assert (#|vs| + x < #|s|) by (apply nth_error_Some; congruence).
+                rewrite Hs_len in H. lia.
+             ++ rewrite Hs_len. replace (#|vs| + x - #|vs|) with x by lia. reflexivity.
+          -- exfalso. apply nth_error_None in Hpar. rewrite List.length_rev in Hpar. lia.
+        * apply Nat.leb_gt in Hle.
+          specialize (IH n Hcl_vs m).
+          etransitivity; [exact IH |]. unfold mscons_list.
+          change (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase Σ Μ (env_of_ctx Σ Μ Γ)) params) vs n) with s.
+          destruct (nth_error s m) as [v|] eqn:Hm; [reflexivity |].
+          exfalso. apply nth_error_None in Hm. rewrite Hs_len in Hm. lia.
+      + specialize (IH n Hcl_vs i'). etransitivity; [exact IH |].
+        unfold mscons_list. cbn [nth_error length].
+        destruct (nth_error (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase Σ Μ (env_of_ctx Σ Μ Γ)) params) vs n) i');
+          reflexivity.
+    - cbn [forget_ctx List.map test_context_k] in Hcl.
+      apply andb_true_iff in Hcl as [Hcl_vs _].
+      cbn [qinst_case_context qsubst_instance_ctx qsubst_ctx List.map app
+           qsubst_instance_decl qsubst_decl qd_body qd_sort qd_name qd_mult qd_type
+           option_map env_of_ctx qctx_rel_ren qcontext_assumptions mbranch_subst_list_gen].
+      rewrite is_sprop_subst_instance.
+      change (qsubst_ctx (List.rev params) 0 (List.map (qsubst_instance_decl u) vs)) with (qinst_case_context params u vs).
+      replace (S (qcontext_assumptions vs) + n) with (qcontext_assumptions vs + S n) by lia.
+      destruct (Sort.is_sprop ds).
+      + destruct i as [| i']; [reflexivity |].
+        specialize (IH (S n) Hcl_vs i'). etransitivity; [exact IH |].
+        unfold mscons_list. cbn [nth_error length].
+        destruct (nth_error (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase Σ Μ (env_of_ctx Σ Μ Γ)) params) vs (S n)) i');
+          reflexivity.
+      + destruct i as [| i']; [reflexivity |].
+        cbn [up_sub]. rewrite mren_comp.
+        change (fun x => qctx_rel_ren vs (S n) x) with (qctx_rel_ren vs (S n)).
+        specialize (IH (S n) Hcl_vs i'). etransitivity; [exact IH |].
+        unfold mscons_list. cbn [nth_error length].
+        destruct (nth_error (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase Σ Μ (env_of_ctx Σ Μ Γ)) params) vs (S n)) i');
+          reflexivity.
+  Qed.
+
+  Lemma subslet_sprop_mred Γ Δ ts :
+    wf_local Σ (forget_ctx Γ ,,, forget_ctx Δ) ->
+    subslet Σ (forget_ctx Γ) (List.map forget ts) (forget_ctx Δ) ->
+    Forall2 (fun t d => Sort.is_sprop d.(qd_sort) = true ->
+                        mred qδ (merase Σ Μ (env_of_ctx Σ Μ Γ) t) mBox) ts Δ.
+  Proof.
+    revert ts.
+    induction Δ as [| [na ρ ds [b|] ty] vs IH]; intros [| t ts'] Hwf Hsub;
+      cbn [forget_ctx List.map app_context] in Hwf, Hsub;
+      try (inversion Hsub; fail).
+    - constructor.
+    - inversion Hwf as [| | ? ? ? ? ? Hwf_vs Hdef]; subst.
+      inversion Hsub as [| | ? ? ? ? ? ? Hsub_vs Hty_t]; subst.
+      constructor; [| exact (IH ts' Hwf_vs Hsub_vs)].
+      intros Hsp. cbn in Hsp.
+      assert (Hds : ds = sSProp) by (destruct ds; cbn in Hsp; try reflexivity; discriminate).
+      subst ds.
+      destruct Hdef as [_ [s0 [Hty_ty [[Heqs _]]]]]. cbn in Hty_ty, Heqs. subst s0.
+      pose proof (substitution (wfΣ := wfΣ) (Δ := []) Hsub_vs Hty_ty) as Hsub_ty.
+      cbn in Hsub_ty. rewrite H in Hty_t.
+      eapply irrel_merase_box; [apply env_of_ctx_sprop_ok | exact Hty_t |].
+      exists sSProp; split; [exact Hsub_ty | constructor; reflexivity].
+    - inversion Hwf as [| ? ? ? ? Hwf_vs Hty_decl |]; subst.
+      inversion Hsub as [| ? ? ? ? ? ? Hsub_vs Hty_t |]; subst.
+      constructor; [| exact (IH ts' Hwf_vs Hsub_vs)].
+      intros Hsp. cbn in Hsp.
+      assert (Hds : ds = sSProp) by (destruct ds; cbn in Hsp; try reflexivity; discriminate).
+      subst ds.
+      destruct Hty_decl as [_ [s0 [Hty_ty [[Heqs _]]]]]. cbn in Hty_ty, Heqs. subst s0.
+      pose proof (substitution (wfΣ := wfΣ) (Δ := []) Hsub_vs Hty_ty) as Hsub_ty.
+      cbn in Hsub_ty.
+      eapply irrel_merase_box; [apply env_of_ctx_sprop_ok | exact Hty_t |].
+      exists sSProp; split; [exact Hsub_ty | constructor; reflexivity].
+  Qed.
+
+  Lemma mbranch_iota_mred Γ params u bctx cargs n :
+    let σ := env_of_ctx Σ Μ Γ in
+    let Δ := qinst_case_context params u bctx in
+    #|cargs| = qcontext_assumptions bctx + n ->
+    closedn_ctx #|params| (forget_ctx bctx) = true ->
+    Forall2 (fun t d => Sort.is_sprop d.(qd_sort) = true -> mred qδ (merase Σ Μ σ t) mBox)
+      (List.map (qsubst0 cargs) (qextended_subst Δ n)) Δ ->
+    Forall2 (mred qδ)
+      (List.map (fun e => merase Σ Μ σ (qsubst0 cargs e)) (qextended_subst Δ n))
+      (List.map (msubst0 (List.map (merase Σ Μ σ) cargs))
+        (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase Σ Μ σ) params) bctx n)).
+  Proof.
+    intros σ Δ. subst σ Δ. revert n.
+    induction bctx as [| [na ρ ds [b|] ty] vs IH]; intros n Hlen Hcl Hsprop.
+    - constructor.
+    - cbn [forget_ctx List.map test_context_k] in Hcl.
+      apply andb_true_iff in Hcl as [Hcl_vs Hcl_d].
+      unfold forget_decl, forget_decl_gen, test_decl in Hcl_d; cbn in Hcl_d.
+      apply andb_true_iff in Hcl_d as [Hcl_b _].
+      rewrite forget_ctx_length in Hcl_b.
+      cbn [qinst_case_context qsubst_instance_ctx qsubst_ctx List.map
+           qsubst_instance_decl qsubst_decl qd_body qd_sort qd_name qd_mult qd_type
+           option_map qextended_subst qcontext_assumptions mbranch_subst_list_gen] in Hlen, Hsprop |- *.
+      change (qsubst_ctx (List.rev params) 0 (List.map (qsubst_instance_decl u) vs)) with (qinst_case_context params u vs) in Hsprop |- *.
+      inversion Hsprop as [| ? ? ? ? Hhd Htl]; subst.
+      rewrite length_map, Nat.add_0_r in Hhd |- *.
+      assert (Hass_Δ : qcontext_assumptions (qinst_case_context params u vs) = qcontext_assumptions vs).
+      { clear. unfold qinst_case_context.
+        induction vs as [| [? ? ? [?|] ?] vs' IHv]; cbn; [reflexivity | exact IHv | f_equal; exact IHv]. }
+      constructor; [| exact (IH n Hlen Hcl_vs Htl)].
+      destruct (Sort.is_sprop ds) eqn:Hsp.
+      + cbn [msubst0 msubst_fn]. apply Hhd. cbn. rewrite is_sprop_subst_instance. exact Hsp.
+      + set (σ := env_of_ctx Σ Μ Γ).
+        set (k := qcontext_assumptions vs + n).
+        set (Δ_vs := qinst_case_context params u vs).
+        set (R_vs := List.map (fun e => merase Σ Μ σ (qsubst0 cargs e)) (qextended_subst Δ_vs n)).
+        set (L_vs := List.map (msubst0 (List.map (merase Σ Μ σ) cargs))
+                       (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase Σ Μ σ) params) vs n)).
+        assert (Hvs_len : #|qextended_subst Δ_vs n| = #|vs|).
+        { rewrite qextended_subst_length. unfold Δ_vs, qinst_case_context.
+          rewrite qsubst_ctx_length, qsubst_instance_ctx_length. reflexivity. }
+        assert (HR_eq :
+          merase Σ Μ σ (qsubst0 cargs (qsubst (qextended_subst Δ_vs n) 0
+            (qlift (qcontext_assumptions Δ_vs + n) #|qextended_subst Δ_vs n|
+              (qsubst (List.rev params) #|vs| (qsubst_instance u b))))) =
+          msubst_fn (mscons_list R_vs (mscons_list (List.map (merase Σ Μ σ) (List.rev params)) (fun _ => mBox)))
+            (merase0 Σ Μ b)).
+        { rewrite merase_qsubst0. unfold merase.
+          change (merase Σ Μ (mscons_list (List.map (merase Σ Μ σ) cargs) σ) _)
+            with (msubst_fn (mscons_list (List.map (merase Σ Μ σ) cargs) σ)
+                   (merase0 Σ Μ (qsubst (qextended_subst Δ_vs n) 0
+                     (qlift (qcontext_assumptions Δ_vs + n) #|qextended_subst Δ_vs n|
+                       (qsubst (List.rev params) #|vs| (qsubst_instance u b)))))).
+          rewrite merase0_qsubst, merase0_qlift, merase0_qsubst, merase0_qsubst_instance.
+          rewrite !msubst_comp, msubst_mren, msubst_comp.
+          eapply msubst_ext_closedn; [| apply merase0_mclosedn, Hcl_b].
+          intros m Hmlt.
+          unfold qsubst_sub.
+          change (qinst_case_context params u vs) with Δ_vs in Hass_Δ.
+          rewrite Hass_Δ, Hvs_len.
+          destruct (Nat.leb #|vs| m) eqn:Hle.
+          - apply Nat.leb_le in Hle.
+            unfold mscons_list.
+            destruct (nth_error R_vs m) as [v|] eqn:Hm.
+            { exfalso. assert (m < #|R_vs|) by (apply nth_error_Some; congruence).
+              unfold R_vs in H. rewrite length_map, Hvs_len in H. lia. }
+            replace #|R_vs| with #|vs| by (unfold R_vs; rewrite length_map, Hvs_len; reflexivity).
+            rewrite nth_error_map.
+            destruct (nth_error (List.rev params) (m - #|vs|)) as [par|] eqn:Hpar; cbn [option_map].
+            + rewrite !msubst_mren.
+              unfold merase. apply msubst_ext. intros x.
+              unfold qlift_ren.
+              destruct (Nat.leb #|vs| (#|vs| + x)) eqn:Hle1; [| apply Nat.leb_gt in Hle1; lia].
+              cbn [Nat.leb]. rewrite Nat.sub_0_r.
+              change (qcontext_assumptions vs + n) with k.
+              destruct (nth_error (qextended_subst Δ_vs n) (k + (#|vs| + x))) as [e|] eqn:He.
+              { exfalso. assert (k + (#|vs| + x) < #|qextended_subst Δ_vs n|) by (apply nth_error_Some; congruence).
+                rewrite Hvs_len in H. lia. }
+              cbn [msubst_fn]. unfold mscons_list.
+              change (fun t => msubst_fn σ (merase0 Σ Μ t)) with (merase Σ Μ σ).
+              destruct (nth_error (List.map (merase Σ Μ σ) cargs) (k + (#|vs| + x) - #|vs|)) as [v|] eqn:Hv.
+              { exfalso. assert (k + (#|vs| + x) - #|vs| < #|List.map (merase Σ Μ σ) cargs|) by (apply nth_error_Some; congruence).
+                rewrite length_map in H. subst k. lia. }
+              rewrite length_map. f_equal. subst k. lia.
+            + exfalso. apply nth_error_None in Hpar. rewrite List.length_rev in Hpar. lia.
+          - apply Nat.leb_gt in Hle.
+            cbn [msubst_fn mren]. unfold qlift_ren.
+            destruct (Nat.leb #|vs| m) eqn:Hle1; [apply Nat.leb_le in Hle1; lia |].
+            cbn [Nat.leb]. rewrite Nat.sub_0_r.
+            unfold mscons_list, R_vs. rewrite nth_error_map.
+            destruct (nth_error (qextended_subst Δ_vs n) m) as [e|] eqn:He; cbn [option_map].
+            + rewrite merase_qsubst0. unfold merase. rewrite msubst_mren.
+              apply msubst_ext. intros x. reflexivity.
+            + exfalso. apply nth_error_None in He. rewrite Hvs_len in He. lia. }
+        assert (HL_eq :
+          msubst0 (List.map (merase Σ Μ σ) cargs)
+            (msubst_fn (mscons_list (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase Σ Μ σ) params) vs n)
+              (mscons_list (List.map (mren (Nat.add k)) (List.rev (List.map (merase Σ Μ σ) params))) (fun _ => mBox)))
+              (merase0 Σ Μ b)) =
+          msubst_fn (mscons_list L_vs (mscons_list (List.map (merase Σ Μ σ) (List.rev params)) (fun _ => mBox)))
+            (merase0 Σ Μ b)).
+        { unfold msubst0. rewrite msubst_comp.
+          apply msubst_ext. intros m.
+          unfold mscons_list, L_vs. rewrite !nth_error_map, !length_map, mbranch_subst_list_length.
+          destruct (nth_error (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase Σ Μ σ) params) vs n) m) as [v|] eqn:Hm;
+            cbn [option_map]; [unfold msubst0, mscons_list; rewrite length_map; reflexivity |].
+          rewrite <- List.map_rev, !nth_error_map.
+          destruct (nth_error (List.rev params) (m - #|vs|)) as [par|] eqn:Hpar; cbn [option_map]; [| reflexivity].
+          rewrite msubst_mren.
+          erewrite msubst_ext; [apply msubst_ids |].
+          intros x. unfold mscons_list.
+          destruct (nth_error (List.map (merase Σ Μ σ) cargs) (k + x)) as [v|] eqn:Hx.
+          - exfalso. assert (k + x < #|List.map (merase Σ Μ σ) cargs|) by (apply nth_error_Some; congruence).
+            rewrite length_map in H. subst k. lia.
+          - unfold mids. f_equal. subst k. lia. }
+        rewrite HR_eq, HL_eq.
+        pose proof (IH n Hlen Hcl_vs Htl) as Hih.
+        change (Forall2 (mred qδ) R_vs L_vs) in Hih.
+        apply mred_subst; [exact Hdc | | constructor].
+        intros m. unfold mscons_list.
+        rewrite (Forall2_length_eq Hih).
+        destruct (nth_error R_vs m) as [v|] eqn:Hm.
+        * destruct (Forall2_nth_error_l Hih Hm) as [w [Hw Hvw]]. rewrite Hw. exact Hvw.
+        * destruct (nth_error L_vs m) as [w|] eqn:Hw.
+          -- exfalso. destruct (Forall2_nth_error_r Hih Hw) as [v [Hv _]]. congruence.
+          -- constructor.
+    - cbn [forget_ctx List.map test_context_k] in Hcl.
+      apply andb_true_iff in Hcl as [Hcl_vs _].
+      cbn [qinst_case_context qsubst_instance_ctx qsubst_ctx List.map
+           qsubst_instance_decl qsubst_decl qd_body qd_sort qd_name qd_mult qd_type
+           option_map qextended_subst qcontext_assumptions mbranch_subst_list_gen] in Hlen, Hsprop |- *.
+      change (qsubst_ctx (List.rev params) 0 (List.map (qsubst_instance_decl u) vs)) with (qinst_case_context params u vs) in Hsprop |- *.
+      inversion Hsprop as [| ? ? ? ? Hhd Htl]; subst.
+      assert (Hlen' : #|cargs| = qcontext_assumptions vs + S n) by lia.
+      constructor; [| exact (IH (S n) Hlen' Hcl_vs Htl)].
+      destruct (Sort.is_sprop ds) eqn:Hsp.
+      + cbn [msubst0 msubst_fn]. apply Hhd. cbn. rewrite is_sprop_subst_instance. exact Hsp.
+      + unfold merase, msubst0, qsubst0. rewrite merase0_qsubst. cbn [merase0 msubst_fn].
+        unfold qsubst_sub, mscons_list. rewrite Nat.sub_0_r, nth_error_map.
+        cbn [Nat.leb].
+        destruct (nth_error cargs n) as [arg|] eqn:Hn; cbn [option_map].
+        * rewrite msubst_mren. erewrite msubst_ext; [constructor | intros x; reflexivity].
+        * exfalso. apply nth_error_None in Hn. lia.
+  Qed.
+
+  Lemma closedn_ctx_alpha k Γ1 Γ2 :
+    eq_context_upto_names Γ1 Γ2 ->
+    closedn_ctx k Γ1 = closedn_ctx k Γ2.
+  Proof.
+    induction 1 as [| d1 d2 l1 l2 Hd Hrest IH]; cbn; [reflexivity |].
+    rewrite IH, (All2_length Hrest).
+    destruct Hd; cbn; reflexivity.
+  Qed.
+
+  Lemma qconv_Case_branches_sound {Γ ci p p' ps mdecl idecl qmdecl qidecl brs brs'} :
+    let qpredctx := qcase_predicate_context ci.(ci_ind) mdecl idecl qmdecl qidecl p in
+    let qptm := qcase_motive qpredctx p in
+    qdeclared_inductive Σ Μ ci.(ci_ind) mdecl idecl qmdecl qidecl ->
+    wf_predicate mdecl idecl (forget_predicate p) ->
+    wf_predicate mdecl idecl (forget_predicate p') ->
+    Forall2 (mjoin qδ)
+      (List.map (merase Σ Μ (env_of_ctx Σ Μ Γ)) (p.(qpparams) ++ p.(qpindices)))
+      (List.map (merase Σ Μ (env_of_ctx Σ Μ Γ)) (p'.(qpparams) ++ p'.(qpindices))) ->
+    qcase_branch_typing qtyping Σ Μ Γ MZero ci p ps mdecl idecl qmdecl qidecl qptm brs ->
+    All2 (fun br br' =>
+      qeq_context_upto_names br.(qb_ctx) br'.(qb_ctx) ×
+      Box (mjoin qδ (merase Σ Μ (env_of_ctx Σ Μ (qinst_case_branch_context p br ++ Γ)) br.(qb_body))
+                    (merase Σ Μ (env_of_ctx Σ Μ (qinst_case_branch_context p br ++ Γ)) br'.(qb_body))))
+      brs brs' ->
+    Forall2 (fun b1 b2 => fst b1 = fst b2 /\ mjoin qδ (snd b1) (snd b2))
+      (List.map (fun br =>
+        (qcontext_assumptions br.(qb_ctx),
+         msubst_fn (up_sub_k (qcontext_assumptions br.(qb_ctx)) (env_of_ctx Σ Μ Γ))
+           (msubst_fn (mscons_list (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase0 Σ Μ) p.(qpparams)) br.(qb_ctx) 0)
+                        (fun j => mRel (qcontext_assumptions br.(qb_ctx) + j)))
+             (merase0 Σ Μ br.(qb_body))))) brs)
+      (List.map (fun br =>
+        (qcontext_assumptions br.(qb_ctx),
+         msubst_fn (up_sub_k (qcontext_assumptions br.(qb_ctx)) (env_of_ctx Σ Μ Γ))
+           (msubst_fn (mscons_list (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase0 Σ Μ) p'.(qpparams)) br.(qb_ctx) 0)
+                        (fun j => mRel (qcontext_assumptions br.(qb_ctx) + j)))
+             (merase0 Σ Μ br.(qb_body))))) brs').
+  Proof.
+    intros qpredctx qptm Hdi Hwfpred Hwfpred' Htel_join [_ Hbrty_all] Hcbrs.
+    assert (Hpars_len : #|p.(qpparams)| = mdecl.(ind_npars)).
+    { destruct Hwfpred as [Hnp _]. cbn in Hnp. rewrite length_map in Hnp. exact Hnp. }
+    assert (Hpars'_len : #|p'.(qpparams)| = mdecl.(ind_npars)).
+    { destruct Hwfpred' as [Hnp _]. cbn in Hnp. rewrite length_map in Hnp. exact Hnp. }
+    assert (Hpars_join : Forall2 (mjoin qδ)
+      (List.map (merase Σ Μ (env_of_ctx Σ Μ Γ)) p.(qpparams))
+      (List.map (merase Σ Μ (env_of_ctx Σ Μ Γ)) p'.(qpparams))).
+    { rewrite !map_app in Htel_join.
+      apply Forall2_app_inv_l in Htel_join as [l1 [l2 [H1 [H2 Heq]]]].
+      assert (Hl1 : #|l1| = #|List.map (merase Σ Μ (env_of_ctx Σ Μ Γ)) p'.(qpparams)|).
+      { rewrite <- (Forall2_length_eq H1), !length_map, Hpars_len, Hpars'_len. reflexivity. }
+      pose proof (f_equal (firstn #|l1|) Heq) as Hf.
+      rewrite firstn_app_left in Hf; [| exact Hl1].
+      rewrite firstn_app_left in Hf; [| reflexivity].
+      rewrite <- Hf in H1. exact H1. }
+    pose proof Hdi.(qdi_ctors_forget) as Hctors_f.
+    assert (Hgo : forall k qcds cds bs bs',
+      All2 (fun qcd cd =>
+        (forget_ctx qcd.(qcstr_args) = cd.(cstr_args)) *
+        (List.map forget qcd.(qcstr_indices) = cd.(cstr_indices)))%type qcds cds ->
+      (forall j cd, nth_error cds j = Some cd -> nth_error idecl.(ind_ctors) (k + j) = Some cd) ->
+      All2i (fun i qcdecl br =>
+        qeq_context_upto_names br.(qb_ctx) (qcstr_branch_context ci.(ci_ind) qmdecl qcdecl) ×
+        let qbrctxty := qcase_branch_type ci.(ci_ind) mdecl idecl qmdecl qidecl p br qptm i qcdecl in
+        wf_local Σ (forget_ctx (qbrctxty.1 ++ Γ)) ×
+        qtyping Σ Μ (qbrctxty.1 ++ Γ) MZero br.(qb_body) qbrctxty.2 ×
+        qtyping Σ Μ (qbrctxty.1 ++ Γ) MZero qbrctxty.2 (qSort ps))
+        k qcds bs ->
+      All2 (fun br br' =>
+        qeq_context_upto_names br.(qb_ctx) br'.(qb_ctx) ×
+        Box (mjoin qδ (merase Σ Μ (env_of_ctx Σ Μ (qinst_case_branch_context p br ++ Γ)) br.(qb_body))
+                      (merase Σ Μ (env_of_ctx Σ Μ (qinst_case_branch_context p br ++ Γ)) br'.(qb_body))))
+        bs bs' ->
+      Forall2 (fun b1 b2 => fst b1 = fst b2 /\ mjoin qδ (snd b1) (snd b2))
+        (List.map (fun br =>
+          (qcontext_assumptions br.(qb_ctx),
+           msubst_fn (up_sub_k (qcontext_assumptions br.(qb_ctx)) (env_of_ctx Σ Μ Γ))
+             (msubst_fn (mscons_list (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase0 Σ Μ) p.(qpparams)) br.(qb_ctx) 0)
+                          (fun j => mRel (qcontext_assumptions br.(qb_ctx) + j)))
+               (merase0 Σ Μ br.(qb_body))))) bs)
+        (List.map (fun br =>
+          (qcontext_assumptions br.(qb_ctx),
+           msubst_fn (up_sub_k (qcontext_assumptions br.(qb_ctx)) (env_of_ctx Σ Μ Γ))
+             (msubst_fn (mscons_list (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase0 Σ Μ) p'.(qpparams)) br.(qb_ctx) 0)
+                          (fun j => mRel (qcontext_assumptions br.(qb_ctx) + j)))
+               (merase0 Σ Μ br.(qb_body))))) bs')).
+    { intros k0 qcds cds bs bs' Hall Hnth_c Hbr_all Hc_all.
+      revert k0 Hnth_c bs bs' Hbr_all Hc_all.
+      induction Hall as [| qcd cd qcds' cds' [Hcargs Hcidx] Hall_rest IHall];
+        intros k0 Hnth_c [| br bs0] [| br' bs0'] Hbr_all Hc_all;
+        inversion Hbr_all as [| ? ? ? ? [Hbr_eq _] Hbr_rest]; subst;
+        inversion Hc_all as [| ? ? ? ? [Hbctx [Hbbod]] Hc_rest]; subst; cbn [List.map].
+      - constructor.
+      - constructor.
+        + pose proof (qeq_context_upto_names_assumptions Hbctx) as Hass_eq.
+          split; [exact Hass_eq |].
+          set (σ := env_of_ctx Σ Μ Γ).
+          set (k := qcontext_assumptions br.(qb_ctx)).
+          assert (Hcl_bctx : closedn_ctx #|p.(qpparams)| (forget_ctx br.(qb_ctx)) = true).
+          { rewrite Hpars_len.
+            assert (Hdc_k : declared_constructor Σ (ci.(ci_ind), k0) mdecl idecl cd).
+            { split; [exact Hdi.(qdi_pcuic) | pose proof (Hnth_c 0 cd eq_refl) as H0; rewrite Nat.add_0_r in H0; exact H0]. }
+            pose proof (closed_cstr_branch_context_npars (wfΣ := wfΣ) Hdc_k) as Hcl0.
+            pose proof (forget_qeq_context_upto_names Hbr_eq) as Hfeq.
+            rewrite (forget_qcstr_branch_context ci.(ci_ind) mdecl cd qmdecl qcd Hdi.(qdi_params_forget) Hcargs) in Hfeq.
+            rewrite (closedn_ctx_alpha _ _ _ Hfeq). exact Hcl0. }
+          assert (Hsimp : forall (params0 : list qterm) (bctx0 : qcontext) (body0 : qterm),
+            let k0 := qcontext_assumptions bctx0 in
+            msubst_fn (up_sub_k k0 σ)
+              (msubst_fn (mscons_list (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase0 Σ Μ) params0) bctx0 0)
+                           (fun j => mRel (k0 + j)))
+                (merase0 Σ Μ body0)) =
+            msubst_fn (mscons_list (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase Σ Μ σ) params0) bctx0 0)
+                        (fun j => mren (Nat.add k0) (σ j)))
+              (merase0 Σ Μ body0)).
+          { intros params0 bctx0 body0 k1.
+            rewrite msubst_comp.
+            pose proof (mbranch_subst_list_subst (merase0 Σ Μ) (List.map (merase0 Σ Μ) params0) bctx0 0 σ) as Hsub.
+            rewrite Nat.add_0_r, map_map in Hsub.
+            apply msubst_ext. intros m.
+            unfold mscons_list, merase. rewrite <- Hsub, nth_error_map, length_map.
+            destruct (nth_error (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase0 Σ Μ) params0) bctx0 0) m) as [v|] eqn:Hm;
+              cbn [option_map]; [reflexivity |].
+            cbn [msubst_fn]. unfold up_sub_k.
+            destruct (Nat.ltb (k1 + (m - #|mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase0 Σ Μ) params0) bctx0 0|)) k1) eqn:Hlt;
+              [apply Nat.ltb_lt in Hlt; lia |].
+            f_equal. f_equal. lia. }
+          cbn [fst snd]. unfold k.
+          rewrite (Hsimp p.(qpparams) br.(qb_ctx) br.(qb_body)),
+                  (Hsimp p'.(qpparams) br'.(qb_ctx) br'.(qb_body)).
+          rewrite <- Hass_eq.
+          rewrite <- (mbranch_subst_list_alpha (merase0 Σ Μ) (List.map (merase Σ Μ σ) p'.(qpparams)) br.(qb_ctx) br'.(qb_ctx) 0 Hbctx).
+          assert (Hstep1 : mjoin qδ
+            (msubst_fn (mscons_list (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase Σ Μ σ) p.(qpparams)) br.(qb_ctx) 0)
+                         (fun j => mren (Nat.add k) (σ j)))
+              (merase0 Σ Μ br.(qb_body)))
+            (msubst_fn (mscons_list (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase Σ Μ σ) p.(qpparams)) br.(qb_ctx) 0)
+                         (fun j => mren (Nat.add k) (σ j)))
+              (merase0 Σ Μ br'.(qb_body)))).
+          { pose proof (mjoin_ren (qctx_rel_ren br.(qb_ctx) 0) _ _ Hbbod) as Hjren.
+            unfold merase in Hjren. rewrite !mren_msubst in Hjren.
+            pose proof (env_of_ctx_inst_case_ren p.(qpparams) p.(qpuinst) br.(qb_ctx) Γ 0 Hcl_bctx) as Henv.
+            rewrite Nat.add_0_r in Henv.
+            unfold qinst_case_branch_context in Hjren.
+            rewrite (msubst_ext _ _ _ Henv) in Hjren.
+            rewrite (msubst_ext _ _ _ Henv) in Hjren.
+            exact Hjren. }
+          eapply mjoin_trans; [exact Hdc | exact Hstep1 |].
+          apply mjoin_subst_list; [| apply mjoin_refl].
+          apply mbranch_subst_list_mjoin, Hpars_join.
+        + eapply (IHall (S k0)); [| exact Hbr_rest | exact Hc_rest].
+          intros j cd0 Hj. replace (S k0 + j) with (k0 + S j) by lia. exact (Hnth_c (S j) cd0 Hj). }
+    eapply (Hgo 0 qidecl.(qind_ctors) idecl.(ind_ctors) brs brs' Hctors_f);
+      [intros j cd Hj; exact Hj | exact Hbrty_all | exact Hcbrs].
+  Qed.
+
+  Lemma qconv_Iota_sound {Γ ci mdecl idecl cdecl qmdecl qidecl qcdecl c u args p ps brs br indices} :
+    let qpredctx := qcase_predicate_context ci.(ci_ind) mdecl idecl qmdecl qidecl p in
+    let qptm := qcase_motive qpredctx p in
+    qdeclared_constructor Σ Μ (ci.(ci_ind), c) mdecl idecl cdecl qmdecl qidecl qcdecl ->
+    cmp_universe_instance (eq_universe Σ) u p.(qpuinst) ->
+    idecl.(ind_relevance) = Relevant ->
+    qtyping Σ Μ Γ MZero (qConstruct ci.(ci_ind) c u args)
+      (qInd ci.(ci_ind) p.(qpuinst) (p.(qpparams) ++ indices)) ->
+    is_relevant typing Σ (forget_ctx Γ)
+      (forget (qInd ci.(ci_ind) p.(qpuinst) (p.(qpparams) ++ indices))) ->
+    qctx_inst (fun m Γ' x T => qtyping Σ Μ Γ' m x T) Γ MZero args
+      (List.rev (qcstr_telescope ci.(ci_ind) qmdecl qcdecl p.(qpuinst))) ->
+    qcstr_node_type ci.(ci_ind) qmdecl qcdecl p.(qpuinst) args
+      = qInd ci.(ci_ind) p.(qpuinst) (p.(qpparams) ++ indices) ->
+    qtyping Σ Μ (qpredctx ++ Γ) MZero p.(qpreturn) (qSort ps) ->
+    qcase_side_conditions qtyping Σ Μ Γ ci p ps mdecl idecl qmdecl qidecl indices qpredctx ->
+    qcase_branch_typing qtyping Σ Μ Γ MZero ci p ps mdecl idecl qmdecl qidecl qptm brs ->
+    qtyping Σ Μ Γ MZero (qcase_type qpredctx p indices (qConstruct ci.(ci_ind) c u args)) (qSort ps) ->
+    nth_error brs c = Some br ->
+    #|args| = (ci.(ci_npar) + qcontext_assumptions br.(qb_ctx))%nat ->
+    mjoin qδ
+      (merase Σ Μ (env_of_ctx Σ Μ Γ) (qCase ci p (qConstruct ci.(ci_ind) c u args) brs))
+      (merase Σ Μ (env_of_ctx Σ Μ Γ) (qiota_red ci.(ci_npar) p args br)).
+  Proof.
+    intros qpredctx qptm Hdc_c Hcmp Hrel Hc Hirr Hargs Hnode Hpret Hside Hbrs Hcty Hbr Hlen.
+    assert (Hconv_pc : convSpec0 typing Σ (forget_ctx Γ)
+              (forget (qCase ci p (qConstruct ci.(ci_ind) c u args) brs))
+              (forget (qiota_red ci.(ci_npar) p args br))
+              (forget (qcase_type qpredctx p indices (qConstruct ci.(ci_ind) c u args)))).
+    { apply (forget_qconv (Μ := Μ)). eapply qconv_Iota; eassumption. }
+    destruct Hside as [Hnpars_eq [Hwfpred [_ [_ [_ [_ [_ [_ [_ [_ [_ Hps_eq]]]]]]]]]]].
+    destruct (Sort.is_sprop p.(qpsort)) eqn:Hsp.
+    - unfold merase. rewrite merase0_qCase_eq, Hsp. cbn [msubst_fn].
+      apply mjoin_sym, mjoin_of_mred.
+      destruct (conv_typing wfΣ (forget_ctx Γ) _ _ _ Hconv_pc) as [_ Hred_ty].
+      assert (Hps_s : ps = sSProp).
+      { rewrite Hps_eq in Hsp. destruct ps; cbn in Hsp; try reflexivity; discriminate. }
+      subst ps.
+      pose proof (forget_typing Hcty) as Hfcty. cbn in Hfcty. rewrite Hps_s in Hfcty.
+      eapply irrel_merase_box; [apply env_of_ctx_sprop_ok | exact Hred_ty |].
+      exists sSProp; split; [exact Hfcty | constructor; reflexivity].
+    - unfold merase. rewrite merase0_qCase_eq, Hsp.
+      pose proof Hdc_c.(qdc_ind) as Hdi.
+      assert (Hsi : is_sprop_ind Σ ci.(ci_ind) = false).
+      { pose proof (is_sprop_ind_declared wfΣ Hdi.(qdi_pcuic)) as Hsi0.
+        cbn in Hsi0. rewrite Hsi0.
+        pose proof (ind_relevance_compat (on_declared_inductive (wfΣ := wfΣ) Hdi.(qdi_pcuic)).2) as Hr.
+        rewrite Hrel in Hr. destruct idecl.(ind_sort); cbn in *; try reflexivity; discriminate. }
+      cbn [merase0]. rewrite Hsi. cbn [msubst_fn].
+      rewrite !map_map.
+      set (σ := env_of_ctx Σ Μ Γ).
+      set (k := qcontext_assumptions br.(qb_ctx)).
+      set (cargs := List.rev (skipn ci.(ci_npar) args)).
+      set (s0 := mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase0 Σ Μ) p.(qpparams)) br.(qb_ctx) 0).
+      set (br_body_m := msubst_fn (up_sub_k k σ) (msubst_fn (mscons_list s0 (fun j => mRel (k + j))) (merase0 Σ Μ br.(qb_body)))).
+      set (target := msubst0 (List.rev (skipn ci.(ci_npar) (List.map (fun x => msubst_fn σ (merase0 Σ Μ x)) args))) br_body_m).
+      exists target. split.
+      + apply mred_of_mpar_comp.
+        eapply mpc_iota with (br' := (k, br_body_m)).
+        * apply Forall2_refl_gen, Forall_forall; intros; apply mpar_comp_refl.
+        * apply Forall2_refl_gen, Forall_forall; intros; split; [reflexivity | apply mpar_comp_refl].
+        * rewrite nth_error_map, Hbr. reflexivity.
+        * rewrite length_map. exact Hlen.
+      + destruct Hbrs as [_ Hbrs_all].
+        assert (Hbr_info :
+          qeq_context_upto_names br.(qb_ctx) (qcstr_branch_context ci.(ci_ind) qmdecl qcdecl) ×
+          wf_local Σ (forget_ctx ((qcase_branch_type ci.(ci_ind) mdecl idecl qmdecl qidecl p br qptm c qcdecl).1 ++ Γ))).
+        { pose proof Hdc_c.(qdc_qcdecl) as Hqc_nth. cbn in Hqc_nth.
+          clear -Hbrs_all Hqc_nth Hbr.
+          assert (Haux : forall n0 l1 l2,
+            All2i (fun i qcdecl0 br0 =>
+              qeq_context_upto_names br0.(qb_ctx) (qcstr_branch_context ci.(ci_ind) qmdecl qcdecl0) ×
+              let qbrctxty := qcase_branch_type ci.(ci_ind) mdecl idecl qmdecl qidecl p br0 qptm i qcdecl0 in
+              wf_local Σ (forget_ctx (qbrctxty.1 ++ Γ)) ×
+              qtyping Σ Μ (qbrctxty.1 ++ Γ) MZero br0.(qb_body) qbrctxty.2 ×
+              qtyping Σ Μ (qbrctxty.1 ++ Γ) MZero qbrctxty.2 (qSort ps))
+              n0 l1 l2 ->
+            forall j, nth_error l1 j = Some qcdecl -> nth_error l2 j = Some br ->
+              qeq_context_upto_names br.(qb_ctx) (qcstr_branch_context ci.(ci_ind) qmdecl qcdecl) ×
+              wf_local Σ (forget_ctx ((qcase_branch_type ci.(ci_ind) mdecl idecl qmdecl qidecl p br qptm (n0 + j) qcdecl).1 ++ Γ))).
+          { intros n0 l1 l2 Hall. induction Hall; intros [| j] H1 H2; cbn in H1, H2; try discriminate.
+            - injection H1 as ->; injection H2 as ->. rewrite Nat.add_0_r. exact (fst r0, fst (snd r0)).
+            - replace (n + S j) with (S n + j) by lia. exact (IHHall j H1 H2). }
+          exact (Haux 0 _ _ Hbrs_all c Hqc_nth Hbr). }
+        destruct Hbr_info as [Hbr_eq Hwf_br].
+        assert (Hnpars_ass : context_assumptions mdecl.(ind_params) = mdecl.(ind_npars)).
+        { exact (onNpars (on_declared_inductive (wfΣ := wfΣ) Hdi.(qdi_pcuic)).1). }
+        assert (Hpars_len : #|(forget_predicate p).(pparams)| = context_assumptions mdecl.(ind_params)).
+        { rewrite Hnpars_ass. exact (proj1 Hwfpred). }
+        assert (Hbr_feq : eq_context_upto_names (forget_branch forget br).(bcontext) (cstr_branch_context ci.(ci_ind) mdecl cdecl)).
+        { pose proof (forget_qeq_context_upto_names Hbr_eq) as Hfeq.
+          rewrite (forget_qcstr_branch_context ci.(ci_ind) mdecl cdecl qmdecl qcdecl Hdi.(qdi_params_forget) Hdc_c.(qdc_args_forget)) in Hfeq.
+          exact Hfeq. }
+        assert (Hargs_f : ctx_inst (typing Σ) (forget_ctx Γ) (List.map forget args)
+                            (List.rev (cstr_telescope ci.(ci_ind) mdecl cdecl p.(qpuinst)))).
+        { pose proof (qctx_inst_forget Hargs (fun _ _ _ h => forget_typing h)) as Hf.
+          rewrite forget_ctx_rev, (forget_qcstr_telescope ci.(ci_ind) mdecl cdecl qmdecl qcdecl p.(qpuinst) Hdi.(qdi_params_forget) Hdc_c.(qdc_args_forget)) in Hf.
+          exact Hf. }
+        assert (Hnode_f : cstr_node_type ci.(ci_ind) mdecl cdecl p.(qpuinst) (List.map forget args) =
+                          tInd ci.(ci_ind) p.(qpuinst) ((forget_predicate p).(pparams) ++ List.map forget indices)).
+        { pose proof (f_equal forget Hnode) as Hf.
+          rewrite (forget_qcstr_node_type ci.(ci_ind) mdecl cdecl qmdecl qcdecl p.(qpuinst) args
+                     Hdi.(qdi_params_forget) Hdc_c.(qdc_args_forget) Hdc_c.(qdc_indices_forget)) in Hf.
+          cbn [forget] in Hf. rewrite map_app in Hf. exact Hf. }
+        assert (HΔ_eq : (qcase_branch_type ci.(ci_ind) mdecl idecl qmdecl qidecl p br qptm c qcdecl).1 =
+                        qinst_case_branch_context p br).
+        { unfold qcase_branch_type, qcase_branch_type_gen; cbn [fst].
+          exact (qcase_branch_context_eq ci.(ci_ind) qmdecl qcdecl p br Hbr_eq). }
+        rewrite HΔ_eq, forget_ctx_app in Hwf_br.
+        assert (Hcbc_eq :
+          case_branch_context ci.(ci_ind) mdecl (forget_predicate p)
+            (forget_types (forget_branch forget br).(bcontext)) cdecl =
+          forget_ctx (qinst_case_branch_context p br)).
+        { unfold forget_branch; cbn [bcontext].
+          rewrite forget_types_map_forget_decl_gen.
+          rewrite <- (forget_qcase_branch_context ci.(ci_ind) mdecl cdecl qmdecl qcdecl p (qforget_types br.(qb_ctx))
+                        Hdi.(qdi_params_forget) Hdc_c.(qdc_args_forget)).
+          rewrite (qcase_branch_context_eq ci.(ci_ind) qmdecl qcdecl p br Hbr_eq). reflexivity. }
+        assert (Hwf_br' : wf_local Σ (forget_ctx Γ ,,, case_branch_context ci.(ci_ind) mdecl (forget_predicate p) (forget_types (forget_branch forget br).(bcontext)) cdecl)).
+        { rewrite Hcbc_eq. exact Hwf_br. }
+        destruct (case_branch_substitution (wfΣ := wfΣ) Hpars_len Hbr_feq Hargs_f Hnode_f Hwf_br')
+          as [sb [sp [_ [_ [Hcs_sb Hsub_sb]]]]].
+        rewrite Hcbc_eq in Hcs_sb, Hsub_sb.
+        pose proof (context_subst_subst_extended_subst _ _ _ Hcs_sb) as Hsb_eq.
+        rewrite Hnpars_ass, Hnpars_eq in Hsb_eq.
+        assert (Hsb_map : List.map forget (List.map (qsubst0 cargs) (qextended_subst (qinst_case_branch_context p br) 0)) = sb).
+        { rewrite Hsb_eq, map_map, <- forget_qextended_subst, map_map.
+          apply map_ext. intros e.
+          rewrite forget_qsubst0. unfold cargs. rewrite List.map_rev, skipn_map. reflexivity. }
+        rewrite <- Hsb_map in Hsub_sb.
+        pose proof (subslet_sprop_mred Γ (qinst_case_branch_context p br) _ Hwf_br Hsub_sb) as Hsprop_all.
+        assert (Hcl_bctx : closedn_ctx #|p.(qpparams)| (forget_ctx br.(qb_ctx)) = true).
+        { cbn [forget_predicate forget_predicate_gen pparams] in Hpars_len.
+          rewrite length_map in Hpars_len. rewrite Hpars_len, Hnpars_ass.
+          pose proof (closed_cstr_branch_context_npars (wfΣ := wfΣ) (qdeclared_constructor_pcuic Hdc_c)) as Hcl0.
+          rewrite (closedn_ctx_alpha _ _ _ Hbr_feq). exact Hcl0. }
+        assert (Hcargs_len : #|cargs| = k + 0).
+        { unfold cargs, k. rewrite List.length_rev, length_skipn, Hlen. lia. }
+        pose proof (mbranch_iota_mred Γ p.(qpparams) p.(qpuinst) br.(qb_ctx) cargs 0 Hcargs_len Hcl_bctx Hsprop_all) as Hred_list.
+        set (R_list := List.map (fun e => merase Σ Μ σ (qsubst0 cargs e)) (qextended_subst (qinst_case_branch_context p br) 0)).
+        set (L_list := List.map (msubst0 (List.map (merase Σ Μ σ) cargs))
+                         (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase Σ Μ σ) p.(qpparams)) br.(qb_ctx) 0)).
+        assert (HRHS_eq :
+          msubst_fn σ (merase0 Σ Μ (qiota_red ci.(ci_npar) p args br)) =
+          msubst_fn (mscons_list R_list σ) (merase0 Σ Μ br.(qb_body))).
+        { unfold qiota_red, qexpand_lets, qexpand_lets_k.
+          change (msubst_fn σ (merase0 Σ Μ _)) with (merase Σ Μ σ (qsubst0 cargs (qsubst (qextended_subst (qinst_case_branch_context p br) 0) 0 (qlift (qcontext_assumptions (qinst_case_branch_context p br)) (0 + #|qinst_case_branch_context p br|) br.(qb_body))))).
+          rewrite merase_qsubst0. unfold merase.
+          rewrite merase0_qsubst, merase0_qlift, msubst_comp, msubst_mren.
+          assert (Hass_Δ : qcontext_assumptions (qinst_case_branch_context p br) = k).
+          { clear. unfold qinst_case_branch_context, qinst_case_context, k.
+            induction br.(qb_ctx) as [| [? ? ? [?|] ?] vs' IHv]; cbn; [reflexivity | exact IHv | f_equal; exact IHv]. }
+          assert (Hlen_Δ : #|qinst_case_branch_context p br| = #|br.(qb_ctx)|).
+          { unfold qinst_case_branch_context, qinst_case_context. rewrite qsubst_ctx_length, qsubst_instance_ctx_length. reflexivity. }
+          apply msubst_ext. intros m.
+          unfold qlift_ren, qsubst_sub, mscons_list.
+          rewrite Nat.add_0_l, Hass_Δ, Hlen_Δ, qextended_subst_length, Hlen_Δ.
+          destruct (Nat.leb #|br.(qb_ctx)| m) eqn:Hle.
+          - apply Nat.leb_le in Hle. cbn [Nat.leb].
+            destruct (nth_error (qextended_subst (qinst_case_branch_context p br) 0) (k + m - 0)) as [e|] eqn:He.
+            { exfalso. assert (k + m - 0 < #|qextended_subst (qinst_case_branch_context p br) 0|) by (apply nth_error_Some; congruence).
+              rewrite qextended_subst_length, Hlen_Δ in H. lia. }
+            destruct (nth_error R_list m) as [v|] eqn:Hm.
+            { exfalso. assert (m < #|R_list|) by (apply nth_error_Some; congruence).
+              unfold R_list in H. rewrite length_map, qextended_subst_length, Hlen_Δ in H. lia. }
+            cbn [msubst_fn]. unfold mscons_list.
+            change (fun t => msubst_fn σ (merase0 Σ Μ t)) with (merase Σ Μ σ).
+            destruct (nth_error (List.map (merase Σ Μ σ) cargs) (k + m - #|br.(qb_ctx)|)) as [v|] eqn:Hv.
+            { exfalso. assert (k + m - #|br.(qb_ctx)| < #|List.map (merase Σ Μ σ) cargs|) by (apply nth_error_Some; congruence).
+              rewrite length_map in H. lia. }
+            unfold R_list. rewrite !length_map, qextended_subst_length, Hlen_Δ.
+            f_equal. lia.
+          - apply Nat.leb_gt in Hle. cbn [Nat.leb]. rewrite Nat.sub_0_r.
+            unfold R_list. rewrite nth_error_map.
+            destruct (nth_error (qextended_subst (qinst_case_branch_context p br) 0) m) as [e|] eqn:He; cbn [option_map].
+            + rewrite merase_qsubst0. unfold merase. rewrite msubst_mren.
+              apply msubst_ext. intros x. reflexivity.
+            + exfalso. apply nth_error_None in He. rewrite qextended_subst_length, Hlen_Δ in He. lia. }
+        assert (HT_eq : target = msubst_fn (mscons_list L_list σ) (merase0 Σ Μ br.(qb_body))).
+        { unfold target, br_body_m, msubst0.
+          rewrite !msubst_comp.
+          pose proof (mbranch_subst_list_subst (merase0 Σ Μ) (List.map (merase0 Σ Μ) p.(qpparams)) br.(qb_ctx) 0 σ) as Hsub.
+          rewrite Nat.add_0_r, map_map in Hsub.
+          assert (Hcargs_eq : List.rev (skipn ci.(ci_npar) (List.map (fun x => msubst_fn σ (merase0 Σ Μ x)) args)) =
+                              List.map (merase Σ Μ σ) cargs).
+          { unfold cargs, merase. rewrite List.map_rev, <- skipn_map. reflexivity. }
+          rewrite Hcargs_eq.
+          apply msubst_ext. intros m.
+          unfold mscons_list, L_list, merase. rewrite <- Hsub.
+          change (mbranch_subst_list_gen (merase0 Σ Μ) (List.map (merase0 Σ Μ) p.(qpparams)) br.(qb_ctx) 0) with s0.
+          rewrite !nth_error_map, !length_map.
+          destruct (nth_error s0 m) as [v|] eqn:Hm; cbn [option_map].
+          - unfold msubst0, mscons_list, merase. rewrite length_map, msubst_comp. reflexivity.
+          - cbn [msubst_fn]. unfold up_sub_k.
+            destruct (Nat.ltb (k + (m - #|s0|)) k) eqn:Hlt; [apply Nat.ltb_lt in Hlt; lia |].
+            rewrite msubst_mren.
+            replace (k + (m - #|s0|) - k) with (m - #|s0|) by lia.
+            erewrite msubst_ext; [apply msubst_ids |].
+            intros x. unfold mscons_list.
+            change (fun t => msubst_fn σ (merase0 Σ Μ t)) with (merase Σ Μ σ).
+            destruct (nth_error (List.map (merase Σ Μ σ) cargs) (k + x)) as [v|] eqn:Hx.
+            + exfalso. assert (k + x < #|List.map (merase Σ Μ σ) cargs|) by (apply nth_error_Some; congruence).
+              rewrite length_map in H. lia.
+            + unfold mids. f_equal. lia. }
+        rewrite HRHS_eq, HT_eq.
+        change (Forall2 (mred qδ) R_list L_list) in Hred_list.
+        apply mred_subst; [exact Hdc | | constructor].
+        intros m. unfold mscons_list.
+        rewrite (Forall2_length_eq Hred_list).
+        destruct (nth_error R_list m) as [v|] eqn:Hm.
+        * destruct (Forall2_nth_error_l Hred_list Hm) as [w [Hw Hvw]]. rewrite Hw. exact Hvw.
+        * destruct (nth_error L_list m) as [w|] eqn:Hw.
+          -- exfalso. destruct (Forall2_nth_error_r Hred_list Hw) as [v [Hv _]]. congruence.
+          -- constructor.
+  Qed.
+
+  (** ** Simultaneous Soundness Theorem for ALL 28 Constructors of [qconv0] *)
 
   Theorem qconv_sound_gen
     (IHty : forall Γ σ na' ρ sA' sB' A' B' body T,
@@ -3692,21 +4850,25 @@ Section QConvSoundness.
     | t u A B s Htu HB HAB
     | s s' Hwf Hs Hs' Heq
     | c decl u u' qT Hwf Hdecl Hu Hu' Hcmp Hqt Hft
-    | i u u' args args' mdecl idecl Hwf Hdecl Hu Hu' Hcmp Hargs
-    | i k u u' args args' mdecl idecl cdecl qret Hwf Hdecl Hu Hu' Hcmp Hargs Hret
+    | i u u' args args' mdecl idecl qmdecl qidecl Hwf Hdi Hu Hu' Hcmp Hargs
+    | i k u u' args args' mdecl idecl cdecl qmdecl qidecl qcdecl Hwf Hdc Hu Hu' Hcmp Hargs
     | na na' ρ a a' b b' s1 s1' s2 s2' Hna Hs1 Hwfs1 Hs2 Hwfs2 Ha Hrel Hca Hcb
     | na na' ρ ty ty' codom codom' s s' s2 s2' t t' Hna Hs Hwfs Hs2 Hwfs2 Hty Hrel Hcty Hcc Hct
-    | na na' ρ t t' ty ty' codom codom' s s' s2 u u' Hna Hs Hwfs Ht Hty Hrel Hct Hcty Hcc Hcu
+    | na na' ρ t t' ty ty' codom codom' s s' s2 s2' u u' Hna Hs Hwfs Hs2 Hwfs2 Ht Hty Hrel Hct Hcty Hcc Hcu
     | na na' ρ t t' u u' A A' B B' sA sA' sB sB' Hna HsA HwfsA HsB HwfsB HA Hrel HcA HcB Hct Hcu
-    | p c c' u u' mdecl idecl cdecl pdecl args args' fm s s' qsc_ty qfty
-        Hdecl Hs Hwfs Hcmp Hu Hu' Hlen Hsty Hpars Hcc Hsc_eq Heqs Hfty
+    | ci p p' ps ps' c c' brs brs' typs indices indices' mdecl idecl qmdecl qidecl
+        qpredctx qptm qpredctx' qptm'
+        Hdi Hps Hpret Hside Hbrty Hres Hpret' Hside' Hbrty' Htel Hcmp Hpctx Hcret Hcc Hcbrs Hright
+    | p c c' u u' mdecl idecl cdecl pdecl qmdecl qidecl qcdecl qpdecl args args' fm s s'
+        Hdp Hfm Hs Hwfs Hcmp Hu Hu' Hlen Hsty Hpars Hcc Heqs
     | na ρ A t a B sA sB na' A' B' sA' sB' HA Hrel HB Ht Ha Hlam
     | na ρ A t a B sA sB Ha HA Hrel Ht HB
     | i body decl Hwf Hnth Hbody
     | c decl body qbody qT u Hdecl Hcst Hft Hbd Hqbd Hfb
-    | ci mdecl idecl cdecl c u args p ps brs br indices qsc_ty qret predctx ptm
-        Hdecl Hcmp Hrel Hc Hsc_eq Hirr Hctor Hargs Hnode Hpret Hside Hbrs Hcty Hbr Hnl Hlen Hret
-    | p u pars fm s mdecl idecl cdecl pdecl args u' arg T Hp Harg Hnth Hdecl Hargs Hnode
+    | ci mdecl idecl cdecl qmdecl qidecl qcdecl c u args p ps brs br indices qpredctx qptm
+        Hdc Hcmp Hrel Hc Hirr Hargs Hnode Hpret Hside Hbrs Hcty Hbr Hlen
+    | p u pars fm s mdecl idecl cdecl pdecl qmdecl qidecl qcdecl qpdecl args u' arg T
+        Hp Harg Hnth Hdp Hargs Hnode
     | mfix idx args narg fn arg Targ T Hfix Hunf Hctor Hnth Harg Hrel
     | t u A Ht Hu Hirr
     | na ρ t u A B sA sB HA Hrel HB Ht Hu Heta
@@ -3725,20 +4887,20 @@ Section QConvSoundness.
     - (* 4. qconv_Conv *)
       exact (IHc _ _ _ _ Htu).
     - (* 5. qconv_Sort *)
-      unfold merase; cbn. rewrite (eq_sort_is_sprop Heq). apply mjoin_refl.
+      unfold merase; cbn. rewrite (eq_sort_to_family Heq). apply mjoin_refl.
     - (* 6. qconv_Const *)
       unfold merase; cbn. apply mjoin_refl.
     - (* 7. qconv_Ind *)
       unfold merase; cbn. apply mjoin_ind.
       clear -IHc Hargs.
-      induction Hargs as [| na s0 t0 x y xs ys Δ0 [qT [Hxy _]] _ IHargs | na s0 b0 t0 xs ys Δ0 _ IHargs]; cbn; [constructor | | exact IHargs].
+      induction Hargs as [| na ρ s0 t0 x y xs ys Δ0 Hxy _ IHargs | na ρ s0 b0 t0 xs ys Δ0 _ IHargs]; cbn; [constructor | | exact IHargs].
       constructor; [exact (IHc _ _ _ _ Hxy) | exact IHargs].
     - (* 8. qconv_Construct *)
       unfold merase; cbn.
       destruct (is_sprop_ind Σ i); [apply mjoin_refl |].
       cbn [msubst_fn]. apply mjoin_construct.
       clear -IHc Hargs.
-      induction Hargs as [| na s0 t0 x y xs ys Δ0 [qT [Hxy _]] _ IHargs | na s0 b0 t0 xs ys Δ0 _ IHargs]; cbn; [constructor | | exact IHargs].
+      induction Hargs as [| na ρ s0 t0 x y xs ys Δ0 Hxy _ IHargs | na ρ s0 b0 t0 xs ys Δ0 _ IHargs]; cbn; [constructor | | exact IHargs].
       constructor; [exact (IHc _ _ _ _ Hxy) | exact IHargs].
     - (* 9. qconv_Prod *)
       pose proof (IHc _ _ _ _ Hca) as Hja.
@@ -3799,13 +4961,30 @@ Section QConvSoundness.
       destruct (Sort.is_sprop sA'); cbn [msubst_fn].
       + apply mjoin_appS, Hjt.
       + apply mjoin_app; [exact Hjt | exact Hju].
-    - (* 13. qconv_Proj *)
+    - (* 13. qconv_Case *)
+      destruct Hside as [_ [Hwfpred [_ [_ [_ [_ [_ [_ [_ [_ [_ Hps_eq]]]]]]]]]]].
+      destruct Hside' as [_ [Hwfpred' [_ [_ [_ [_ [_ [_ [_ [_ [_ Hps'_eq]]]]]]]]]]].
+      unfold merase. rewrite !merase0_qCase_eq.
+      rewrite Hps_eq, Hps'_eq, (eq_sort_is_sprop Hps).
+      destruct (Sort.is_sprop ps') eqn:Hsp; [apply mjoin_refl |].
+      cbn [msubst_fn].
+      apply mjoin_case; [exact (IHc _ _ _ _ Hcc) |].
+      rewrite !map_map.
+      eapply (qconv_Case_branches_sound Hdi Hwfpred Hwfpred' _ Hbrty).
+      Unshelve.
+      + clear -IHc Hcbrs.
+        induction Hcbrs as [| br br' ty bs bs' ts [Hbctx Hbbod] Hrest IH]; constructor; [| exact IH].
+        split; [exact Hbctx | constructor; exact (IHc _ _ _ _ Hbbod)].
+      + clear -IHc Htel.
+        induction Htel as [| na ρ s0 t0 x y xs ys Δ0 Hxy _ IHtel | na ρ s0 b0 t0 xs ys Δ0 _ IHtel]; cbn; [constructor | | exact IHtel].
+        constructor; [exact (IHc _ _ _ _ Hxy) | exact IHtel].
+    - (* 14. qconv_Proj *)
       pose proof (IHc _ _ _ _ Hcc) as Hjc.
       unfold merase; cbn.
       rewrite (eq_sort_is_sprop Hs).
       destruct (Sort.is_sprop s'); [apply mjoin_refl |].
       cbn [msubst_fn]. apply mjoin_proj, Hjc.
-    - (* 14. qconv_Beta *)
+    - (* 15. qconv_Beta *)
       pose proof (IHty _ _ _ _ _ _ _ _ _ _ Hlam) as Hprod_join.
       unfold merase in Hprod_join; cbn in Hprod_join.
       destruct (mjoin_mProd_inv _ _ _ _ _ _ _ _ _ _ _ Hprod_join) as [_ [HsA_eq HsB_eq]].
@@ -3854,7 +5033,7 @@ Section QConvSoundness.
           unfold msubst1, merase. rewrite msubst_comp.
           erewrite msubst_ext; [constructor |].
           intros [| n]; [reflexivity | cbn; rewrite msubst_mren; apply msubst_ids].
-    - (* 15. qconv_Zeta *)
+    - (* 16. qconv_Zeta *)
       unfold merase; cbn. rewrite msubst_msubst1.
       change (msubst_fn (env_of_ctx Σ Μ Γ) (merase0 Σ Μ (qsubst1 a 0 t)))
         with (merase Σ Μ (env_of_ctx Σ Μ Γ) (qsubst1 a 0 t)).
@@ -3875,9 +5054,9 @@ Section QConvSoundness.
         unfold merase. apply mred_subst; [exact Hdc | | constructor].
         intros [| n]; cbn; [exact Ha_box | constructor].
       + rewrite Hrew. apply mjoin_refl.
-    - (* 16. qconv_Rel *)
+    - (* 17. qconv_Rel *)
       exact (env_of_ctx_rel_join Γ i decl body Hwf Hnth Hbody).
-    - (* 17. qconv_Delta *)
+    - (* 18. qconv_Delta *)
       unfold merase; cbn.
       rewrite merase0_qsubst_instance.
       destruct (Sort.is_sprop (qenv_const_sort Μ c)) eqn:Hsp; cbn [msubst_fn].
@@ -3918,63 +5097,10 @@ Section QConvSoundness.
         pose proof (Hdc c (merase0 Σ Μ qbody) Hqd) as Hcl.
         rewrite (mclosed_subst _ _ Hcl).
         apply mpc_delta. exact Hqd.
-    - (* 18. qconv_Iota *)
-      assert (Hconv_pc : convSpec0 typing Σ (forget_ctx Γ)
-                (forget (qCase ci p (qConstruct ci.(ci_ind) c u args) brs))
-                (forget (qiota_red ci.(ci_npar) args br)) (forget qret)).
-      { apply (forget_qconv (Μ := Μ)). eapply qconv_Iota; eassumption. }
-      destruct Hside as [_ _ _ _ _ _ _ _ _ _ _ Hps_eq].
-      destruct (Sort.is_sprop p.(psort)) eqn:Hsp.
-      + unfold merase; cbn. rewrite Hsp. cbn [msubst_fn].
-        apply mjoin_sym, mjoin_of_mred.
-        destruct (conv_typing wfΣ (forget_ctx Γ) _ _ _ Hconv_pc) as [_ Hred_ty].
-        assert (Hps_s : ps = sSProp).
-        { rewrite Hps_eq in Hsp. destruct ps; cbn in Hsp; try reflexivity; discriminate. }
-        subst ps. rewrite <- Hret in Hcty.
-        rewrite Hps_s in Hcty.
-        eapply irrel_merase_box; [apply env_of_ctx_sprop_ok | exact Hred_ty |].
-        exists sSProp; split; [exact Hcty | constructor; reflexivity].
-      + unfold merase; cbn. rewrite Hsp.
-        assert (Hsi : is_sprop_ind Σ ci.(ci_ind) = false).
-        { rewrite (is_sprop_ind_declared wfΣ Hdecl).
-          pose proof (ind_relevance_compat (on_declared_inductive (wfΣ := wfΣ) Hdecl).2) as Hr.
-          rewrite Hrel in Hr. destruct idecl.(ind_sort); cbn in *; try reflexivity; discriminate. }
-        rewrite Hsi. cbn [msubst_fn].
-        rewrite !map_map.
-        apply mjoin_of_mred, mred_of_mpar_comp.
-        change (msubst_fn (env_of_ctx Σ Μ Γ) (merase0 Σ Μ (qiota_red ci.(ci_npar) args br)))
-          with (merase Σ Μ (env_of_ctx Σ Μ Γ) (qiota_red ci.(ci_npar) args br)).
-        unfold qiota_red. rewrite merase_qsubst0.
-        assert (Hbr_len : context_assumptions br.(qb_ctx) = #|br.(qb_ctx)|).
-        { clear -Hnl. induction br.(qb_ctx) as [| [na [b|] ty s] l IH]; cbn in *; try discriminate; [reflexivity | f_equal; auto]. }
-        rewrite Hbr_len in Hlen.
-        set (l := List.rev (skipn ci.(ci_npar) (List.map (fun x => msubst_fn (env_of_ctx Σ Μ Γ) (merase0 Σ Μ x)) args))).
-        assert (Hrev_len : #|l| = #|br.(qb_ctx)|) by (subst l; rewrite List.length_rev, length_skipn, length_map, Hlen; lia).
-        assert (Heq_rhs :
-          merase Σ Μ (mscons_list (List.map (merase Σ Μ (env_of_ctx Σ Μ Γ)) (List.rev (skipn ci.(ci_npar) args))) (env_of_ctx Σ Μ Γ)) br.(qb_body) =
-          msubst0 l (msubst_fn (up_sub_k #|br.(qb_ctx)| (env_of_ctx Σ Μ Γ)) (merase0 Σ Μ br.(qb_body)))).
-        { unfold merase, msubst0. rewrite msubst_comp, List.map_rev, <- skipn_map.
-          change (List.rev (skipn ci.(ci_npar) (List.map (fun t => msubst_fn (env_of_ctx Σ Μ Γ) (merase0 Σ Μ t)) args))) with l.
-          apply msubst_ext. intros n.
-          unfold up_sub_k, mscons_list, mids. rewrite Hrev_len.
-          destruct (Nat.ltb n #|br.(qb_ctx)|) eqn:Hlt.
-          - cbn. destruct (nth_error l n) eqn:Hn; [reflexivity | exfalso; apply nth_error_None in Hn; apply Nat.ltb_lt in Hlt; lia].
-          - apply Nat.ltb_ge in Hlt.
-            destruct (nth_error l n) eqn:Hn.
-            + exfalso. assert (n < #|l|) by (apply nth_error_Some; congruence). lia.
-            + rewrite msubst_mren. symmetry.
-              erewrite msubst_ext; [apply msubst_ids |].
-              intros y.
-              destruct (nth_error l (#|br.(qb_ctx)| + y)) eqn:Hy.
-              * exfalso. assert (#|br.(qb_ctx)| + y < #|l|) by (apply nth_error_Some; congruence). lia.
-              * unfold mids. f_equal. lia. }
-        rewrite Heq_rhs. subst l.
-        eapply mpc_iota with (br' := (#|br.(qb_ctx)|, msubst_fn (up_sub_k #|br.(qb_ctx)| (env_of_ctx Σ Μ Γ)) (merase0 Σ Μ br.(qb_body)))).
-        -- apply Forall2_refl_gen, Forall_forall; intros; apply mpar_comp_refl.
-        -- apply Forall2_refl_gen, Forall_forall; intros; split; [reflexivity | apply mpar_comp_refl].
-        -- rewrite nth_error_map, Hbr. reflexivity.
-        -- rewrite length_map. exact Hlen.
-    - (* 19. qconv_Proj_red *)
+    - (* 19. qconv_Iota *)
+      eapply qconv_Iota_sound; eassumption.
+    - (* 20. qconv_Proj_red *)
+      pose proof (qdeclared_projection_pcuic Hdp) as Hdecl.
       destruct (Sort.is_sprop s) eqn:Hsp.
       + unfold merase; cbn. rewrite Hsp. cbn [msubst_fn].
         apply mjoin_sym, mjoin_of_mred.
@@ -3986,7 +5112,7 @@ Section QConvSoundness.
           { clear -Hfp.
             remember (forget (qProj p u pars fm s (qConstruct p.(proj_ind) 0 u' args))) as e eqn:He.
             induction Hfp; cbn in He; try discriminate.
-            - injection He as <- <- <- <- ->.
+            - injection He as <- <- _ <- ->.
               eexists; split; [exact Hfp2 | apply chain_nil].
             - destruct (IHHfp1 He) as [A0 [Hs0 Hch]].
               exists A0; split; [exact Hs0 | eapply chain_snoc; [exact Hch | exists s0; exact c]].
@@ -4170,7 +5296,28 @@ Section QConvSoundness.
     mjoin qδ (merase Σ Μ (env_of_ctx Σ Μ Γ) t) (merase Σ Μ (env_of_ctx Σ Μ Γ) u).
   Proof. exact (proj2 qconv_sound_mutual Γ t u T). Qed.
 
-  (** ** Part 4: Main Deep Multiplicity Disjointness Theorems *)
+  (** ** Part 4: Main Deep Multiplicity & Sort Disjointness Theorems *)
+
+  (** Sort family preservation: any two convertible sorts have the same sort family
+      ([fSProp], [fProp], or [fType]), hence agree on [Sort.is_propositional]. *)
+  Theorem qconv_sort_family_eq {Γ s1 s2 T} :
+    qconv0 qtyping Σ Μ Γ (qSort s1) (qSort s2) T ->
+    Sort.to_family s1 = Sort.to_family s2.
+  Proof.
+    intros Hconv.
+    pose proof (qconv_sound Hconv) as Hj.
+    unfold merase in Hj; cbn in Hj.
+    exact (mjoin_mSort_inv _ _ _ Hj).
+  Qed.
+
+  Theorem qconv_sort_is_prop_eq {Γ s1 s2 T} :
+    qconv0 qtyping Σ Μ Γ (qSort s1) (qSort s2) T ->
+    Sort.is_propositional s1 = Sort.is_propositional s2.
+  Proof.
+    intros Hconv.
+    pose proof (qconv_sort_family_eq Hconv) as Hfam.
+    destruct s1, s2; cbn in *; try reflexivity; discriminate.
+  Qed.
 
   (** Theorem 1: Any two convertible [qProd] types MUST have identical domain multiplicity [ρ1 = ρ2]. *)
   Theorem qconv_prod_mult_eq {Γ na na' ρ1 ρ2 sA1 sB1 sA2 sB2 A1 B1 A2 B2 T} :
@@ -4231,6 +5378,131 @@ Section QConvSoundness.
     discriminate.
   Qed.
 
+  (** ** Theorem 4: Anti-Laundering Regression — [no_case_mult_laundering]
+      Proves that a 0-field constructor match (such as
+      [match true with | true => id_ω | false => ... end]) whose branch 0 has
+      an [@ω]-lambda body can NEVER be typed at an [@0] Pi type
+      [(@0 x : A') -> B']. *)
+
+  Lemma qlift_0 t : forall k, qlift 0 k t = t.
+  Proof.
+    induction t using qterm_rect_all; intros k0; cbn;
+      try (f_equal; auto; fail).
+    - destruct (Nat.leb k0 n); reflexivity.
+    - f_equal. induction X; cbn; [reflexivity | f_equal; auto].
+    - f_equal. induction X; cbn; [reflexivity | f_equal; auto].
+    - f_equal; [| apply IHt0 |].
+      + destruct p; unfold qmap_predicate_k; cbn in *.
+        f_equal.
+        * induction X; cbn; [reflexivity | f_equal; auto].
+        * induction X0; cbn; [reflexivity | f_equal; auto].
+        * apply IHt.
+      + induction X2 as [| [bctx bbd] bs [_ Hbd] _ IH]; cbn in *; [reflexivity |].
+        f_equal; [| exact IH]. unfold qlift_branch; cbn. f_equal. apply Hbd.
+    - f_equal; [| apply IHt].
+      induction X; cbn; [reflexivity | f_equal; auto].
+    - f_equal. generalize (#|mfix| + k0) as kk. intros kk.
+      induction X as [| [dna dty dbd drarg dsort] ds [Hty Hbd] _ IH]; cbn in *; [reflexivity |].
+      f_equal; [| exact IH]. unfold qlift_def; cbn. f_equal; [apply Hty | apply Hbd].
+  Qed.
+
+  Lemma qlift_ctx_0 Δ : forall k, qlift_ctx 0 k Δ = Δ.
+  Proof.
+    induction Δ as [| [na ρ ds [b|] ty] Δ' IH]; intros k; cbn; [reflexivity | |].
+    - f_equal; [| apply IH]. unfold qlift_decl; cbn. f_equal; [f_equal; apply qlift_0 | apply qlift_0].
+    - f_equal; [| apply IH]. unfold qlift_decl; cbn. f_equal; apply qlift_0.
+  Qed.
+
+  Lemma qtyping_qCase_mjoin {Γ σ ci p c brs T} :
+    qtyping Σ Μ Γ σ (qCase ci p c brs) T ->
+    { mdecl & { idecl & { qmdecl & { qidecl & { indices & { ps &
+      let qpredctx := qcase_predicate_context ci.(ci_ind) mdecl idecl qmdecl qidecl p in
+      let qptm := qcase_motive qpredctx p in
+      qdeclared_inductive Σ Μ ci.(ci_ind) mdecl idecl qmdecl qidecl ×
+      qcase_side_conditions qtyping Σ Μ Γ ci p ps mdecl idecl qmdecl qidecl indices qpredctx ×
+      qcase_branch_typing qtyping Σ Μ Γ (eff_mode σ ps) ci p ps mdecl idecl qmdecl qidecl qptm brs ×
+      Box (mjoin qδ (merase Σ Μ (env_of_ctx Σ Μ Γ) (qcase_type qpredctx p indices c))
+                    (merase Σ Μ (env_of_ctx Σ Μ Γ) T)) } } } } } }.
+  Proof.
+    intros H. remember (qCase ci p c brs) as t eqn:Heq.
+    revert Γ σ t T H Heq. fix IH 5.
+    intros Γ0 σ0 t0 T0 H Heq. destruct H; try discriminate.
+    - clear IH. injection Heq as <- <- <- <-.
+      exists mdecl, idecl, qmdecl, qidecl, indices, ps.
+      split; [assumption | split; [assumption | split; [assumption | constructor; apply mjoin_refl]]].
+    - destruct (IH _ _ _ _ H Heq) as [md [id [qmd [qid [inds [ps0 [Hdi [Hside [Hbrs [Hj]]]]]]]]]].
+      exists md, id, qmd, qid, inds, ps0.
+      split; [exact Hdi | split; [exact Hside | split; [exact Hbrs | constructor; eapply mjoin_trans; [exact Hdc | exact Hj | exact (qconv_sound q)]]]].
+    - destruct (IH _ _ _ _ H Heq) as [md [id [qmd [qid [inds [ps0 [Hdi [Hside [Hbrs [Hj]]]]]]]]]].
+      exists md, id, qmd, qid, inds, ps0.
+      split; [exact Hdi | split; [exact Hside | split; [exact Hbrs | constructor; unfold merase; cbn; exact Hj]]].
+    - destruct (IH _ _ _ _ H Heq) as [md [id [qmd [qid [inds [ps0 [Hdi [Hside [Hbrs [Hj]]]]]]]]]].
+      exists md, id, qmd, qid, inds, ps0.
+      split; [exact Hdi | split; [exact Hside | split; [exact Hbrs | constructor; unfold merase in Hj; cbn in Hj; exact Hj]]].
+  Qed.
+
+  Theorem no_case_mult_laundering
+    {Γ σ ci p brs br0 mdecl idecl qmdecl qidecl qcdecl na na' sA sB sA' sB' A B A' B' body} :
+    qdeclared_inductive Σ Μ ci.(ci_ind) mdecl idecl qmdecl qidecl ->
+    qmdecl.(qind_params) = [] ->
+    qidecl.(qind_indices) = [] ->
+    nth_error qidecl.(qind_ctors) 0 = Some qcdecl ->
+    qcdecl.(qcstr_args) = [] ->
+    qcdecl.(qcstr_indices) = [] ->
+    nth_error brs 0 = Some br0 ->
+    br0.(qb_body) = qLambda na MMany sA sB A B body ->
+    qtyping Σ Μ Γ σ (qCase ci p (qConstruct ci.(ci_ind) 0 p.(qpuinst) []) brs)
+      (qProd na' MZero sA' sB' A' B') ->
+    False.
+  Proof.
+    intros Hdi Hparams Hindices Hctor0 Hcargs Hcidx Hbr0 Hbody0 Hty.
+    destruct (qtyping_qCase_mjoin Hty) as [md' [id' [qmd' [qid' [inds [ps [Hdi' [Hside [Hbrs [Hcase_j]]]]]]]]]].
+    (* Uniqueness of inductive declaration under wf Σ *)
+    assert (Heq_ind : md' = mdecl /\ id' = idecl /\ qmd' = qmdecl /\ qid' = qidecl).
+    { pose proof Hdi.(qdi_pcuic) as Hpc1. pose proof Hdi'.(qdi_pcuic) as Hpc2.
+      unshelve eapply declared_inductive_to_gen in Hpc1; tea.
+      unshelve eapply declared_inductive_to_gen in Hpc2; tea.
+      destruct (declared_inductive_inj Hpc2 Hpc1) as [<- <-].
+      pose proof Hdi.(qdi_mind) as Hm1. rewrite Hdi'.(qdi_mind) in Hm1. injection Hm1 as <-.
+      pose proof Hdi.(qdi_body) as Hb1. rewrite Hdi'.(qdi_body) in Hb1. injection Hb1 as <-.
+      repeat split. }
+    destruct Heq_ind as [-> [-> [-> ->]]].
+    (* Empty params and indices force p.(qpparams) = [] and inds = [] *)
+    destruct Hside as [_ [_ [_ [_ [_ [_ [_ [Htel _]]]]]]]].
+    unfold qind_telescope in Htel. rewrite Hparams, Hindices in Htel. cbn in Htel.
+    inversion Htel as [Heq_pi | |].
+    symmetry in Heq_pi. apply app_eq_nil in Heq_pi as [Hppars Hinds]. subst inds.
+    (* Extract branch 0 typing *)
+    destruct Hbrs as [_ Hbrs_all].
+    destruct qidecl.(qind_ctors) as [| qcd0 qcds]; cbn in Hctor0; [discriminate |].
+    injection Hctor0 as ->.
+    destruct brs as [| b0 bs]; cbn in Hbr0; [discriminate |].
+    injection Hbr0 as ->.
+    inversion Hbrs_all as [| ? ? ? ? [_ [_ [Hty_br0 _]]] _]; subst.
+    (* Compute qcase_branch_type for 0-param, 0-index, 0-arg constructor 0 *)
+    assert (Hbrctx_eq :
+      qcase_branch_type ci.(ci_ind) mdecl idecl qmdecl qidecl p br0
+        (qcase_motive (qcase_predicate_context ci.(ci_ind) mdecl idecl qmdecl qidecl p) p) 0 qcdecl =
+      ([], qcase_type (qcase_predicate_context ci.(ci_ind) mdecl idecl qmdecl qidecl p) p []
+             (qConstruct ci.(ci_ind) 0 p.(qpuinst) []))).
+    { unfold qcase_branch_type, qcase_branch_type_gen, qcase_type.
+      rewrite Hcargs, Hcidx, Hppars. cbn [Datatypes.length List.map app].
+      f_equal.
+      - unfold qcase_branch_context_gen, qpre_case_branch_context_gen, qcstr_branch_context,
+               qinst_case_context, qexpand_lets_ctx, qexpand_lets_k_ctx.
+        rewrite Hcargs. cbn. destruct (qforget_types br0.(qb_ctx)); reflexivity.
+      - unfold qlift0. rewrite qlift_0, qlift_ctx_0.
+        unfold qcase_predicate_context. rewrite Hppars. reflexivity. }
+    rewrite Hbrctx_eq in Hty_br0. cbn [fst snd app] in Hty_br0.
+    rewrite Hbody0 in Hty_br0.
+    (* By lambda type inversion, mProd MMany joins with merase(qcase_type), which joins with mProd MZero *)
+    pose proof (proj1 qconv_sound_mutual _ _ _ _ _ _ _ _ _ _ Hty_br0) as Hlam_j.
+    pose proof (mjoin_trans _ Hdc _ _ _ Hlam_j Hcase_j) as Hprod_j.
+    unfold merase in Hprod_j; cbn in Hprod_j.
+    destruct (mjoin_mProd_inv _ _ _ _ _ _ _ _ _ _ _ Hprod_j) as [Hρ _].
+    discriminate.
+  Qed.
+
 End QConvSoundness.
 
 (** ** Unconditional Instantiation under [prop_checker_flags] (ZERO Extra Hypotheses!) *)
@@ -4250,6 +5522,26 @@ Section PropFlagsUnconditional.
     pose proof (typing_wf_sort wfΣ H1) as Hw1.
     pose proof (typing_wf_sort wfΣ H2) as Hw2.
     destruct s1, s2; cbn in Hw1, Hw2 |- *; try reflexivity; discriminate.
+  Qed.
+
+  Theorem qconv_sort_family_eq_prop {Σ : global_env_ext} {Μ Γ s1 s2 T} :
+    wf Σ ->
+    wf_qenv Σ Μ ->
+    qconv0 qtyping Σ Μ Γ (qSort s1) (qSort s2) T ->
+    Sort.to_family s1 = Sort.to_family s2.
+  Proof.
+    intros wfΣ wfM.
+    exact (qconv_sort_family_eq wfΣ wfM (sort_relevance_unique_prop Σ wfΣ)).
+  Qed.
+
+  Theorem qconv_sort_is_prop_eq_prop {Σ : global_env_ext} {Μ Γ s1 s2 T} :
+    wf Σ ->
+    wf_qenv Σ Μ ->
+    qconv0 qtyping Σ Μ Γ (qSort s1) (qSort s2) T ->
+    Sort.is_propositional s1 = Sort.is_propositional s2.
+  Proof.
+    intros wfΣ wfM.
+    exact (qconv_sort_is_prop_eq wfΣ wfM (sort_relevance_unique_prop Σ wfΣ)).
   Qed.
 
   Theorem qconv_prod_mult_eq_prop {Σ : global_env_ext} {Μ Γ na na' ρ1 ρ2 sA1 sB1 sA2 sB2 A1 B1 A2 B2 T} :
@@ -4288,6 +5580,26 @@ Section PropFlagsUnconditional.
     exact (ind_arg_pi_mult_nonconvertible wfΣ wfM (sort_relevance_unique_prop Σ wfΣ)).
   Qed.
 
+  Theorem no_case_mult_laundering_prop
+    {Σ : global_env_ext} {Μ Γ σ ci p brs br0 mdecl idecl qmdecl qidecl qcdecl na na' sA sB sA' sB' A B A' B' body} :
+    wf Σ ->
+    wf_qenv Σ Μ ->
+    qdeclared_inductive Σ Μ ci.(ci_ind) mdecl idecl qmdecl qidecl ->
+    qmdecl.(qind_params) = [] ->
+    qidecl.(qind_indices) = [] ->
+    nth_error qidecl.(qind_ctors) 0 = Some qcdecl ->
+    qcdecl.(qcstr_args) = [] ->
+    qcdecl.(qcstr_indices) = [] ->
+    nth_error brs 0 = Some br0 ->
+    br0.(qb_body) = qLambda na MMany sA sB A B body ->
+    qtyping Σ Μ Γ σ (qCase ci p (qConstruct ci.(ci_ind) 0 p.(qpuinst) []) brs)
+      (qProd na' MZero sA' sB' A' B') ->
+    False.
+  Proof.
+    intros wfΣ wfM.
+    exact (no_case_mult_laundering wfΣ wfM (sort_relevance_unique_prop Σ wfΣ)).
+  Qed.
+
 End PropFlagsUnconditional.
 
 (** ** Instantiation for Arbitrary [checker_flags] (including [sprop_checker_flags])
@@ -4307,6 +5619,44 @@ Section SPropFlagsNormal.
   Proof.
     intros Γ A s1 s2 H1 H2.
     exact (sort_is_prop_unique wfΣ hNorm hInj H1 H2).
+  Qed.
+
+  Lemma sort_is_propositional_unique_of_normal (Σ : global_env_ext)
+    (wfΣ : wf Σ)
+    (hNorm : TypingCertificates.DeepNormalizationIn Σ)
+    (hInj : DeepTypeCtorInjStatement Σ) :
+    forall Γ A s1 s2,
+      typing Σ Γ A (tSort s1) ->
+      typing Σ Γ A (tSort s2) ->
+      Sort.is_propositional s1 = Sort.is_propositional s2.
+  Proof.
+    intros Γ A s1 s2 H1 H2.
+    pose proof (eq_sort_to_family (PCUICNormalComplete.sort_of_type_unique wfΣ hNorm hInj H1 H2)) as Hfam.
+    destruct s1, s2; cbn in *; try reflexivity; discriminate.
+  Qed.
+
+  Theorem qconv_sort_family_eq_sprop {Σ : global_env_ext} {Μ Γ s1 s2 T} :
+    wf Σ ->
+    wf_qenv Σ Μ ->
+    TypingCertificates.DeepNormalizationIn Σ ->
+    DeepTypeCtorInjStatement Σ ->
+    qconv0 qtyping Σ Μ Γ (qSort s1) (qSort s2) T ->
+    Sort.to_family s1 = Sort.to_family s2.
+  Proof.
+    intros wfΣ wfM hNorm hInj.
+    exact (qconv_sort_family_eq wfΣ wfM (sort_relevance_unique_of_normal Σ wfΣ hNorm hInj)).
+  Qed.
+
+  Theorem qconv_sort_is_prop_eq_sprop {Σ : global_env_ext} {Μ Γ s1 s2 T} :
+    wf Σ ->
+    wf_qenv Σ Μ ->
+    TypingCertificates.DeepNormalizationIn Σ ->
+    DeepTypeCtorInjStatement Σ ->
+    qconv0 qtyping Σ Μ Γ (qSort s1) (qSort s2) T ->
+    Sort.is_propositional s1 = Sort.is_propositional s2.
+  Proof.
+    intros wfΣ wfM hNorm hInj.
+    exact (qconv_sort_is_prop_eq wfΣ wfM (sort_relevance_unique_of_normal Σ wfΣ hNorm hInj)).
   Qed.
 
   Theorem qconv_prod_mult_eq_sprop {Σ : global_env_ext} {Μ Γ na na' ρ1 ρ2 sA1 sB1 sA2 sB2 A1 B1 A2 B2 T} :
@@ -4347,6 +5697,28 @@ Section SPropFlagsNormal.
   Proof.
     intros wfΣ wfM hNorm hInj.
     exact (ind_arg_pi_mult_nonconvertible wfΣ wfM (sort_relevance_unique_of_normal Σ wfΣ hNorm hInj)).
+  Qed.
+
+  Theorem no_case_mult_laundering_sprop
+    {Σ : global_env_ext} {Μ Γ σ ci p brs br0 mdecl idecl qmdecl qidecl qcdecl na na' sA sB sA' sB' A B A' B' body} :
+    wf Σ ->
+    wf_qenv Σ Μ ->
+    TypingCertificates.DeepNormalizationIn Σ ->
+    DeepTypeCtorInjStatement Σ ->
+    qdeclared_inductive Σ Μ ci.(ci_ind) mdecl idecl qmdecl qidecl ->
+    qmdecl.(qind_params) = [] ->
+    qidecl.(qind_indices) = [] ->
+    nth_error qidecl.(qind_ctors) 0 = Some qcdecl ->
+    qcdecl.(qcstr_args) = [] ->
+    qcdecl.(qcstr_indices) = [] ->
+    nth_error brs 0 = Some br0 ->
+    br0.(qb_body) = qLambda na MMany sA sB A B body ->
+    qtyping Σ Μ Γ σ (qCase ci p (qConstruct ci.(ci_ind) 0 p.(qpuinst) []) brs)
+      (qProd na' MZero sA' sB' A' B') ->
+    False.
+  Proof.
+    intros wfΣ wfM hNorm hInj.
+    exact (no_case_mult_laundering wfΣ wfM (sort_relevance_unique_of_normal Σ wfΣ hNorm hInj)).
   Qed.
 
 End SPropFlagsNormal.

@@ -412,6 +412,142 @@ Proof.
     discriminate.
 Qed.
 
+(** ** Canonical-Value Safety for Non-Propositional Constructors *)
+
+Theorem qerase_construct_nonprop_eq Σ Μ ind k u args mdecl idecl :
+  NoDup (List.map fst Σ.1.(declarations)) ->
+  declared_inductive Σ.1 ind mdecl idecl ->
+  Sort.is_propositional idecl.(ind_sort) = false ->
+  exists eargs, qerase Σ Μ (qConstruct ind k u args) = eConstruct ind k eargs.
+Proof.
+  intros Hnd Hdecl His. cbn [qerase].
+  rewrite (lookup_ind_info_declared _ _ _ _ Hnd Hdecl), His.
+  eexists. reflexivity.
+Qed.
+
+Corollary qerase_construct_nonprop_not_box Σ Μ ind k u args mdecl idecl :
+  NoDup (List.map fst Σ.1.(declarations)) ->
+  declared_inductive Σ.1 ind mdecl idecl ->
+  Sort.is_propositional idecl.(ind_sort) = false ->
+  qerase Σ Μ (qConstruct ind k u args) <> eBox.
+Proof.
+  intros Hnd Hdecl His.
+  destruct (qerase_construct_nonprop_eq Σ Μ ind k u args mdecl idecl Hnd Hdecl His)
+    as [eargs ->].
+  discriminate.
+Qed.
+
+(** ** Simplification of [qexpand_lets] and [qiota_red] on Let-Free Contexts *)
+
+Lemma qcontext_no_lets_assumptions Δ :
+  qcontext_no_lets Δ = true -> qcontext_assumptions Δ = #|Δ|.
+Proof.
+  induction Δ as [| [na ρ s [b|] ty] Δ' IH]; cbn; intro H; try discriminate.
+  - reflexivity.
+  - f_equal. exact (IH H).
+Qed.
+
+Lemma nth_error_qextended_subst_no_lets Δ :
+  qcontext_no_lets Δ = true ->
+  forall m i, (i < #|Δ|)%nat ->
+    nth_error (qextended_subst Δ m) i = Some (qRel (m + i)).
+Proof.
+  induction Δ as [| [na ρ s [b|] ty] Δ' IH]; intros Hnl m i Hi; cbn in *; try discriminate.
+  - lia.
+  - destruct i as [| i']; cbn.
+    + rewrite Nat.add_0_r. reflexivity.
+    + rewrite (IH Hnl (S m) i') by lia. f_equal. f_equal. lia.
+Qed.
+
+Lemma qsubst_rels_qlift (t : qterm) :
+  forall (n k : nat) (s : list qterm),
+    #|s| = n ->
+    (forall i, (i < n)%nat -> nth_error s i = Some (qRel i)) ->
+    qsubst s k (qlift n (k + n) t) = t.
+Proof.
+  induction t using qterm_rect_all; intros n0 k0 s0 Hlen Hs;
+    try (cbn; reflexivity);
+    try (cbn; f_equal;
+         repeat match goal with
+         | |- qsubst s0 (S k0) (qlift n0 (S (k0 + n0)) _) = _ =>
+             replace (S (k0 + n0)) with (S k0 + n0) by lia
+         end; auto; fail).
+  - (* qRel *)
+    cbn [qlift qsubst].
+    destruct (Nat.leb (k0 + n0) n) eqn:Hkn.
+    + apply Nat.leb_le in Hkn.
+      assert (Hle : Nat.leb k0 (n0 + n) = true) by (apply Nat.leb_le; lia).
+      rewrite Hle.
+      destruct (nth_error s0 (n0 + n - k0)) eqn:Hnth.
+      * exfalso. assert (Hlt : (n0 + n - k0 < #|s0|)%nat) by (apply nth_error_Some; rewrite Hnth; discriminate). lia.
+      * f_equal. lia.
+    + apply Nat.leb_gt in Hkn.
+      destruct (Nat.leb k0 n) eqn:Hle; [| reflexivity].
+      apply Nat.leb_le in Hle.
+      rewrite (Hs (n - k0)) by lia.
+      cbn. f_equal. lia.
+  - (* qInd *)
+    cbn. f_equal. rewrite map_map.
+    induction X; cbn; [reflexivity | f_equal; [apply p; assumption | apply IHX]].
+  - (* qConstruct *)
+    cbn. f_equal. rewrite map_map.
+    induction X; cbn; [reflexivity | f_equal; [apply p; assumption | apply IHX]].
+  - (* qCase *)
+    cbn [qlift qsubst].
+    unfold qmap_predicate_k; cbn [qpparams qpindices qpsort qpuinst qpcontext qpreturn id].
+    f_equal.
+    + destruct p; cbn in *. f_equal.
+      * rewrite map_map. induction X; cbn; [reflexivity | f_equal; [apply p; assumption | apply IHX]].
+      * rewrite map_map. induction X0; cbn; [reflexivity | f_equal; [apply p; assumption | apply IHX0]].
+      * replace (#|qpcontext| + (k0 + n0)) with (#|qpcontext| + k0 + n0) by lia.
+        apply IHt; assumption.
+    + apply IHt0; assumption.
+    + rewrite map_map.
+      induction X2; cbn; [reflexivity |].
+      f_equal; [| apply IHX2].
+      destruct x; unfold qlift_branch; cbn in *.
+      f_equal.
+      replace (#|qb_ctx| + (k0 + n0)) with (#|qb_ctx| + k0 + n0) by lia.
+      apply (snd p0); assumption.
+  - (* qProj *)
+    cbn. f_equal; [| apply IHt; assumption].
+    rewrite map_map. induction X; cbn; [reflexivity | f_equal; [apply p0; assumption | apply IHX]].
+  - (* qFix *)
+    cbn. f_equal. rewrite map_map, length_map.
+    assert (Hkk : #|mfix| + (k0 + n0) = #|mfix| + k0 + n0) by lia.
+    rewrite Hkk. clear Hkk.
+    generalize (#|mfix| + k0) as kk. intros kk.
+    induction X; cbn; [reflexivity |].
+    f_equal; [| apply IHX].
+    destruct x; unfold qlift_def; cbn in *.
+    destruct p as [Hty Hbd].
+    f_equal; [apply Hty; assumption | apply Hbd; assumption].
+Qed.
+
+Lemma qexpand_lets_k_no_lets Δ k t :
+  qcontext_no_lets Δ = true ->
+  qexpand_lets_k Δ k t = t.
+Proof.
+  intros Hnl.
+  unfold qexpand_lets_k.
+  rewrite (qcontext_no_lets_assumptions Δ Hnl).
+  apply qsubst_rels_qlift.
+  - apply qextended_subst_length.
+  - intros i Hi. apply (nth_error_qextended_subst_no_lets Δ Hnl 0 i Hi).
+Qed.
+
+Lemma qiota_red_no_lets npar p args br :
+  qcontext_no_lets br.(qb_ctx) = true ->
+  qiota_red npar p args br = qsubst0 (List.rev (List.skipn npar args)) br.(qb_body).
+Proof.
+  intros Hnl.
+  unfold qiota_red, qexpand_lets.
+  rewrite qexpand_lets_k_no_lets; [reflexivity |].
+  unfold qinst_case_branch_context, qinst_case_context.
+  apply qcontext_no_lets_subst_ctx, qcontext_no_lets_subst_instance.
+  exact Hnl.
+Qed.
+
 (** ** Single-Step Erasure Simulation for [qCase] Iota Reduction *)
 
 Lemma erase_ctor_fields_length er ms ps args :
@@ -462,9 +598,9 @@ Section CaseIotaSimulation.
     declared_inductive Σ.1 ci.(ci_ind) mdecl idecl ->
     nth_error idecl.(ind_ctors) k = Some cdecl ->
     nth_error brs k = Some br ->
-    context_no_lets br.(qb_ctx) = true ->
+    qcontext_no_lets br.(qb_ctx) = true ->
     ci.(ci_npar) = context_assumptions mdecl.(ind_params) ->
-    Sort.is_propositional p.(psort) = false ->
+    Sort.is_propositional p.(qpsort) = false ->
     Sort.is_propositional idecl.(ind_sort) = false ->
     qtyping Σ Μ (qbr_ctx ++ Γ) MMany br.(qb_body) Tbr ->
     #|qbr_ctx| = #|br.(qb_ctx)| ->
@@ -477,13 +613,14 @@ Section CaseIotaSimulation.
        enoccur j (qerase Σ Μ br.(qb_body)) = true) ->
     ered1_full Σ Μ
       (qerase Σ Μ (qCase ci p (qConstruct ci.(ci_ind) k u args) brs))
-      (qerase Σ Μ (qiota_red ci.(ci_npar) args br)).
+      (qerase Σ Μ (qiota_red ci.(ci_npar) p args br)).
   Proof.
-    intros Hnd Hdecl Hctor Hbr _ Hnpar Hps His Hbody Hlen_ctx Hlen_args Hmults Hprops Hprop_no.
+    intros Hnd Hdecl Hctor Hbr Hnl Hnpar Hps His Hbody Hlen_ctx Hlen_args Hmults Hprops Hprop_no.
     cbn [qerase].
     rewrite Hps, (lookup_ind_info_declared _ _ _ _ Hnd Hdecl), His, Hctor.
     rewrite mask_ctor_fields_skip_map, <- Hnpar.
-    unfold qiota_red, qsubst0.
+    rewrite (qiota_red_no_lets ci.(ci_npar) p args br Hnl).
+    unfold qsubst0.
     rewrite qerase_qsubst, List.map_rev.
     set (field_args := skipn ci.(ci_npar) args) in *.
     set (ms := qenv_ctor_mults Μ ci.(ci_ind) k) in *.
@@ -557,9 +694,9 @@ Section CaseIotaSimulation.
     declared_inductive Σ.1 ci.(ci_ind) mdecl idecl ->
     nth_error idecl.(ind_ctors) k = Some cdecl ->
     nth_error brs k = Some br ->
-    context_no_lets br.(qb_ctx) = true ->
+    qcontext_no_lets br.(qb_ctx) = true ->
     ci.(ci_npar) = context_assumptions mdecl.(ind_params) ->
-    Sort.is_propositional p.(psort) = false ->
+    Sort.is_propositional p.(qpsort) = false ->
     Sort.is_propositional idecl.(ind_sort) = false ->
     qtyping Σ Μ (qbr_ctx ++ Γ) MMany br.(qb_body) Tbr ->
     #|qbr_ctx| = #|br.(qb_ctx)| ->
@@ -569,7 +706,7 @@ Section CaseIotaSimulation.
     Forall (fun b => b = false) (ctor_field_is_prop cdecl) ->
     ered1_full Σ Μ
       (qerase Σ Μ (qCase ci p (qConstruct ci.(ci_ind) k u args) brs))
-      (qerase Σ Μ (qiota_red ci.(ci_npar) args br)).
+      (qerase Σ Μ (qiota_red ci.(ci_npar) p args br)).
   Proof.
     intros Hnd Hdecl Hctor Hbr Hnl Hnpar Hps His Hbody Hlen_ctx Hlen_args Hmults Hprops Hall_np.
     eapply qerase_case_iota_sim; try eassumption.
@@ -608,38 +745,64 @@ Proof.
 Qed.
 
 Lemma qerase_qfix_subst Σ Μ mfix :
+  Forall (fun d => Sort.is_propositional d.(qdef_sort) = false) mfix ->
   List.map (qerase Σ Μ) (qfix_subst mfix) = efix_subst (erase_fix_bodies Σ Μ mfix).
 Proof.
+  intros Hall.
   unfold qfix_subst, efix_subst, erase_fix_bodies.
   rewrite length_map.
-  generalize #|mfix| as n. intros n.
-  induction n as [| n IH]; cbn; [reflexivity |].
-  f_equal. exact IH.
+  assert (Haux : forall n, (n <= #|mfix|)%nat ->
+    List.map (qerase Σ Μ)
+      ((fix aux (m : nat) : list qterm :=
+          match m with
+          | 0 => []
+          | S m' => qFix mfix m' :: aux m'
+          end) n) =
+    (fix aux (m : nat) : list eterm :=
+       match m with
+       | 0 => []
+       | S m' =>
+           eFix
+             (List.map (fun d => if Sort.is_propositional d.(qdef_sort) then eBox
+                                 else qerase Σ Μ d.(qdef_body)) mfix) m'
+           :: aux m'
+       end) n).
+  { induction n as [| n IH]; intros Hle; cbn; [reflexivity |].
+    f_equal; [| apply IH; lia].
+    destruct (nth_error mfix n) as [d|] eqn:Hnth.
+    - rewrite Forall_forall in Hall.
+      pose proof (Hall d (nth_error_In _ _ Hnth)) as Hds.
+      rewrite Hds. reflexivity.
+    - exfalso. apply nth_error_None in Hnth. lia. }
+  apply Haux. lia.
 Qed.
 
 Lemma qerase_qunfold_fix Σ Μ mfix idx d narg fn :
   nth_error mfix idx = Some d ->
-  Sort.is_propositional d.(qdef_sort) = false ->
+  Forall (fun d0 => Sort.is_propositional d0.(qdef_sort) = false) mfix ->
   qunfold_fix mfix idx = Some (narg, fn) ->
   narg = d.(qdef_rarg) /\
   nth_error (erase_fix_bodies Σ Μ mfix) idx = Some (qerase Σ Μ d.(qdef_body)) /\
   qerase Σ Μ fn = esubst (efix_subst (erase_fix_bodies Σ Μ mfix)) 0 (qerase Σ Μ d.(qdef_body)).
 Proof.
-  intros Hnth Hsort Hunf.
+  intros Hnth Hall Hunf.
+  assert (Hsort : Sort.is_propositional d.(qdef_sort) = false).
+  { rewrite Forall_forall in Hall. exact (Hall d (nth_error_In _ _ Hnth)). }
   unfold qunfold_fix in Hunf.
   rewrite Hnth in Hunf. injection Hunf as <- <-.
   repeat split.
   - unfold erase_fix_bodies. rewrite nth_error_map, Hnth. cbn. rewrite Hsort. reflexivity.
-  - unfold qsubst0. rewrite qerase_qsubst, qerase_qfix_subst. reflexivity.
+  - unfold qsubst0. rewrite qerase_qsubst, (qerase_qfix_subst Σ Μ mfix Hall). reflexivity.
 Qed.
 
 (** Unfolding a non-propositional [qFix mfix idx] applied to runtime spine [args]
-    (with a non-propositional [@ω] constructor at structural argument [narg] and
-    all application codomains non-propositional) simulates in 1 [ered1_full] step! *)
+    (with a non-propositional [@ω] constructor at structural argument [narg],
+    all mutual-fixpoint members non-propositional, and all application codomains
+    non-propositional) simulates in 1 [ered1_full] step! *)
 Theorem qerase_fix_sim Σ Μ mfix idx d args narg fn arg ind k u cargs mdecl idecl :
   NoDup (List.map fst Σ.1.(declarations)) ->
   nth_error mfix idx = Some d ->
-  Sort.is_propositional d.(qdef_sort) = false ->
+  Forall (fun d0 => Sort.is_propositional d0.(qdef_sort) = false) mfix ->
   qerase Σ Μ d.(qdef_body) <> eBox ->
   qunfold_fix mfix idx = Some (narg, fn) ->
   Forall (fun a => Sort.is_propositional a.(qaa_scod) = false) args ->
@@ -653,18 +816,122 @@ Theorem qerase_fix_sim Σ Μ mfix idx d args narg fn arg ind k u cargs mdecl ide
     (qerase Σ Μ (qmkApps (qFix mfix idx) args))
     (qerase Σ Μ (qmkApps fn args)).
 Proof.
-  intros Hnd Hnth Hdsort Hbody_ne Hunf Hcods Harg Hm_arg Hsdom_arg Hctor Hdecl Hisort.
+  intros Hnd Hnth Hall Hbody_ne Hunf Hcods Harg Hm_arg Hsdom_arg Hctor Hdecl Hisort.
+  assert (Hdsort : Sort.is_propositional d.(qdef_sort) = false).
+  { rewrite Forall_forall in Hall. exact (Hall d (nth_error_In _ _ Hnth)). }
   rewrite !qerase_qmkApps by exact Hcods.
-  destruct (qerase_qunfold_fix Σ Μ mfix idx d narg fn Hnth Hdsort Hunf)
+  destruct (qerase_qunfold_fix Σ Μ mfix idx d narg fn Hnth Hall Hunf)
     as [_ [Hbd_nth Hfn_eq]].
   rewrite Hfn_eq.
-  change (qerase Σ Μ (qFix mfix idx)) with (eFix (erase_fix_bodies Σ Μ mfix) idx).
+  rewrite (qerase_fix_nonprop_eq Σ Μ mfix idx d Hnth Hdsort).
+  fold (erase_fix_bodies Σ Μ mfix).
   eapply eredf_fix; [exact Hbd_nth | exact Hbody_ne |].
   rewrite nth_error_map, Harg. cbn.
   unfold erase_app_arg.
   rewrite Hm_arg, (eff_mode_type MMany _ Hsdom_arg), Hctor. cbn.
   rewrite (lookup_ind_info_declared _ _ _ _ Hnd Hdecl), Hisort.
   reflexivity.
+Qed.
+
+Lemma nth_error_qfix_subst mfix j :
+  (j < #|mfix|)%nat ->
+  nth_error (qfix_subst mfix) j = Some (qFix mfix (#|mfix| - 1 - j)).
+Proof.
+  unfold qfix_subst.
+  assert (H : forall n j0, (j0 < n)%nat ->
+    nth_error
+      ((fix aux (m : nat) : list qterm :=
+          match m with 0 => [] | S m' => qFix mfix m' :: aux m' end) n) j0 =
+    Some (qFix mfix (n - 1 - j0))).
+  { induction n as [| n IH]; intros [| j'] Hj; cbn in *; try lia.
+    - f_equal. f_equal. lia.
+    - rewrite IH by lia. f_equal. f_equal. lia. }
+  apply H.
+Qed.
+
+Lemma nth_error_efix_subst bodies j :
+  (j < #|bodies|)%nat ->
+  nth_error (efix_subst bodies) j = Some (eFix bodies (#|bodies| - 1 - j)).
+Proof.
+  unfold efix_subst.
+  assert (H : forall n j0, (j0 < n)%nat ->
+    nth_error
+      ((fix aux (m : nat) : list eterm :=
+          match m with 0 => [] | S m' => eFix bodies m' :: aux m' end) n) j0 =
+    Some (eFix bodies (n - 1 - j0))).
+  { induction n as [| n IH]; intros [| j'] Hj; cbn in *; try lia.
+    - f_equal. f_equal. lia.
+    - rewrite IH by lia. f_equal. f_equal. lia. }
+  apply H.
+Qed.
+
+(** Mixed [Prop]/[Type] mutual fixpoint unfolding: handles mutual fixpoint blocks
+    containing propositional partners, provided propositional partner slots do not
+    occur free in the erased body [qerase Σ Μ d.(qdef_body)]. *)
+Theorem qerase_fix_sim_mixed Σ Μ mfix idx d args narg fn arg ind k u cargs mdecl idecl :
+  NoDup (List.map fst Σ.1.(declarations)) ->
+  nth_error mfix idx = Some d ->
+  Sort.is_propositional d.(qdef_sort) = false ->
+  qerase Σ Μ d.(qdef_body) <> eBox ->
+  (forall j d_j,
+     nth_error mfix j = Some d_j ->
+     Sort.is_propositional d_j.(qdef_sort) = true ->
+     enoccur (#|mfix| - 1 - j) (qerase Σ Μ d.(qdef_body)) = true) ->
+  qunfold_fix mfix idx = Some (narg, fn) ->
+  Forall (fun a => Sort.is_propositional a.(qaa_scod) = false) args ->
+  nth_error args narg = Some arg ->
+  arg.(qaa_mult) = MMany ->
+  Sort.is_propositional arg.(qaa_sdom) = false ->
+  arg.(qaa_arg) = qConstruct ind k u cargs ->
+  declared_inductive Σ.1 ind mdecl idecl ->
+  Sort.is_propositional idecl.(ind_sort) = false ->
+  ered1_full Σ Μ
+    (qerase Σ Μ (qmkApps (qFix mfix idx) args))
+    (qerase Σ Μ (qmkApps fn args)).
+Proof.
+  intros Hnd Hnth Hdsort Hbody_ne Hprop_no Hunf Hcods Harg Hm_arg Hsdom_arg Hctor Hdecl Hisort.
+  rewrite !qerase_qmkApps by exact Hcods.
+  unfold qunfold_fix in Hunf. rewrite Hnth in Hunf. injection Hunf as <- <-.
+  unfold qsubst0. rewrite qerase_qsubst.
+  assert (Hsubst_eq :
+    esubst (efix_subst (erase_fix_bodies Σ Μ mfix)) 0 (qerase Σ Μ d.(qdef_body)) =
+    esubst (List.map (qerase Σ Μ) (qfix_subst mfix)) 0 (qerase Σ Μ d.(qdef_body))).
+  { apply enoccur_esubst_many.
+    - unfold erase_fix_bodies.
+      rewrite efix_subst_length, !length_map, qfix_subst_length. reflexivity.
+    - intros j Hneq. rewrite Nat.add_0_r.
+      assert (Hj : (j < #|mfix|)%nat).
+      { destruct (Nat.lt_ge_cases j #|mfix|) as [Hlt | Hge]; [exact Hlt |].
+        exfalso. apply Hneq.
+        assert (Hn1 : nth_error (efix_subst (erase_fix_bodies Σ Μ mfix)) j = None).
+        { apply nth_error_None. unfold erase_fix_bodies. rewrite efix_subst_length, length_map. exact Hge. }
+        assert (Hn2 : nth_error (List.map (qerase Σ Μ) (qfix_subst mfix)) j = None).
+        { apply nth_error_None. rewrite length_map, qfix_subst_length. exact Hge. }
+        rewrite Hn1, Hn2. reflexivity. }
+      set (k' := #|mfix| - 1 - j).
+      assert (Hk' : (k' < #|mfix|)%nat) by lia.
+      destruct (nth_error mfix k') as [d_k|] eqn:Hnk;
+        [| exfalso; apply nth_error_None in Hnk; lia].
+      destruct (Sort.is_propositional d_k.(qdef_sort)) eqn:Hdk.
+      + replace j with (#|mfix| - 1 - k') by lia.
+        exact (Hprop_no k' d_k Hnk Hdk).
+      + exfalso. apply Hneq.
+        rewrite nth_error_efix_subst by (unfold erase_fix_bodies; rewrite length_map; exact Hj).
+        unfold erase_fix_bodies. rewrite length_map.
+        rewrite nth_error_map, nth_error_qfix_subst by exact Hj. cbn [option_map].
+        fold k'.
+        rewrite (qerase_fix_nonprop_eq Σ Μ mfix k' d_k Hnk Hdk).
+        reflexivity. }
+  rewrite <- Hsubst_eq.
+  rewrite (qerase_fix_nonprop_eq Σ Μ mfix idx d Hnth Hdsort).
+  fold (erase_fix_bodies Σ Μ mfix).
+  eapply eredf_fix; [| exact Hbody_ne |].
+  - unfold erase_fix_bodies. rewrite nth_error_map, Hnth. cbn. rewrite Hdsort. reflexivity.
+  - rewrite nth_error_map, Harg. cbn.
+    unfold erase_app_arg.
+    rewrite Hm_arg, (eff_mode_type MMany _ Hsdom_arg), Hctor. cbn.
+    rewrite (lookup_ind_info_declared _ _ _ _ Hnd Hdecl), Hisort.
+    reflexivity.
 Qed.
 
 Lemma qerase_qLambda_neq_eBox Σ Μ na ρ sA sB A B body :
@@ -679,7 +946,7 @@ Qed.
 Corollary qerase_fix_sim_lambda Σ Μ mfix idx d na ρ sA sB A B body args narg fn arg ind k u cargs mdecl idecl :
   NoDup (List.map fst Σ.1.(declarations)) ->
   nth_error mfix idx = Some d ->
-  Sort.is_propositional d.(qdef_sort) = false ->
+  Forall (fun d0 => Sort.is_propositional d0.(qdef_sort) = false) mfix ->
   d.(qdef_body) = qLambda na ρ sA sB A B body ->
   Sort.is_propositional sB = false ->
   qunfold_fix mfix idx = Some (narg, fn) ->
@@ -694,7 +961,7 @@ Corollary qerase_fix_sim_lambda Σ Μ mfix idx d na ρ sA sB A B body args narg 
     (qerase Σ Μ (qmkApps (qFix mfix idx) args))
     (qerase Σ Μ (qmkApps fn args)).
 Proof.
-  intros Hnd Hnth Hdsort Hlam HsB Hunf Hcods Harg Hm_arg Hsdom_arg Hctor Hdecl Hisort.
+  intros Hnd Hnth Hall Hlam HsB Hunf Hcods Harg Hm_arg Hsdom_arg Hctor Hdecl Hisort.
   eapply qerase_fix_sim; try eassumption.
   rewrite Hlam. apply qerase_qLambda_neq_eBox. exact HsB.
 Qed.
