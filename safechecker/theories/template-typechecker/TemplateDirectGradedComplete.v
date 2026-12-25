@@ -21,7 +21,9 @@ Local Open Scope type_scope.
 From MetaRocq.PCUIC Require Import PCUICAnnotatedTypingUnique PCUICArityRaise
   PCUICComputationalNormalSound PCUICGlobalUsage.
 From MetaRocq.SafeChecker Require Import TemplateDirectGradedProof TemplateDirectGraded
-  TemplateDirectGradedAgreement TemplateDirectGradedLeaves.
+  TemplateDirectGradedAgreement TemplateDirectGradedLeaves TemplateCheckCompleteness TemplateRecovery.
+From Stdlib Require Import Lia.
+From MetaRocq.PCUIC Require Import PCUICSubstitution PCUICFixArgumentRelevance.
 Import ComputationalSoundness.
 
 Section Runtime.
@@ -59,6 +61,12 @@ Fixpoint runtime_fragment (t : term) : bool :=
   | tUp _ _ A => runtime_fragment A
   | tLambda _ _ sb A _ b =>
     negb (Sort.is_sprop sb) && supported A && runtime_fragment b
+  | tApp na _ sb A _ f a =>
+    negb (Sort.is_sprop sb) && runtime_fragment f &&
+    match direct_grade na with
+    | MZero => supported a
+    | MMany => data_type A && runtime_fragment a
+    end
   | tLetIn na _ b A t _ =>
     match direct_grade na with
     | MZero => supported b && supported A && runtime_fragment t
@@ -85,18 +93,6 @@ Proof.
   - destruct (nth_error _ _) as [d|]; [|pose proof (direct_hasdef_unique _ _ _ run (hasdef_ret _ _)); discriminate].
     destruct (direct_grade _); [pose proof (direct_hasdef_unique _ _ _ run (hasdef_ret _ _)); discriminate|exact ex].
   - destruct (direct_runtime_constant _ _); [exact ex|pose proof (direct_hasdef_unique _ _ _ run (hasdef_ret _ _)); discriminate].
-Qed.
-
-Lemma ready_lift {Γ s s' t A} :
-  Σ ⨾ Γ ⊢ tUp s s' t : A -> ready Γ t -> ready Γ (tUp s s' t).
-Proof.
-  intros ht [X [Y [r [[[[tx hy] raised]] run]]]].
-  destruct (inversion_tUp ht) as [st [ws le]].
-  exists (tSort s'), Y, r. split; [|exact run]. apply sq.
-  split; [exact (type_Up Σ Γ _ _ _ st ws le, hy)|].
-  exact (raise_up wfΣ settings.(direct_complete_normalization)
-    settings.(direct_complete_injectivity) (typing_wf_local st) (typing_wf_sort wfΣ st)
-    ws le (chain_nil _ _ _) (raise_chain_right Σ raised (typing_unique wfΣ _ _ _ _ tx st))).
 Qed.
 
 Lemma ready_lambda {Γ na sa sb A B b T} :
@@ -181,8 +177,102 @@ Proof.
       (fragment_static_complete settings ha okA) (retained_argument_complete hb data value) body).
 Qed.
 
-Theorem runtime_fragment_complete {Γ t A} (ht : graded_typing Σ Γ MMany t A)
-    (ok : runtime_fragment t = true) : ready Γ t.
+(** Raw applications are flattened. Only the last application in a
+    spine may take the proof fallback, so keep the stronger invariant
+    that the spine succeeds before trying that fallback. *)
+Definition input Γ x :=
+  (x, @direct_mode_check declarations (template_universes Σ) backend Γ
+    (fun _ => infer_static settings x Γ) (fun _ => infer_runtime x Γ)).
+
+Definition prefix raw Γ :=
+  match raw with
+  | T.tApp f ((_ :: _) as args) =>
+    if T.isApp f || direct_data_head f then infer_runtime raw Γ
+    else @direct_runtime_spine declarations (template_universes Σ) backend Γ
+      (map (input Γ) args) (infer_runtime f Γ)
+  | _ => infer_runtime raw Γ
+  end.
+
+Definition prefix_ready Γ t :=
+  direct_inference_accepts Σ Γ t (prefix (trans t) (trans_local Γ)).
+
+Lemma prefix_finish {Γ t} : prefix_ready Γ t -> ready Γ t.
+Proof.
+  intros [X [Y [r [spec run]]]]. exists X, Y, r. split; [exact spec|].
+  revert run. generalize (trans t). intros raw. destruct raw; try exact (fun x => x).
+  destruct args as [|a args]; [exact (fun x => x)|].
+  cbn [prefix]. destruct (T.isApp raw) eqn:app; [exact (fun x => x)|].
+  destruct (direct_data_head raw) eqn:data; [exact (fun x => x)|].
+  intro run. unfold infer_runtime. cbn [template_direct_runtime_guarded]. rw app data.
+  unfold retry_proof. eapply hasdef_bind; [exact run|apply hasdef_ret].
+Qed.
+
+Lemma prefix_append Γ xs ys inferred :
+  @direct_runtime_spine declarations (template_universes Σ) backend Γ (xs ++ ys) inferred =
+  @direct_runtime_spine declarations (template_universes Σ) backend Γ ys
+    (@direct_runtime_spine declarations (template_universes Σ) backend Γ xs inferred).
+Proof. induction xs as [|[a check] xs ih] in inferred |- *; cbn; auto. Qed.
+
+Lemma prefix_application Γ raw a
+    (shape : application_shape raw)
+    (ordinary : ordinary_template_head (application_head raw)) :
+  prefix (T.mkApps raw [trans a]) (trans_local Γ) =
+    @direct_runtime_apply declarations (template_universes Σ) backend (trans_local Γ)
+      (trans a) (prefix raw (trans_local Γ)) (argument Γ a).
+Proof.
+  destruct raw; cbn [application_shape application_head ordinary_template_head] in shape, ordinary;
+    try discriminate ordinary; try reflexivity.
+  destruct shape as [canonical nonempty]. destruct args as [|first args]; [cbn in nonempty; lia|].
+  rw (application_head_nonapp _ canonical) in ordinary.
+  assert (data : direct_data_head raw = false) by (destruct raw; try reflexivity; discriminate).
+  cbn [T.mkApps prefix]. rw canonical data map_app. cbn [orb].
+  rw prefix_append. reflexivity.
+Qed.
+
+Lemma prefix_apply {Γ f na sa sb A B a}
+    (hf : Σ ⨾ Γ ⊢ f : tProd na sa sb A B) (ha : Σ ⨾ Γ ⊢ a : A) :
+  prefix_ready Γ f -> direct_check_accepted Σ Γ a (argument Γ a (direct_grade na)) ->
+  prefix_ready Γ (tApp na sa sb A B f a).
+Proof.
+  intros [X [Y [s [[[[tx sy] raised]] run]]]] accept.
+  pose proof (ordinary := typed_function_ordinary_head wfΣ hInj hHeads hNorm hf na sa sb A B hf).
+  pose proof (to_prod := raise_chain_right Σ raised (typing_unique wfΣ _ _ _ _ tx hf)).
+  destruct (annotated_typing_boundary (wfΣ := wfΣ) hf) as [sp hp].
+  destruct (direct_product_view_accepts wfΣ hInj hHeads hNorm hComparison translated conversion
+    Γ Y s na sa sb A B sp sy hp to_prod)
+    as (na' & sa' & sb' & A' & B' & sH & head & [[sorted lift]]).
+  pose proof (ann := raise_prod_annot wfΣ hNorm hInj sorted hp lift).
+  assert (grade : direct_grade na' = direct_grade na).
+  { unfold direct_grade. now rw (eq_binder_relevance ann) (eq_binder_mult ann). }
+  destruct (raise_prod_inv wfΣ hNorm hInj sorted hp lift) as [dom cod].
+  pose proof (ha' := chain_retype wfΣ dom ha).
+  destruct (annotated_typing_boundary (wfΣ := wfΣ) ha') as [sA' sortedA'].
+  destruct (inversion_tProd hp) as [da sbt].
+  destruct (inversion_tProd sorted) as [_ sbt'].
+  exists (B {0 := a}), (B' {0 := a}), sb'. split.
+  - apply sq. exact ((type_App Σ Γ _ _ _ _ _ _ _ da sbt hf ha,
+      substitution0 (wfΣ := wfΣ) sbt' ha'), cod a ha).
+  - cbn [trans]. rw (prefix_application Γ _ a (erased_application_shape f) ordinary).
+    unfold direct_runtime_apply. eapply direct_bind_some; [exact run|].
+    eapply direct_bind_some; [exact head|]. cbv beta iota. rw grade.
+    eapply direct_bind_some; [exact (accept A' _ ha' sortedA')|].
+    rw trans_subst. apply hasdef_ret.
+Qed.
+
+Lemma ready_lift {Γ s s' t A} :
+  Σ ⨾ Γ ⊢ tUp s s' t : A -> prefix_ready Γ t -> prefix_ready Γ (tUp s s' t).
+Proof.
+  intros ht [X [Y [r [[[[tx hy] raised]] run]]]].
+  destruct (inversion_tUp ht) as [st [ws le]].
+  exists (tSort s'), Y, r. split; [|exact run]. apply sq.
+  split; [exact (type_Up Σ Γ _ _ _ st ws le, hy)|].
+  exact (raise_up wfΣ settings.(direct_complete_normalization)
+    settings.(direct_complete_injectivity) (typing_wf_local st) (typing_wf_sort wfΣ st)
+    ws le (chain_nil _ _ _) (raise_chain_right Σ raised (typing_unique wfΣ _ _ _ _ tx st))).
+Qed.
+
+Lemma fragment_prefix_complete {Γ t A} (ht : graded_typing Σ Γ MMany t A)
+    (ok : runtime_fragment t = true) : prefix_ready Γ t.
 Proof.
   revert ok. induction t in Γ, A, ht |- *; intro ok; cbn [runtime_fragment] in ok; try discriminate;
     try solve [exact (ready_reference ht eq_refl)].
@@ -194,17 +284,32 @@ Proof.
     destruct (annotated_lambda_parts ht.1) as [_ [_ hb]].
     destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
     apply Bool.negb_true_iff in ns. rw ns in use.
-    exact (ready_lambda ty dom (IHt3 _ _ (hb, use) body)).
+    exact (ready_lambda ty dom (prefix_finish (IHt3 _ _ (hb, use) body))).
   - destruct (inversion_tLetIn ht.1) as [st [[hv [sa [_ [[eq rel]]]]] [_ hb]]].
     cbn in eq, rel. subst sa.
     destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
     apply Bool.andb_true_iff in use as [uv ub].
     destruct (direct_grade na) eqn:grade.
     + rw !Bool.andb_true_iff in ok. destruct ok as [[b dom] body].
-      exact (ready_zero_let ty grade b dom (IHt3 _ _ (hb, ub) body)).
+      exact (ready_zero_let ty grade b dom (prefix_finish (IHt3 _ _ (hb, ub) body))).
     + rw !Bool.andb_true_iff in ok. destruct ok as [[[data b] dom] body].
       rw -(direct_grade_spec _ _ rel) grade in uv.
-      exact (ready_retained_let ty grade data (IHt1 _ _ (hv, uv) b)
-        dom (IHt3 _ _ (hb, ub) body)).
+      exact (ready_retained_let ty grade data (prefix_finish (IHt1 _ _ (hv, uv) b))
+        dom (prefix_finish (IHt3 _ _ (hb, ub) body))).
+  - rw !Bool.andb_true_iff in ok. destruct ok as [[ns funok] argok].
+    destruct (annotated_app_inversion ht.1) as [[_ [sa [_ [[eq rel]]]]] [_ [hf ha]]].
+    cbn in eq, rel. subst sa.
+    destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
+    apply Bool.negb_true_iff in ns. rw ns in use.
+    apply Bool.andb_true_iff in use as [uf ua].
+    apply (prefix_apply hf ha (IHt3 _ _ (hf, uf) funok)).
+    rw -(direct_grade_spec _ _ rel) in ua. destruct (direct_grade na).
+    + exact (static_argument ha argok).
+    + apply Bool.andb_true_iff in argok as [data argok].
+      exact (retained_argument_complete ha data (prefix_finish (IHt4 _ _ (ha, ua) argok))).
 Qed.
+
+Theorem runtime_fragment_complete {Γ t A} (ht : graded_typing Σ Γ MMany t A)
+    (ok : runtime_fragment t = true) : ready Γ t.
+Proof. exact (prefix_finish (fragment_prefix_complete ht ok)). Qed.
 End Runtime.
