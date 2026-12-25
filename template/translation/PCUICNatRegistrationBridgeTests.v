@@ -50,7 +50,7 @@ Example incomplete_requested_block_rejected : template_literal_declarationb nr_r
 Proof. vm_compute. reflexivity. Qed.
 Definition tr_named_successor : RE.constructor_body :=
  {| RE.cstr_name := "succ";
-    RE.cstr_args := [{| TemplateBasicAst.decl_name := {| binder_name := nNamed "n"; binder_relevance := Relevant |};
+    RE.cstr_args := [{| TemplateBasicAst.decl_name := mkBindAnn (nNamed "n") Relevant;
       TemplateBasicAst.decl_body := None;
       TemplateBasicAst.decl_type := Ast.tInd (mkInd nr_nat 0) [] |}];
     RE.cstr_indices := []; RE.cstr_type := Ast.tSort Sort.type1; RE.cstr_arity := 1 |}.
@@ -59,7 +59,7 @@ Example raw_successor_must_use_open_block_variable :
 Proof. reflexivity. Qed.
 Definition tr_constant : RE.constant_body :=
  {| RE.cst_type := Ast.tSort Sort.type1; RE.cst_body := None;
-    RE.cst_universes := Monomorphic_ctx; RE.cst_relevance := Relevant; RE.cst_quot := None; RE.cst_height := 0; RE.cst_abbrev := false; RE.cst_opaque := false  |}.
+    RE.cst_universes := Monomorphic_ctx; RE.cst_relevance := Relevant; RE.cst_mult := MMany; RE.cst_quot := None; RE.cst_height := 0; RE.cst_abbrev := false; RE.cst_opaque := false  |}.
 Example request_cannot_name_a_constant :
  template_literal_requestsb [(nr_nat,RE.ConstantDecl tr_constant)]
  {| requested_nat := Some nr_nat; requested_bool := None |} = false.

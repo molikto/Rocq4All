@@ -29,6 +29,6 @@ Example independent_definition_height_one lookup :
 Proof. reflexivity. Qed.
 Example annotations_contribute_to_height kn :
   constant_definition_height (fun _ => 4)
-    (Some (tLambda {| binder_name := nAnon; binder_relevance := Relevant |}
+    (Some (tLambda (mkBindAnn nAnon Relevant)
        (tConst kn []) (tRel 0))) = 5.
 Proof. reflexivity. Qed.

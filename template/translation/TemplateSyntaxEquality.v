@@ -255,8 +255,8 @@ Proof. reflexivity. Qed.
   {| eqb := eqb_template_term; eqb_spec := eqb_template_term_spec |}.
 
 Example template_equality_computes :
-  eqb (Ast.tProd {| binder_name := nAnon; binder_relevance := Relevant |}
+  eqb (Ast.tProd (mkBindAnn nAnon Relevant)
     (Ast.tSort Sort.type0) (Ast.tRel 0))
-    (Ast.tProd {| binder_name := nAnon; binder_relevance := Relevant |}
+    (Ast.tProd (mkBindAnn nAnon Relevant)
     (Ast.tSort Sort.type0) (Ast.tRel 0)) = true.
 Proof. vm_compute. reflexivity. Qed.
