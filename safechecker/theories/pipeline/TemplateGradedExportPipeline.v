@@ -5,13 +5,15 @@
 From Partial Require Import Util Partial.
 From MetaRocq.Utils Require Import utils bytestring.
 From MetaRocq.Common Require Import config BasicAst Kernames.
-From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICPositivityDefault.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping.
 From MetaRocq.Template Require Ast.
 From MetaRocq.SafeChecker Require Import TemplateDirectEnvCheck TemplateDirectGradedEnv
   TemplateExportPipeline.
 From MetaRocq.SafeChecker Require Import TemplateDirectInductive.
 From MetaRocq.Export Require ExportJsonEnv ImportUnified.
 Import ImportUnified(hasdef_ret_inv, hasdef_bind_inv, hasdef_fun).
+From MetaRocq.PCUIC.SyntacticPositivity Require Import PCUICSyntacticPositivityCorrect.
+Local Existing Instances syntactic_positivity_criterion syntactic_positivity_stable.
 Local Open Scope bs_scope.
 Local Open Scope type_scope.
 Set Default Goal Selector "!".
@@ -44,7 +46,7 @@ Theorem run_graded_main_sound {gc : GuardChecker} sprop
   out = source /\
   exists raw input A, ExportJsonEnv.parse_env source = Some raw /\
     graded_entry raw = Some input /\
-    ∥ ∑ cf : checker_flags, @direct_program_witness cf gc pcuic_positivity_criterion raw input A ∥.
+    ∥ ∑ cf : checker_flags, @direct_program_witness cf gc syntactic_positivity_criterion raw input A ∥.
 Proof.
   unfold run_graded_main.
   destruct (ExportJsonEnv.parse_env source) as [raw|] eqn:parsed;

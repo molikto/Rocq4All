@@ -5,7 +5,7 @@
 From Partial Require Import Util Partial.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Kernames Universes.
-From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICPositivityDefault
+From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping
   PCUICWeakeningEnvTyp PCUICAnnotatedTypingBoundary PCUICWfUniverses
   PCUICGlobalTyping PCUICUsage PCUICUsageTyping.
 From MetaRocq.PCUIC.Conversion Require Import PCUICDeepNormal PCUICRuntimeErasure
@@ -21,6 +21,8 @@ From MetaRocq.Export Require ExportJsonEnv ImportUnified.
 Import ImportUnified(hasdef_ret_inv, hasdef_bind_inv, hasdef_fun).
 Import TemplateConversionTranslation TemplateConversionSimulation.
 From Stdlib Require Import ssreflect ssrbool.
+From MetaRocq.PCUIC.SyntacticPositivity Require Import PCUICSyntacticPositivityCorrect.
+Local Existing Instances syntactic_positivity_criterion syntactic_positivity_stable.
 Local Open Scope type_scope.
 Set Default Goal Selector "!".
 

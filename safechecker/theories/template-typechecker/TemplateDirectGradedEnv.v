@@ -112,8 +112,12 @@ Proof.
 Qed.
 End Declaration.
 
-From MetaRocq.PCUIC Require Import PCUICPositivityDefault.
 
+From MetaRocq.SafeChecker Require Import TemplateInductiveCheck TemplateNestedInductive
+  TemplateDirectGradedInductive.
+From MetaRocq.SafeChecker.SyntacticPositivity Require Import TemplateSyntacticPositivityCorrect.
+From MetaRocq.PCUIC.SyntacticPositivity Require Import PCUICSyntacticPositivityCorrect.
+Local Existing Instances syntactic_positivity_criterion syntactic_positivity_stable.
 (** The recursion-free specialization requires only the ordinary
     kernel assumptions. A guarded caller supplies the same staged
     resources as the upstream direct checker. *)
@@ -133,7 +137,7 @@ Section Guarded.
 Context (guard : direct_staged_guard).
 
 Definition direct_graded_block sprop env kn raw :=
-  let* checked := direct_inductive sprop guard env kn raw in
+  let* checked := check_inductive sprop guard template_syntactic_positivity_check env kn raw in
   p_ret (if graded_block_equal raw checked && graded_block_fields checked
          then Some tt else None).
 
@@ -151,9 +155,12 @@ Lemma direct_graded_block_correct {cf : checker_flags} {gc : GuardChecker}
     end.
 Proof.
   unfold direct_graded_block.
-  destruct (direct_inductive_sound guard resources Σ decls wfΣ translated kn raw own)
-    as [[checked|] [run good]].
+  destruct (graded_inductive_total guard template_syntactic_positivity_check
+    (ltac:(intros; unfold template_syntactic_positivity_check; eexists; apply hasdef_ret)) resources Σ decls wfΣ translated kn raw own)
+    as [[checked|] run].
   2: { exists None. split; [now apply direct_bind_none|exact I]. }
+  pose proof (good := nested_inductive_sound guard resources _
+    template_syntactic_positivity_sound Σ decls wfΣ translated kn raw checked own run).
   eexists. split; [eapply direct_bind_some; [exact run|apply hasdef_ret]|].
   destruct (graded_block_equal raw checked && graded_block_fields checked) eqn:ok; [|exact I].
   apply Bool.andb_true_iff in ok as [same fields].
@@ -418,7 +425,7 @@ Definition check_template_graded_program {gc : GuardChecker} sprop raw input
 
 Theorem check_template_graded_program_sound {gc : GuardChecker} sprop raw input certificate A :
   check_template_graded_program sprop raw input certificate = Some A ->
-  ∥ ∑ cf : checker_flags, @direct_program_witness cf gc pcuic_positivity_criterion raw input A ∥.
+  ∥ ∑ cf : checker_flags, @direct_program_witness cf gc syntactic_positivity_criterion raw input A ∥.
 Proof.
   intro accepted. pose proof (computed := proj2 (hasdef_equiv _ _ _) accepted).
   destruct certificate as [cf gcc -> resources].

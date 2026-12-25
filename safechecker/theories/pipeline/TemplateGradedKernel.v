@@ -5,12 +5,14 @@
 From Partial Require Import Util Partial.
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config.
-From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICPositivityDefault PCUICWeakeningEnvTyp.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICWeakeningEnvTyp.
 From MetaRocq.SafeChecker Require Import TemplateDirectInductiveCorrectness TemplateDirectGradedEnv
   TemplateExportPipeline TemplateGradedExportPipeline.
 From MetaRocq.SafeChecker Require Import TemplateDirectInductive.
 From MetaRocq.Export Require ExportJsonEnv ImportUnified.
 Import ImportUnified(hasdef_ret_inv, hasdef_bind_inv, hasdef_fun).
+From MetaRocq.PCUIC.SyntacticPositivity Require Import PCUICSyntacticPositivityCorrect.
+Local Existing Instances syntactic_positivity_criterion syntactic_positivity_stable.
 Local Open Scope type_scope.
 Set Default Goal Selector "!".
 
