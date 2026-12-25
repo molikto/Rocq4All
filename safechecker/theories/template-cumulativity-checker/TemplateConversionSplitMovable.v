@@ -314,7 +314,7 @@ Lemma template_split_arity_entry_agreement Γ Δ a a' T T' U U' na sA sB D C l n
  (eT' : uc T' = tProd na' sA' sB' D' C') (eC' : uc C' = tSort l')
  (nonproofL : Sort.is_sprop U = false) (nonproofR : Sort.is_sprop U' = false)
  (nps : Sort.is_sprop s = false) (npr : Sort.is_sprop r = false)
- (names : na.(binder_relevance) = na'.(binder_relevance))
+ (names : binder_key na = binder_key na')
  (contexts : ∥ EC.ctx_moves (Σ := Σ) Γ Δ ∥)
  (domains : ∥ PCUICConversionChain.Chain Σ Γ D D' ∥)
  (smaller : csize left + csize right <= comparison_forest_size evidence.1) :
@@ -956,7 +956,8 @@ Proof.
      (subst_instance inst id.(ind_sort))
      (lift #|List.rev (firstn md.(ind_npars) args)| #|(List.rev cd.(cstr_args))@[inst]| X)
      (subst_instance inst' id.(ind_sort)) Y
-     (sq sub) (sq (wfP _ _ localL)) (sq (fields _ ctxA)) relF boundW)
+     (sq sub) (sq (wfP _ _ localL)) (sq (fields _ ctxA)) relF
+     ltac:(now rw TemplateArgumentKeys.argument_keys_subst !TemplateArgumentKeys.argument_keys_instance) boundW)
      as [k0 [comp [corr shorts]]].
    rw template_split_subst_products_all (PCUICLiftSubst.simpl_subst_k _ _ _ _ eq_refl) in comp.
    exists k0. split; [exact comp|]. split; [exact corr|exact shorts]. }
