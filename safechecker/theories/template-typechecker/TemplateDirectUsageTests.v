@@ -10,7 +10,7 @@ From MetaRocq.PCUIC.Conversion Require Import PCUICNormalCertificate
   PCUICNormalInjectivity PCUICNormalComparisonInduction.
 From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
 From MetaRocq.SafeChecker Require Import TemplateConversionTwoContexts TemplateConversionOrigins
-  TemplateDirectCheck TemplateDirectCheckTests.
+  TemplateDirectCheck TemplateDirectCheckTests TemplateDirectGraded.
 From Partial Require Import Util Partial.
 
 Section Identity.
@@ -68,5 +68,75 @@ Proof.
     unfold direct_head. apply template_split_graph_value, template_split_whnf_sort.
     apply hasdef_ret. }
   eapply direct_bind_some; apply hasdef_ret.
+Qed.
+(** The same public certificate suffices for the runtime entry point. *)
+Local Definition runtime raw :=
+  infer_template_direct_runtime declarations (global_ext_levels Σ) UnivConstraintSet.empty
+    MetaRocq.Common.Environment.Retroknowledge.empty valid_sort raw
+    (trans_local direct_test_type_context)
+    (direct_test_certificate wfΣ hInj hHeads hfree hNorm hComparison declarations
+      translated constraints_empty valid_sort valid_sort_spec direct_test_type_context wfΓ).
+
+Example runtime_rejects_zero_identity : runtime (trans (identity MZero)) = None.
+Proof. lazy. reflexivity. Qed.
+
+Example runtime_accepts_many_identity :
+  runtime (trans (identity MMany)) = Some (trans (arrow MMany)).
+Proof. lazy. reflexivity. Qed.
+(** In X : Type, the argument x : X is erased. An erased slot may
+    receive x. Changing just that slot to unrestricted must fail. *)
+Local Definition pass_argument ρ :=
+  T.tLambda (binder MZero) (T.tRel 0)
+    (T.tApp (T.tLambda (binder ρ) (T.tRel 1) (T.tRel 2)) [T.tRel 0]).
+Local Definition bind_argument ρ :=
+  T.tLambda (binder MZero) (T.tRel 0)
+    (T.tLetIn (binder ρ) (T.tRel 0) (T.tRel 1) (T.tRel 2)).
+Local Definition result_type :=
+  Some (T.tProd (binder MZero) (T.tRel 0) (T.tSort Sort.type0)).
+
+Local Ltac sort_variable :=
+  unfold direct_sort; eapply direct_bind_some; [apply hasdef_ret|];
+  eapply direct_bind_some;
+    [unfold direct_head; apply template_split_graph_value, template_split_whnf_sort
+    |apply hasdef_ret].
+
+Local Ltac start_body :=
+  unfold runtime; apply (proj1 (hasdef_equiv _ _ _));
+  cbn [pass_argument bind_argument template_direct_runtime];
+  unfold direct_lambda; eapply direct_bind_some; [sort_variable|].
+
+Local Ltac expose_application :=
+  cbn [T.isApp map direct_runtime_spine]; unfold direct_runtime_apply;
+  eapply direct_bind_some;
+    [unfold direct_lambda; eapply direct_bind_some; [sort_variable|];
+     eapply direct_bind_some; apply hasdef_ret|];
+  eapply direct_bind_some; [apply hasdef_ret|].
+
+Local Ltac static_argument :=
+  cbn [direct_mode_check]; unfold direct_check;
+  eapply direct_bind_some; [apply hasdef_ret|];
+  eapply direct_bind_some; apply hasdef_ret.
+
+Example erased_argument : runtime (pass_argument MZero) = result_type.
+Proof.
+  start_body. eapply direct_bind_some; [|apply hasdef_ret].
+  expose_application. eapply direct_bind_some; [static_argument|apply hasdef_ret].
+Qed.
+Example retained_argument : runtime (pass_argument MMany) = None.
+Proof.
+  start_body. apply direct_bind_none. expose_application.
+  apply direct_bind_none. cbn [direct_mode_check]. apply direct_bind_none, hasdef_ret.
+Qed.
+Example erased_let : runtime (bind_argument MZero) = result_type.
+Proof.
+  start_body. eapply direct_bind_some; [|apply hasdef_ret].
+  unfold direct_let. eapply direct_bind_some; [sort_variable|].
+  eapply direct_bind_some; [static_argument|]. eapply direct_bind_some; apply hasdef_ret.
+Qed.
+Example retained_let : runtime (bind_argument MMany) = None.
+Proof.
+  start_body. apply direct_bind_none.
+  unfold direct_let. eapply direct_bind_some; [sort_variable|].
+  apply direct_bind_none. cbn [direct_mode_check]. apply direct_bind_none, hasdef_ret.
 Qed.
 End Identity.
