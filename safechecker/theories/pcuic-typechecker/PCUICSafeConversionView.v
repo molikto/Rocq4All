@@ -253,7 +253,7 @@ Fixpoint recursive_frames_agree (ds ds' : mfixpoint) : bool :=
   | [], [] => true
   | d :: ds, d' :: ds' =>
       eqb d.(rarg) d'.(rarg) &&
-      eqb d.(dname).(binder_relevance) d'.(dname).(binder_relevance) &&
+      eqb (binder_key d.(dname)) (binder_key d'.(dname)) &&
       normal_sort_eqb Σ d.(dsort) d'.(dsort) && recursive_frames_agree ds ds'
   | _, _ => false
   end.
@@ -262,7 +262,7 @@ Fixpoint recursive_frames_relevant (ds ds' : mfixpoint) : bool :=
   | [], [] => true
   | d :: ds, d' :: ds' =>
       eqb d.(rarg) d'.(rarg) &&
-      eqb d.(dname).(binder_relevance) d'.(dname).(binder_relevance) &&
+      eqb (binder_key d.(dname)) (binder_key d'.(dname)) &&
       eqb (relevance_of_sort d.(dsort)) (relevance_of_sort d'.(dsort)) &&
       recursive_frames_relevant ds ds'
   | _, _ => false
@@ -829,7 +829,7 @@ Definition congruence_letin Γ A na sB b B x T na' sB' b' B' x' T' :
 Proof.
   destruct (noccur_between 0 1 x) eqn:unused;
     [exact (iota_view Γ A _ _)|].
-  destruct (eqb na'.(binder_relevance) na.(binder_relevance)) eqn:erel;
+  destruct (eqb (binder_key na') (binder_key na)) eqn:erel;
     [|exact (iota_view Γ A _ _)].
   destruct (eqb sB' sB) eqn:esort;
     [|exact (iota_view Γ A _ _)].
@@ -1032,7 +1032,7 @@ Proof.
   pose proof (e := PCUICNormalComplete.type_comparison_complete_of_conversion w normalizes inj
     happ c _ _ _ _ hl hr).
   assert (parts : forall Δ nb sa sb X Y n S, C.deep_type Σ Δ (tProd nb sa sb X Y) n S ->
-    ∑ nX nY, n = nfProd nb.(binder_relevance) sa sb nX nY ×
+    ∑ nX nY, n = nfProd (binder_key nb) sa sb nX nY ×
       C.deep_type Σ (Δ ,, vass nb sa X) Y nY sb).
   { clear -w. intros Δ nb sa sb X Y n S h.
     destruct (deep_type_reduction_certificate Σ _ _ _ _ h) as [P0 [red whc]].
@@ -4925,7 +4925,7 @@ Definition type_formers_disagree (A B : term) : bool :=
       (* only relevance of the stored sorts is compared: a lift moves into a
          codomain ([conv_up_Prod]) or a domain ([conv_up_dom]), so
          convertible products may store different sorts (TO_REVIEW note 37) *)
-      negb (eqb na.(binder_relevance) na'.(binder_relevance)
+      negb (eqb (binder_key na) (binder_key na')
         && eqb (relevance_of_sort sA) (relevance_of_sort sA'))
   | tInd i inst _, tInd j inst' _ =>
       negb (eqb i j && node_instance_eqb i inst inst')
