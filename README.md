@@ -4,6 +4,9 @@ This branch experiments with zero and unrestricted use in PCUIC. See the [QTT im
 The default mode checks static typing. For supported constants and inductive blocks,
 use [`pipeline/checker.exe --runtime INPUT.ndjson`](docs/qtt-upstream.md#raw-runtime-checking)
 to check runtime usage with the last declaration as the entry point.
+[Runtime completeness](docs/qtt-upstream.md#runtime-completeness-from-terms-to-exports)
+describes which graded programs the checker provably accepts and the
+kernel assumptions used in both directions.
 
 Rocq4All is a verified type checker for the type theories of
 [Lean](https://lean-lang.org/) and [Rocq](https://rocq-prover.org/),
