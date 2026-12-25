@@ -380,7 +380,7 @@ Fixpoint lean_of_term (G : benv) (be : back_env) (t : term) : option xexpr :=
 (** *** Comparison up to relevance *)
 
 Definition erase_aname (na : aname) : aname :=
-  {| binder_name := na.(binder_name); binder_relevance := Relevant |}.
+  {| binder_name := na.(binder_name); binder_relevance := Relevant; binder_mult := na.(binder_mult) |}.
 
 (** Relevances are computed by [annotate] (binders, [ci_relevance]), so
     they are not compared. *)

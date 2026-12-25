@@ -309,7 +309,7 @@ Proof.
   induction Z as [|z Z ih] in B |- *; intros hp e.
   - exists [], B. now repeat split.
   - cbn [lambdas fold_right erase_relevance] in e. fold (lambdas Z w) in e.
-    destruct B; try discriminate e. injection e as e1 e2 e3. cbn [plainb] in hp.
+    destruct B; try discriminate e. injection e as e1 em e2 e3. cbn [plainb] in hp.
     apply andb_prop in hp as [_ hp].
     destruct (ih B2 hp e3) as (Z' & w' & -> & h1 & h2 & h3). exists (vass na B1 :: Z'), w'.
     split; [reflexivity|]. split; [|split; [exact h2|cbn; now rewrite h3]]. cbn [map]. rewrite h1. f_equal.
@@ -328,8 +328,8 @@ Proof.
   - cbn [rename]. destruct t; try discriminate. destruct t'; try discriminate.
     destruct (rename ps t2) as [b| |] eqn:hb; cbn [ibind]; try discriminate.
     destruct (rename ps' t'2) as [b'| |] eqn:hb'; cbn [ibind]; try discriminate. intros [= <-] [= <-].
-    cbn [map] in hps. injection hps as hn _ ht hps.
-    cbn [erase_relevance] in het. injection het as _ _ het. cbn [erase_relevance]. unfold erase_aname.
-    rewrite hn, ht.
+    cbn [map] in hps. injection hps as hn hm _ ht hps.
+    cbn [erase_relevance] in het. injection het as _ _ _ het. cbn [erase_relevance]. unfold erase_aname.
+    rewrite hn, hm, ht.
     now rewrite (ih ps' t2 t'2 b b' hps het hb hb').
 Qed.

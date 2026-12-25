@@ -5,7 +5,7 @@
     expression are equal up to what the reading does not look at, the
     erasure [erase_term]:
 
-    - relevances, and the binder name [nNamed ""], which reads as the
+    - relevances, multiplicities and the binder name [nNamed ""], which reads as the
       anonymous name like [nAnon];
     - the nesting of applications ([tApp f []] is [f], [tApp (tApp f a)
       b] is [tApp f (a ++ b)]: the reading flattens spines);
@@ -377,7 +377,7 @@ Definition proj_kn (k : kername) : kername :=
   end.
 
 Definition erase_binder (na : aname) : aname :=
-  {| binder_name := erase_bname (binder_name na); binder_relevance := Relevant |}.
+  {| binder_name := erase_bname (binder_name na); binder_relevance := Relevant; binder_mult := MMany |}.
 
 (** The projection that [step_project]'s elimination computes, as
     [lean_of_term] reads it. *)
@@ -834,10 +834,10 @@ Proof.
   intros x. rewrite hc, hc'. reflexivity.
 Qed.
 
-(** Lean readback forgets scheduling hints; its erasure uses height zero. *)
+(** Lean readback forgets multiplicities and scheduling hints. Its erasure uses ω and height zero. *)
 Definition erase_const (c : constant_body) : constant_body :=
   {| cst_type := erase_term (cst_type c); cst_body := option_map erase_term (cst_body c);
-     cst_universes := cst_universes c; cst_relevance := Relevant; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}.
+     cst_universes := cst_universes c; cst_relevance := Relevant; cst_mult := MMany; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}.
 
 Lemma decode_canon_kn k n m r : decode_kn k = Some (n, m, r) -> canon_kn k = if r then kn_rec (canon_name n) m else kn (canon_name n) m.
 Proof. unfold canon_kn. now intros ->. Qed.
@@ -898,7 +898,7 @@ Proof. apply same_term_eq. Qed.
     reference (compared up to relevance). *)
 Definition erase_cert (c : constant_body) : constant_body :=
   {| cst_type := erase_term (cst_type c); cst_body := option_map upto_relevance (cst_body c);
-     cst_universes := cst_universes c; cst_relevance := Relevant; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}.
+     cst_universes := cst_universes c; cst_relevance := Relevant; cst_mult := MMany; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}.
 
 Lemma is_quot_cert_spec k : is_quot_cert k = true -> fst k = MPfile ["LeanDirectQuotSignatures"].
 Proof.
@@ -1110,7 +1110,7 @@ Definition erase_rec (G : benv) (k : kername) (c : constant_body) : constant_bod
        | Some (_, _, hs) => Some (mkApps (tRel 0) (map erase_term hs))
        | None => option_map erase_term (cst_body c)
        end;
-     cst_universes := cst_universes c; cst_relevance := Relevant; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}.
+     cst_universes := cst_universes c; cst_relevance := Relevant; cst_mult := MMany; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}.
 
 Lemma omap_length {A B} (f : A -> option B) l ys : omap f l = Some ys -> List.length ys = List.length l.
 Proof.

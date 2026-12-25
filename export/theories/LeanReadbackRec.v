@@ -496,7 +496,7 @@ Proof.
   - exists [], X. split; [reflexivity|]. split; [constructor|]. split; [exact e|exact hr].
   - cbn [lambdas fold_right] in e. fold (lambdas Q Z) in e.
     destruct X as [| | | | | |na A B| | | | | | | | | | | | | | | ]; cbn [rshb erd] in hr, e; try discriminate e.
-    injection e as en eA eB. apply andb_prop in hr as [hA hB].
+    injection e as en _ eA eB. apply andb_prop in hr as [hA hB].
     destruct (ih B hB eB) as (QX & ZX & -> & h1 & h2 & h3). exists (vass na A :: QX), ZX. split; [reflexivity|].
     split; [constructor; [exact (conj en (conj eA hA))|exact h1]|]. split; [exact h2|exact h3].
 Qed.
@@ -739,7 +739,7 @@ Proof.
     split; [exact hW|]. split; [constructor|exact hP].
   - cbn [abctx lambdas fold_right] in e. fold (lambdas (abctx o (S D) ds) Zr) in e.
     destruct X as [| | | | | |na A B| | | | | | | | | | | | | | | ]; cbn [rshb erd] in hr, e; try discriminate e.
-    injection e as en eA eB. apply andb_prop in hr as [hrA hrB].
+    injection e as en _ eA eB. apply andb_prop in hr as [hrA hrB].
     destruct hc as (hp & hcl & hb & hc).
     destruct (ih (S D) B Zr P hrB eB hc) as (QN & ZX & Q & W & hN & hl & hs & hW & hQ & hP).
     { intros ZX hr' e'. replace (S D + List.length ds) with (D + List.length (d :: ds)) by (cbn; lia).
