@@ -32,12 +32,12 @@ Set Default Goal Selector "!".
 Local Open Scope type_scope.
 
 #[local] Existing Instance TemplateSyntaxSharing.syntax_instance_term | 0.
-Lemma direct_relevance_eqb (a b : aname) :
-  eqb a.(binder_relevance) b.(binder_relevance) = eqb_binder_annot a b.
-Proof. destruct a as [a [|]], b as [b [|]]; reflexivity. Qed.
+Lemma direct_binder_eqb (a b : aname) :
+  eqb (binder_key a) (binder_key b) = eqb_binder_annot a b.
+Proof. destruct a as [a [|] [|]], b as [b [|] [|]]; reflexivity. Qed.
 
 Definition direct_case_names (names : list aname) (Γ : Ast.Env.context) :=
-  forallb2 (fun na d => eqb na.(binder_relevance) d.(TemplateBasicAst.decl_name).(binder_relevance)) names Γ.
+  forallb2 (fun na d => eqb (binder_key na) (binder_key d.(TemplateBasicAst.decl_name))) names Γ.
 
 Lemma direct_case_names_certificate names Γ :
   direct_case_names names (trans_local Γ) = true ->
@@ -74,7 +74,7 @@ Proof.
   induction Γ as [|[na body A s] Γ ih] in names |- *;
     destruct names; cbn [direct_case_names trans_local map forget_types forallb2]; auto.
   cbn [trans_decl TemplateBasicAst.decl_name decl_name eqb_binder_annot].
-  unfold direct_case_names, trans_local, forget_types in ih. rw ih direct_relevance_eqb. reflexivity.
+  unfold direct_case_names, trans_local, forget_types in ih. rw ih direct_binder_eqb. reflexivity.
 Qed.
 
 Lemma direct_predicate_names_certificate ind md id raw names s kn n npars inst
@@ -95,10 +95,10 @@ Proof.
     (template_translated_relevance _ _ _ _ _ _ translated) in checked.
   destruct names as [|na names]; [discriminate|].
   cbn [direct_case_names forallb2 Ast.Env.vass TemplateBasicAst.decl_name] in checked.
-  change ((binder_relevance na == id.(ind_relevance)) &&
+  change ((binder_key na == (id.(ind_relevance), MMany)) &&
     direct_case_names names (trans_local id.(ind_indices)) = true) in checked.
   rw direct_case_names_trans in checked.
-  cbn [forallb2]. rw -direct_relevance_eqb. exact checked.
+  cbn [forallb2]. rw -direct_binder_eqb. exact checked.
 Qed.
 
 Lemma direct_case_names_relation names Γ :

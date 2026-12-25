@@ -505,7 +505,7 @@ Proof using All.
     + apply type_Lambda; [exact lt|exact sortedB|exact typedb].
     + apply type_Prod; [exact lt|exact sortedBb].
     + exact (PCUICArityRaise.raise_prod Σ Γ _ _ na sa sBb A Bb na sa sb A B
-        (chain_nil _ _ _) (chain_nil _ _ _) (chain_nil _ _ _) raisedB).
+        (chain_nil _ _ _) (chain_nil _ _ _) (chain_nil _ _ _) eq_refl raisedB).
   - unfold direct_lambda. eapply direct_bind_some; [exact readA|]. rw relevance.
     eapply direct_bind_some; [exact readb|apply hasdef_ret].
 Qed.
@@ -1271,7 +1271,7 @@ Proof.
   exists (tProd na sa sBb A Bb), (Sort.sort_of_product sa sBb).
   split.
   - constructor. split; [apply type_Prod; [exact lt|exact hBb]|].
-    exact (raise_prod _ _ _ _ na sa sBb A Bb na sa sb A B (chain_nil _ _ _) (chain_nil _ _ _) (chain_nil _ _ _) raisedb).
+    exact (raise_prod _ _ _ _ na sa sBb A Bb na sa sb A B (chain_nil _ _ _) (chain_nil _ _ _) (chain_nil _ _ _) eq_refl raisedb).
   - unfold direct_infer_with in *. cbn [trans template_direct_infer_terms]. unfold direct_view_with in viewA. rw viewA.
     unfold direct_lambda. eapply direct_bind_some; [exact readA|]. rw relevance.
     eapply direct_bind_some; [exact runb|apply hasdef_ret].
