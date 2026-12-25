@@ -140,3 +140,36 @@ Proof.
   apply direct_bind_none. cbn [direct_mode_check]. apply direct_bind_none, hasdef_ret.
 Qed.
 End Identity.
+
+(** Isolate the usage gate from termination and typing. Even a block with
+    a retained entry can inspect an erased argument in another member. *)
+From MetaRocq.SafeChecker Require Import TemplateDirectGradedFix.
+From MetaRocq.Template Require Ast TemplateBasicAst.
+Module RecursiveSlots.
+Local Definition member (entry first second : mult) (position : nat) :=
+  let ty := Ast.tSort Sort.type0 in
+  {| TemplateBasicAst.dname := mkBindAnnMult nAnon Relevant entry;
+     TemplateBasicAst.dtype :=
+       Ast.tProd (mkBindAnnMult nAnon Relevant first) ty
+         (Ast.tProd (mkBindAnnMult nAnon Relevant second) ty ty);
+     TemplateBasicAst.dbody := Ast.tRel 0;
+     TemplateBasicAst.rarg := position |}.
+Local Definition retained := member MMany MZero MMany 1.
+Local Definition unsafe := member MMany MZero MMany 0.
+Local Definition erased := member MZero MZero MZero 0.
+
+Example skip_erased_parameter : direct_rec_allowed false [retained] 0 = true.
+Proof. reflexivity. Qed.
+Example erased_decreasing_argument : direct_rec_allowed false [unsafe] 0 = false.
+Proof. reflexivity. Qed.
+Example inspect_all_members : direct_rec_allowed false [retained; unsafe] 0 = false.
+Proof. reflexivity. Qed.
+Example ignore_static_member : direct_rec_allowed false [retained; erased] 0 = true.
+Proof. reflexivity. Qed.
+Example reject_static_entry : direct_rec_allowed false [retained; erased] 1 = false.
+Proof. reflexivity. Qed.
+Example missing_argument : direct_rec_allowed false [member MMany MMany MMany 2] 0 = false.
+Proof. reflexivity. Qed.
+Example cofix_has_no_decreasing_argument : direct_rec_allowed true [unsafe] 0 = true.
+Proof. reflexivity. Qed.
+End RecursiveSlots.
