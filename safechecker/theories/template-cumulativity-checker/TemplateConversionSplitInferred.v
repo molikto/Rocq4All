@@ -239,12 +239,13 @@ Proof.
    destruct (IH _ _ X' Y' BA sXc sYc sb mvB hX' hY' hBA' certB rX' rY')
      as [P' [gP' [[sP [hP' [rXP [rYP rPA]]]]]]].
    exists (tProd na sD sP D P'). split.
-   + join_start runX runY. cbn [trans template_join_heads]. rw erel ReflectEq.eqb_refl.
+   + join_start runX runY. cbn [trans template_join_heads]. unfold eq_binder_annot in erel. rewrite erel. rw ReflectEq.eqb_refl.
      eapply orec_returns_bind;
        [exact (o_lift_returns _ _ _ (template_join_types_conv Γ D E sD sE hD hE cDE))|].
      cbv beta iota. eapply returns_call; [exact gP'|]. constructor.
    + constructor.
-     destruct (raise_join_prod_build wfΣ hHX hA0 cX cY (chain_sym chΓ) cDE cAD hP' rXP rYP rPA)
+     destruct (raise_join_prod_build wfΣ hHX hA0 cX cY (chain_sym chΓ) erel
+       (raise_prod_annot wfΣ hNorm hInj hHX hA0 rHX0) cDE cAD hP' rXP rYP rPA)
        as [hP [rXf [rYf rAf]]].
      exists (Sort.sort_of_product sD sP). split; [exact hP|split; [exact rXf|split; [exact rYf|exact rAf]]].
  - (* two other heads *)
@@ -388,7 +389,7 @@ Proof.
        rw (template_sort_compare_complete _ _ eba) in ecmp. discriminate.
  - (* two products *)
    destruct (raise_join_prods wfΣ hNorm hInj hHX hHX hHA rH rH) as [_ [_ [cAD [rX' _]]]].
-   pose proof (prod_chain_relevance wfΣ hNorm hInj hHA hHX cAD) as erel.
+   pose proof (eq_sym (raise_prod_annot wfΣ hNorm hInj hHX hHA rH)) as erel.
    destruct (inversion_tProd hHX) as [ltD hX'].
    destruct (inversion_tProd hHA) as [ltD' hA'].
    pose proof (conv_boundary_vass_typ ltD) as hD.
@@ -427,7 +428,7 @@ Proof.
      pose proof (chain_trans (chain_trans (chain_sym cX) cXA) cA) as cHH.
      pose proof (PCUICSafeConversionElChains.chain_products_codomains wfΣ hNorm hInj hHX cHH) as cod'.
      exact (chain_transport (normal_ctx_transport_vass_chain wfΣ wA' cAD) [] cod'). }
-   conv_start runX runA. cbn [trans template_cumul_heads]. rw erel ReflectEq.eqb_refl.
+   conv_start runX runA. cbn [trans template_cumul_heads]. rewrite erel. rw ReflectEq.eqb_refl.
    eapply orec_returns_bind;
      [exact (o_lift_returns _ _ _ (cumul_types_conv Γ D D' sD sD' hD hD' (chain_sym cAD)))|].
    cbv beta iota. eapply returns_call; [exact gplan|]. cbv beta iota. constructor.
@@ -515,7 +516,7 @@ Proof.
    pose proof (conv_boundary_vass_typ ltD) as hD.
    pose proof (conv_boundary_vass_typ ltD') as hD'.
    pose proof (typing_wf_local hA') as wA'.
-   destruct (eqb na.(binder_relevance) na'.(binder_relevance)) eqn:erel.
+   destruct (eqb (binder_key na) (binder_key na')) eqn:erel.
    2:{ eexists. conv_start runX runA. cbn [trans template_cumul_heads]. rw erel. constructor. }
    destruct (cumul_types_total Γ D D' sD sD' hD hD') as [[|] [conv agrees]].
    2:{ eexists. conv_start runX runA. cbn [trans template_cumul_heads]. rw erel.
