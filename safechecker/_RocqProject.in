@@ -40,6 +40,7 @@ theories/pcuic-typechecker/PCUICSafeConversionViewTests.v
 theories/pcuic-typechecker/PCUICSyntacticRaise.v
 
 # template-cumulativity-checker
+theories/template-cumulativity-checker/TemplateArgumentKeys.v
 theories/template-cumulativity-checker/PCUICCertifiedHeadComputation.v
 theories/template-cumulativity-checker/PCUICCertifiedNormalComputation.v
 theories/template-cumulativity-checker/PCUICCertifiedTypeComputation.v
