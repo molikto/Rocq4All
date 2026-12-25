@@ -2,7 +2,7 @@
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICSubslet
-  PCUICUsage PCUICUsageTyping PCUICEvars.
+  PCUICUsage PCUICUsageTyping PCUICEvars PCUICEvarSubstitution.
 
 Module EvarTests.
 Local Definition zero := mkBindAnnMult nAnon Relevant MZero.
@@ -152,6 +152,50 @@ Proof.
   - exact (All_local_env_tip wf_example).2.
   - exact (type_Rel Σ _ 1 _ wf_example eq_refl).
   - exact (type_Rel Σ _ 0 _ wf_example eq_refl).
+Qed.
+
+(** Return the original x under a fresh binder. The outer occurrence
+    takes another occurrence as its newest argument. *)
+Local Definition nested_x := tEvar 0 [hole; tRel 1].
+Local Definition constant_x := tLambda many sProp sProp (tRel 1) (tRel 2) (tRel 1).
+Local Definition constant_ty := tProd many sProp sProp (tRel 1) (tRel 2).
+
+Lemma typed_source : graded_typing Σ Δ MMany constant_x constant_ty.
+Proof.
+  assert (hd : lift_typing typing Σ Δ (j_vass_s many (tRel 1) sProp)).
+  { split; [exact tt|]. exists sProp. split.
+    - exact (type_Rel Σ _ 1 _ wf_example eq_refl).
+    - constructor. split; reflexivity. }
+  pose proof (localenv_cons_abs wf_example hd) as ext.
+  split; [|reflexivity]. apply type_Lambda; [exact hd| |].
+  - exact (type_Rel Σ _ 2 _ ext eq_refl).
+  - exact (type_Rel Σ _ 1 _ ext eq_refl).
+Qed.
+
+Lemma nested_spine :
+  hole_spine (Σ := Σ) (E := E) (θ := solved) Δ MMany Δ [nested_x; tRel 1] args.
+Proof.
+  assert (base : Forall2 (expands_under E solved) args args).
+  { constructor; [apply ground_under; reflexivity|].
+    constructor; [apply ground_under; reflexivity|constructor]. }
+  pose proof (expand_assigned wfΣ example_solved base example_pending
+    (u := tRel 0) eq_refl).1 as inner.
+  apply holes_ass.
+  - apply holes_ass; [constructor|].
+    apply slot_term; [reflexivity|].
+    exact (graded_static Σ Δ _ _ (type_Rel Σ _ 1 _ wf_example eq_refl)).
+  - refine (slot_evar _ _ 0 [hole; tRel 1] args _ (tRel 0) _ example_pending eq_refl).
+    constructor; [exact inner|]. constructor; [apply ground_under; reflexivity|constructor].
+Qed.
+
+Example nested_under_binder :
+  (resolve_graded Σ E solved (context_grades Δ) MMany
+    (tLambda many sProp sProp (tRel 1) (tRel 2)
+      (tEvar 0 [tEvar 0 [tRel 1; tRel 2]; tRel 2])) = Some constant_x) ×
+  graded_typing Σ Δ MMany constant_x constant_ty.
+Proof.
+  exact (resolve_telescope wfΣ example_solved wf_example nested_spine
+    (t := constant_x) eq_refl typed_source eq_refl).
 Qed.
 End Typed.
 End EvarTests.
