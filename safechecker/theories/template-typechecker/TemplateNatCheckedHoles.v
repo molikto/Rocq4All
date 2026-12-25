@@ -122,7 +122,7 @@ From MetaRocq.PCUIC.Conversion Require Import PCUICConstructorObserver PCUICNorm
 From Equations.Prop Require Import DepElim.
 
 From MetaRocq.SafeChecker Require Import TemplateConversionVerdicts.
-Definition hole_name : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition hole_name : aname := mkBindAnn nAnon Relevant.
 Definition generic_hole_step (atom_check : Ast.term -> partial (option (inductive * NatLit.natlit))) declarations universes valid_sort valid_instance guard
  nat target context raw atom body : partial (option Ast.term) :=
  if Ast.closedn 0 atom && eqb_template_term (Ast.subst [atom] 0 body) raw then

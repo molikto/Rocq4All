@@ -5,8 +5,8 @@ From MetaRocq.Common Require Import BasicAst Universes.
 From MetaRocq.Template Require Import Ast TemplateBasicAst.
 From MetaRocq.SafeChecker Require Import TemplateNatLocalBooleanHeadProposal.
 Import ListNotations.
-Definition ld_name := {| binder_name := nAnon; binder_relevance := Relevant |}.
-Definition ld_proof := {| binder_name := nAnon; binder_relevance := Irrelevant |}.
+Definition ld_name := {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |}.
+Definition ld_proof := {| binder_name := nAnon; binder_relevance := Irrelevant; binder_mult := MMany |}.
 Definition ld_type := Ast.tSort Sort.type0.
 Definition ld_value := Ast.tSort Sort.sProp.
 Example closed_relevant_local_data_is_observed :

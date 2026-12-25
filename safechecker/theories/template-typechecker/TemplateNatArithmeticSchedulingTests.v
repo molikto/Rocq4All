@@ -77,12 +77,12 @@ Example alias_observation_is_retained declarations key instance :
 Proof. reflexivity. Qed.
 Example binder_body_is_not_a_dispatch_occurrence declarations :
  arithmetic_compact_demand declarations
-   (Ast.tLambda {|binder_name:=nAnon;binder_relevance:=Relevant|}
+   (Ast.tLambda (mkBindAnn nAnon Relevant)
       (scheduling_literal 1%N) (scheduling_literal 1000000%N)) = false.
 Proof. reflexivity. Qed.
 Example let_type_is_not_a_dispatch_occurrence declarations :
  arithmetic_compact_demand declarations
-   (Ast.tLetIn {|binder_name:=nAnon;binder_relevance:=Relevant|}
+   (Ast.tLetIn (mkBindAnn nAnon Relevant)
       (Ast.tRel 0) (scheduling_literal 1000000%N) (Ast.tRel 1)) = false.
 Proof. reflexivity. Qed.
 
@@ -333,7 +333,7 @@ Proof. reflexivity. Qed.
 
 From MetaRocq.SafeChecker Require TemplateNatArithmeticIslands TemplateNatCheckedIslandAtom.
 Definition scheduling_island_atom := scheduling_add (scheduling_literal 1%N) (scheduling_literal 1%N).
-Definition scheduling_island_binder : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition scheduling_island_binder : aname := {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |}.
 Definition scheduling_island_lambda := Ast.tLambda scheduling_island_binder (Ast.tInd scheduling_nat [])
  (Ast.tApp (scheduling_function "Nat.add") [scheduling_island_atom;Ast.tRel 0]).
 Example arithmetic_hole_respects_lambda_binders :

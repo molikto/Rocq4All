@@ -8,11 +8,11 @@ Local Open Scope bs_scope.
 (* Scope/selection observations only; the synthetic declarations are not kernel
    typing fixtures.  Genuine typing and forged-proof controls live in the importer. *)
 Definition cc_value := Ast.tSort Sort.sProp.
-Definition cc_name := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition cc_name := {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |}.
 Definition cc_definition body : TemplateBasicAst.context_decl Ast.term :=
  {| decl_name := cc_name;decl_body := Some body;decl_type := cc_value |}.
 Definition cc_proof : TemplateBasicAst.context_decl Ast.term :=
- {| decl_name := {| binder_name := nAnon;binder_relevance := Irrelevant |};
+ {| decl_name := {| binder_name := nAnon;binder_relevance := Irrelevant; binder_mult := MMany |};
     decl_body := Some cc_value;decl_type := cc_value |}.
 
 Example closed_data_is_resolved_tail_first :
