@@ -209,6 +209,7 @@ theories/Conversion/PCUICOpenPreservation.v
 theories/Conversion/PCUICRecursiveSafety.v
 theories/Conversion/PCUICRuntimeSimulation.v
 theories/Conversion/PCUICOpenNormal.v
+theories/Conversion/PCUICOpenSoundness.v
 theories/Conversion/PCUICRuntimeSoundness.v
 theories/Conversion/PCUICRecursiveSoundness.v
 theories/Conversion/PCUICRuntimeNoninterference.v
