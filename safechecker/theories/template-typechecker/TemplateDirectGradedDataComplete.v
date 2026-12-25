@@ -72,3 +72,65 @@ Proof.
     exact (ih (i :: subs) inst wfRest ltac:(now rw -subst_app_telescope in typed) tail).
 Qed.
 End Arguments.
+
+Section Data.
+Context {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
+    {pst : PositivityStable} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+    {Σ : global_env_ext} (wfΣ : wf Σ)
+    {declarations : E.global_declarations}
+    `{signatures : direct_signature_backend declarations}
+    (translated : direct_environment_contract Σ declarations signatures)
+    (valid_instance : universes_decl -> Instance.t -> bool)
+    (instances : forall u inst, valid_instance u inst = true <-> consistent_instance_ext Σ u inst)
+    (Γ : context) (check : T.term -> mult -> T.term -> partial (option unit)).
+
+Lemma graded_inductive_complete ind inst md id args
+    (wfΓ : wf_local Σ Γ) (declared : declared_inductive Σ ind md id)
+    (consistent : consistent_instance_ext Σ md.(ind_universes) inst)
+    (typed : ctx_inst (typing Σ) Γ args (List.rev (ind_telescope md id inst)))
+    (accepted : slots_ready (Σ := Σ) Γ check
+      (argument_grades MZero (List.rev (ind_telescope md id inst))) args) :
+  direct_graded_data declarations valid_instance (T.tInd ind inst) (inputs check args) ↦
+    Some (trans (tSort id.(ind_sort)@[inst])).
+Proof.
+  pose proof (lookup := @direct_signature_forward cf Σ declarations signatures translated
+    ind md id declared).
+  cbn [direct_graded_data]. rw lookup.
+  assert (valid : valid_instance md.(ind_universes) inst = true) by now apply instances.
+  rw valid. eapply direct_bind_some; [|apply hasdef_ret]. rw direct_signature_telescope_trans.
+  pose proof (boundary := (conv_boundary_ind_telescope (wfΣ := wfΣ) wfΓ declared consistent).1).
+  exact (graded_arguments_complete wfΣ Γ check MZero (List.rev (ind_telescope md id inst))
+    [] args ltac:(now rw subst_telescope_empty List.rev_involutive)
+    ltac:(now rw subst_telescope_empty) accepted).
+Qed.
+
+Lemma graded_constructor_complete ind k inst md id cd args
+    (wfΓ : wf_local Σ Γ) (declared : declared_constructor Σ (ind,k) md id cd)
+    (consistent : consistent_instance_ext Σ md.(ind_universes) inst)
+    (typed : ctx_inst (typing Σ) Γ args (List.rev (cstr_telescope ind md cd inst)))
+    (accepted : slots_ready (Σ := Σ) Γ check (constructor_grades md id cd) args) :
+  direct_graded_data declarations valid_instance (T.tConstruct ind k inst) (inputs check args) ↦
+    Some (trans (cstr_node_type ind md cd inst args)).
+Proof.
+  destruct (template_view_constructor _ _
+    (@direct_environment_view cf Σ declarations signatures translated) _ _ _ _ _ declared)
+    as [rmd [rid [[block body] lookup]]].
+  assert (sort_eq : rid.(E.ind_sort) = id.(ind_sort)).
+  { unfold trans_one_ind_body in body. destruct id.(ind_kelim); inversion body. reflexivity. }
+  cbn [direct_graded_data]. rw lookup (template_translated_inductive_constructors _ _ _ _ _ _ body)
+    nth_error_map (proj2 declared) (direct_translated_universes _ _ _ block) sort_eq. cbn [option_map].
+  assert (valid : valid_instance md.(ind_universes) inst = true) by now apply instances.
+  rw valid. eapply direct_bind_some.
+  - rw (template_constructor_telescope_trans ind md cd rmd inst block consistent).
+    pose proof (boundary := conv_boundary_cstr_telescope (wfΣ := wfΣ) wfΓ declared consistent).
+    rw -(constructor_grades_instance ind md id cd inst) in accepted.
+    exact (graded_arguments_complete wfΣ Γ check (constructor_mode id)
+      (List.rev (cstr_telescope ind md cd inst)) [] args
+      ltac:(now rw subst_telescope_empty List.rev_involutive)
+      ltac:(now rw subst_telescope_empty) accepted).
+  - rw (template_constructor_telescope_trans ind md cd rmd inst block consistent).
+    rw direct_telescope_trans. unfold inputs. rw map_map. cbn. rw map_id.
+    rw (direct_constructor_result_trans ind inst md rmd cd args block consistent).
+    apply hasdef_ret.
+Qed.
+End Data.
