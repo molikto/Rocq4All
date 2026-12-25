@@ -69,9 +69,9 @@ Fixpoint template_partial_shortcut (x y : term) : bool :=
       eqb k k' &&& template_partial_shortcut t t' &&& template_partial_shortcut A A'
   | tProd na A B, tProd na' A' B'
   | tLambda na A B, tLambda na' A' B' =>
-      eqb na.(binder_relevance) na'.(binder_relevance) &&& template_partial_shortcut A A' &&& template_partial_shortcut B B'
+      eqb (binder_key na) (binder_key na') &&& template_partial_shortcut A A' &&& template_partial_shortcut B B'
   | tLetIn na b A t, tLetIn na' b' A' t' =>
-      eqb na.(binder_relevance) na'.(binder_relevance) &&& template_partial_shortcut b b' &&& template_partial_shortcut A A' &&& template_partial_shortcut t t'
+      eqb (binder_key na) (binder_key na') &&& template_partial_shortcut b b' &&& template_partial_shortcut A A' &&& template_partial_shortcut t t'
   | tApp f args, tApp f' args' =>
       template_partial_shortcut f f' &&& lazy_forallb2 template_partial_shortcut args args'
   | tConst c u, tConst c' u' => eqb c c' &&& eqb u u'

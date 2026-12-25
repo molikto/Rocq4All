@@ -71,7 +71,7 @@ Fixpoint arguments Γ Δ A B xs ys : action bool :=
    let* A' := head Γ A in let* B' := head Δ B in
    match A',B' with
    | T.tProd na dom cod,T.tProd nb dom' cod' =>
-     if eqb na.(binder_relevance) nb.(binder_relevance) then
+     if eqb (binder_key na) (binder_key nb) then
        and_then (compare Γ dom (template_relevance_sort na.(binder_relevance))
          Δ dom' (template_relevance_sort nb.(binder_relevance)) x y)
          (fun _ => arguments Γ Δ (TemplateSyntaxSharing.shared_subst0 [x] cod) (TemplateSyntaxSharing.shared_subst0 [y] cod') xs ys)
@@ -98,7 +98,7 @@ Fixpoint telescope Γ Δ values values' (tel tel' : E.context) xs ys : action bo
  match tel,tel' with
  | [],[] => match xs,ys with [],[] => pure (Some true) | _,_ => pure (Some false) end
  | d::tel,e::tel' =>
-   if eqb d.(B.decl_name).(binder_relevance) e.(B.decl_name).(binder_relevance) then
+   if eqb (binder_key d.(B.decl_name)) (binder_key e.(B.decl_name)) then
      match d.(B.decl_body),e.(B.decl_body) with
      | Some body,Some body' =>
        telescope Γ Δ (TemplateSyntaxSharing.shared_subst0 values body :: values) (TemplateSyntaxSharing.shared_subst0 values' body' :: values')
@@ -131,7 +131,7 @@ Definition recursive_block Γ Δ (ds es : B.mfixpoint T.term) : action bool :=
  and_then
    (compare_list (fun d e =>
      if Nat.eqb d.(B.rarg) e.(B.rarg) &&
-       eqb d.(B.dname).(binder_relevance) e.(B.dname).(binder_relevance)
+       eqb (binder_key d.(B.dname)) (binder_key e.(B.dname))
      then types Γ Δ d.(B.dtype) e.(B.dtype) else pure (Some false)) ds es)
    (fun _ => compare_list (fun d e =>
      compare (template_fix_context ds ++ Γ) (TemplateSyntaxSharing.shared_lift (List.length ds) 0 d.(B.dtype))
@@ -140,7 +140,7 @@ Definition recursive_block Γ Δ (ds es : B.mfixpoint T.term) : action bool :=
        (template_relevance_sort e.(B.dname).(binder_relevance)) d.(B.dbody) e.(B.dbody)) ds es).
 
 Definition context_relevances (xs ys : list aname) :=
- lazy_forallb2 (fun x y => eqb x.(binder_relevance) y.(binder_relevance)) xs ys.
+ lazy_forallb2 (fun x y => eqb (binder_key x) (binder_key y)) xs ys.
 
 Definition case_step declarations universes Γ Δ ci
  (p p' : T.predicate T.term) c c' (brs brs' : list (T.branch T.term)) : action bool :=
@@ -235,7 +235,7 @@ Definition compare_step declarations universes Γ A s Δ B r t u : action bool :
  let* A' := head Γ A in let* B' := head Δ B in
  match A',B' with
  | T.tProd na dom cod,T.tProd nb dom' cod' =>
-   if eqb na.(binder_relevance) nb.(binder_relevance) then
+   if eqb (binder_key na) (binder_key nb) then
      let* f := head Γ t in let* g := head Δ u in
      compare (E.vass na dom :: Γ) cod s (E.vass nb dom' :: Δ) cod' r
        (T.mkApps (TemplateSyntaxSharing.shared_lift 1 0 f) [T.tRel 0]) (T.mkApps (TemplateSyntaxSharing.shared_lift 1 0 g) [T.tRel 0])
@@ -260,7 +260,7 @@ Definition compare_step declarations universes Γ A s Δ B r t u : action bool :
      match t',u' with
      | T.tSort x,T.tSort y => pure (universes.(template_sort_compare) x y)
      | T.tProd na dom cod,T.tProd nb dom' cod' =>
-       if eqb na.(binder_relevance) nb.(binder_relevance) then
+       if eqb (binder_key na) (binder_key nb) then
          and_then (types Γ Δ dom dom') (fun _ =>
            types (E.vass na dom :: Γ) (E.vass nb dom' :: Δ) cod cod')
        else pure (Some false)
@@ -362,7 +362,7 @@ Definition template_join_step (q : template_join_request) :
   | join_heads_sorts b a =>
       o_ret (Some (option_map T.tSort (template_sort_join b a)))
   | join_heads_prods na D B' na' D' A' =>
-      if eqb na.(binder_relevance) na'.(binder_relevance) then
+      if eqb (binder_key na) (binder_key na') then
         orec_bind (o_lift (template_types_conv Γ D D')) (fun domains =>
         match domains with
         | Some true =>
@@ -523,7 +523,7 @@ Proof. intros called continued. unfold TemplateSplit.bind. eapply orec_returns_b
 Lemma template_backend_arguments_cons Γ Δ A B na dom cod nb dom' cod' x xs y ys answer result
  (left : graph body (split_local (request_whnf Γ A)) (Some (T.tProd na dom cod)))
  (right : graph body (split_local (request_whnf Δ B)) (Some (T.tProd nb dom' cod')))
- (names : eqb na.(binder_relevance) nb.(binder_relevance) = true)
+ (names : eqb (binder_key na) (binder_key nb) = true)
  (argument : graph body (split_compare Γ dom (template_relevance_sort na.(binder_relevance))
    Δ dom' (template_relevance_sort nb.(binder_relevance)) x y) (Some answer))
  (rest : exec (if answer then TemplateSplit.arguments Γ Δ
