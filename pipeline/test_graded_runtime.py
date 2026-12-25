@@ -328,6 +328,33 @@ def main(checker, corpus=None):
                                              "univs": "mono"}}])
                     check(rows, "ACCEPT", "--runtime", mode)
 
+            # forget : (0 n : nat) -> nbox n -> nat. The constructor
+            # produces nbox O. The inversion index is n, never a runtime
+            # read, even though the inductive's index binder is many.
+            data = [json.loads(line) for line in
+                    (Path(corpus) / "nbox.ndjson").read_text().splitlines()]
+            case = {"ind": {"idx": 0, "name": 29}, "npar": 0, "relevance": "relevant",
+                    "pred": {"invert": [18], "names": [{"name": 0}, {"name": 0}],
+                             "params": [], "return": 11, "us": []},
+                    "scrut": 8, "branches": [{"body": 7, "names": []}]}
+            data.extend([{"ie": 16, "ind": {"idx": 0, "name": 29, "us": []}},
+                         {"ie": 17, "app": {"fn": 16, "arg": 8}},
+                         {"ie": 18, "bvar": 1}, {"ie": 19, "case": case},
+                         {"ie": 20, **binder("lam", 17, 19, None)},
+                         {"ie": 21, **binder("lam", 11, 20, "zero")},
+                         {"ie": 22, **binder("forallE", 17, 11, None)},
+                         {"ie": 23, **binder("forallE", 11, 22, "zero")},
+                         {"in": 30, "str": {"pre": 28, "str": "forget"}},
+                         {"rconst": {"name": 30, "type": 23, "body": 21, "univs": "mono"}}])
+            check(data, "ACCEPT")
+            check(data, "ACCEPT", "--runtime")
+            case["branches"][0]["body"] = 18  # Return the same erased index.
+            check(data, "ACCEPT")
+            check(data, "REJECT", "--runtime")
+            case["branches"][0]["body"] = 7
+            case["pred"]["invert"] = [7]  # O does not agree with the scrutinee's n.
+            check(data, "REJECT", "--runtime")
+
         for conflict in ("--incremental", "--lean", "--template-first", "--reprint"):
             proc = subprocess.run([checker, "--runtime", conflict, path], capture_output=True, timeout=30)
             assert proc.returncode == 3, conflict
