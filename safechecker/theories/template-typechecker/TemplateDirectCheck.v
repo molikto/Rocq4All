@@ -531,16 +531,22 @@ Proof using wfΣ hInj hNorm hComparison translated signatures backend conversion
   apply sq. split; [exact sorted|]. now apply conv_Refl.
 Qed.
 
-Lemma direct_sort_correct Γ raw inferred
-    (correct : direct_inference_correct Γ raw inferred) :
+(** Sort exposure changes the type of the witness, preserving any
+    additional evidence about the term itself. *)
+Lemma direct_sort_correct_with Γ raw (inferred : partial (option T.term)) (P : term -> Prop)
+    (correct : exists result, inferred ↦ result /\
+      match result with
+      | None => True
+      | Some A => ∥ ∑ t T, (Σ ⨾ Γ ⊢ t : T) * (trans t = raw) * (trans T = A) * P t ∥
+      end) :
   exists result, sort_of (trans_local Γ) inferred ↦ result /\
     match result with
     | None => True
-    | Some s => ∥ ∑ A, (Σ ⨾ Γ ⊢ A : tSort s) * (trans A = raw) ∥
+    | Some s => ∥ ∑ A, (Σ ⨾ Γ ⊢ A : tSort s) * (trans A = raw) * P A ∥
     end.
 Proof.
   destruct correct as [[A|] [computed sound]].
-  - destruct sound as [[t [X [[typed erased] type_erased]]]]. subst A raw.
+  - destruct sound as [[t [X [[[typed erased] type_erased] extra]]]]. subst A raw.
     destruct (annotated_typing_boundary (wfΣ := wfΣ) typed) as [s sorted].
     destruct (direct_head_total _ _ _ sorted) as [H [exposed [[typedH converted]]]].
     destruct (trans H) eqn:shape;
@@ -550,10 +556,31 @@ Proof.
     exists (Some s0). split.
     + eapply direct_bind_some; [exact computed|].
       eapply direct_bind_some; [exact exposed|apply hasdef_ret].
-    + apply sq. exists t. split; [|reflexivity]. rw -shape.
+    + apply sq. exists t. split; [split|exact extra]; [|reflexivity]. rw -shape.
       eapply (typing_source_surface_core wfΣ hInj hNorm); [|exact typedH].
       eapply type_Conv; [exact typed|exact typedH|exact converted].
   - exists None. split; [now apply direct_bind_none|exact I].
+Qed.
+
+Lemma direct_sort_correct Γ raw inferred
+    (correct : direct_inference_correct Γ raw inferred) :
+  exists result, sort_of (trans_local Γ) inferred ↦ result /\
+    match result with
+    | None => True
+    | Some s => ∥ ∑ A, (Σ ⨾ Γ ⊢ A : tSort s) * (trans A = raw) ∥
+    end.
+Proof.
+  assert (extra : exists result, inferred ↦ result /\
+      match result with
+      | None => True
+      | Some A => ∥ ∑ t T, (Σ ⨾ Γ ⊢ t : T) * (trans t = raw) * (trans T = A) * True ∥
+      end).
+  { destruct correct as [r [run sound]]. exists r. split; [exact run|].
+    destruct r as [A|]; [|exact I]. destruct sound as [[t [T typed]]].
+    apply sq. exists t, T. exact (typed, I). }
+  destruct (direct_sort_correct_with Γ raw inferred (fun _ => True) extra) as [r [run spec]].
+  exists r. split; [exact run|]. destruct r as [s|]; [|exact I].
+  destruct spec as [[t [typed _]]]. apply sq. now exists t.
 Qed.
 
 Lemma direct_chain_surface_core Γ H s : Σ ⨾ Γ ⊢ H : tSort s -> Chain Σ Γ H (source_surface_core H).
