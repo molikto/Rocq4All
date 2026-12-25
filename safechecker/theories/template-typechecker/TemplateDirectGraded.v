@@ -110,10 +110,12 @@ Fixpoint template_direct_runtime (raw : T.term) (Γ : E.context) : partial (opti
       (fun _ => template_direct_runtime t (E.vdef na b A :: Γ))
   | T.tApp f (a :: args) =>
     if T.isApp f then p_ret None else
-    direct_runtime_spine Γ
-      (map (fun x => (x, direct_mode_check Γ (fun _ => static x Γ)
-        (fun _ => template_direct_runtime x Γ))) (a :: args))
-      (template_direct_runtime f Γ)
+    let inputs := map (fun x => (x, direct_mode_check Γ (fun _ => static x Γ)
+      (fun _ => template_direct_runtime x Γ))) (a :: args) in
+    if direct_data_head f then direct_graded_data declarations valid_instance f inputs
+    else direct_runtime_spine Γ inputs (template_direct_runtime f Γ)
+  | T.tInd _ _ | T.tConstruct _ _ _ =>
+      direct_graded_data declarations valid_instance raw []
   | T.tConst kn u =>
     if direct_runtime_constant declarations kn then direct_constant declarations valid_instance kn u
     else p_ret None
@@ -398,6 +400,7 @@ Theorem template_direct_runtime_correct raw : forall Γ,
     wf_local Σ Γ ->
     direct_runtime_correct (Σ := Σ) Γ raw (runtime raw (trans_local Γ)).
 Proof.
+  pose proof (data := direct_graded_data_correct wfΣ translated valid_instance valid_instance_spec).
   revert raw. fix ih 1. intros raw Γ wfΓ. destruct raw;
     cbn [template_direct_runtime];
     try solve [exists None; split; [apply hasdef_ret|exact I]].
@@ -440,13 +443,18 @@ Proof.
     { apply All_map. induction (a :: args) as [|arg rest restIH]; constructor.
       - apply direct_mode_check_correct; [now apply static_correct|now apply ih].
       - exact restIH. }
-    pose proof (complete := runtime_spine_correct Γ raw _ _ (ih raw Γ wfΓ) arguments_correct).
-    cbn [map fst] in complete. rw map_map in complete. cbn in complete. rw map_id in complete.
-    rw -(graded_mkApps_nonapp raw a args canonical). exact complete.
+    rw -(graded_mkApps_nonapp raw a args canonical).
+    destruct (direct_data_head raw).
+    + pose proof (checked := data Γ raw _ wfΓ arguments_correct).
+      cbn [map fst] in checked. rw map_map in checked. cbn in checked. now rw map_id in checked.
+    + pose proof (checked := runtime_spine_correct Γ raw _ _ (ih raw Γ wfΓ) arguments_correct).
+      cbn [map fst] in checked. rw map_map in checked. cbn in checked. now rw map_id in checked.
   - match goal with |- context [direct_runtime_constant declarations ?kn] =>
       destruct (direct_runtime_constant declarations kn) eqn:ok end.
     + now apply runtime_constant_correct.
     + exists None. split; [apply hasdef_ret|exact I].
+  - exact (data Γ (T.tInd ind u) [] wfΓ All_nil).
+  - exact (data Γ (T.tConstruct ind idx u) [] wfΓ All_nil).
 Qed.
 
 Corollary template_direct_runtime_total raw Γ (wfΓ : wf_local Σ Γ) :

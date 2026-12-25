@@ -13,7 +13,7 @@ From MetaRocq.Template Require Ast AstUtils TemplateBasicAst.
 From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
 From MetaRocq.SafeChecker Require Import TemplateConversion TemplateConversionPartial
   TemplateConversionTwoContexts TemplateConversionFoundations TemplateConversionBackend
-  TemplateConversionEnvironmentModel TemplateConversionSimulations TemplateDirectConversionModel TemplateDirectCheck
+  TemplateConversionAgreements TemplateConversionEnvironmentModel TemplateConversionSimulations TemplateDirectConversionModel TemplateDirectCheck
   TemplateDirectCheckApplication TemplateAnnotationSearch TemplateStaged.
 From Partial Require Import Util Partial.
 From Equations Require Import Equations.
@@ -136,3 +136,113 @@ Proof.
         now apply direct_bind_none.
 Qed.
 End Correctness.
+
+(** Inductive indices are static. Constructors use the sort of the
+    selected member of the mutual block, including SProp erasure. *)
+Definition direct_graded_data declarations
+    `{signatures : direct_signature_backend declarations}
+    (valid_instance : universes_decl -> Instance.t -> bool) head
+    (inputs : list direct_graded_argument) : partial (option T.term) :=
+  match head with
+  | T.tInd ind inst =>
+    match direct_signature_lookup ind with
+    | Some (md,id) =>
+      if valid_instance md.(signature_universes) inst then
+        direct_bind (direct_graded_arguments MZero (direct_signature_telescope inst md id) [] inputs)
+          (fun _ => p_ret (Some (T.tSort (subst_instance_sort inst id.(signature_sort)))))
+      else p_ret None
+    | None => p_ret None
+    end
+  | T.tConstruct ind k inst =>
+    match template_inductive declarations ind with
+    | Some (md,id) =>
+      match nth_error id.(E.ind_ctors) k with
+      | Some cd =>
+        if valid_instance md.(E.ind_universes) inst then
+          let Δ := template_constructor_telescope ind inst md cd in
+          let σ := if Sort.is_sprop id.(E.ind_sort) then MZero else MMany in
+          direct_bind (direct_graded_arguments σ Δ [] inputs) (fun _ =>
+            p_ret (Some (direct_constructor_result ind inst md cd (List.rev Δ) (map fst inputs))))
+        else p_ret None
+      | None => p_ret None
+      end
+    | None => p_ret None
+    end
+  | _ => p_ret None
+  end.
+
+Section Data.
+Context {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
+  {pst : PositivityStable} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+  {Σ : global_env_ext} (wfΣ : wf Σ) {declarations}
+  `{signatures : direct_signature_backend declarations}
+  (translated : direct_environment_contract Σ declarations signatures)
+  (valid_instance : universes_decl -> Instance.t -> bool)
+  (valid_instance_spec : forall univs inst,
+    valid_instance univs inst = true <-> consistent_instance_ext Σ univs inst).
+
+Theorem direct_graded_data_correct Γ head inputs
+    (wfΓ : wf_local Σ Γ)
+    (correct : All (fun i => direct_mode_contract (Σ := Σ) Γ i.1 i.2) inputs) :
+  direct_runtime_correct (Σ := Σ) Γ (Ast.mkApps head (map fst inputs))
+    (direct_graded_data declarations valid_instance head inputs).
+Proof.
+  destruct head; cbn [direct_graded_data];
+    try solve [exists None; split; [apply hasdef_ret|exact I]].
+  - destruct (@direct_signature_lookup declarations signatures ind) as [[rmd rid]|] eqn:lookup;
+      [|exists None; split; [apply hasdef_ret|exact I]].
+    destruct (valid_instance rmd.(signature_universes) u) eqn:valid;
+      [|exists None; split; [apply hasdef_ret|exact I]].
+    destruct (@direct_signature_reflection cf Σ declarations signatures translated _ _ _ lookup)
+      as [md [id [declared [-> ->]]]].
+    apply valid_instance_spec in valid.
+    pose proof (boundary := (conv_boundary_ind_telescope (wfΣ := wfΣ) wfΓ declared valid).1).
+    assert (wfΔ : wf_local Σ (Γ ,,, List.rev (subst_telescope [] 0 (List.rev (ind_telescope md id u))))).
+    { now rw subst_telescope_empty List.rev_involutive. }
+    destruct (direct_graded_arguments_correct wfΣ MZero _ _ [] inputs wfΔ correct)
+      as [[[]|] [computed sound]].
+    + destruct sound as [[args [typed erased]]]. rw subst_telescope_empty in typed.
+      exists (Some (Ast.tSort (subst_instance_sort u id.(ind_sort)))). split.
+      * eapply direct_bind_some; [|apply hasdef_ret].
+        rw direct_signature_telescope_trans. exact computed.
+      * apply sq. exists (tInd ind u args), (tSort (subst_instance_sort u id.(ind_sort))).
+        split; [split|].
+        -- exact (graded_ind Σ Γ MMany ind u args md id wfΓ declared valid typed.1).
+        -- cbn [trans]. now rw erased.
+        -- reflexivity.
+    + exists None. split; [|exact I]. apply direct_bind_none.
+      rw direct_signature_telescope_trans. exact computed.
+  - destruct (template_inductive declarations ind) as [[rmd rid]|] eqn:lookup;
+      [|exists None; split; [apply hasdef_ret|exact I]].
+    destruct (direct_inductive_lookup translated _ _ _ lookup)
+      as [md [id [[declared block] body]]].
+    rw (template_translated_inductive_constructors _ _ _ _ _ _ body) nth_error_map.
+    destruct (nth_error id.(ind_ctors) idx) as [cd|] eqn:selected;
+      [|exists None; split; [apply hasdef_ret|exact I]].
+    assert (ctor : declared_constructor Σ (ind, idx) md id cd) by now split.
+    assert (sort_eq : rid.(E.ind_sort) = id.(ind_sort)).
+    { unfold trans_one_ind_body in body. destruct id.(ind_kelim); inversion body. reflexivity. }
+    rw sort_eq (direct_translated_universes _ _ _ block).
+    destruct (valid_instance md.(ind_universes) u) eqn:valid;
+      [|exists None; split; [apply hasdef_ret|exact I]].
+    apply valid_instance_spec in valid.
+    pose proof (boundary := conv_boundary_cstr_telescope (wfΣ := wfΣ) wfΓ ctor valid).
+    assert (wfΔ : wf_local Σ (Γ ,,, List.rev (subst_telescope [] 0 (List.rev (cstr_telescope ind md cd u))))).
+    { now rw subst_telescope_empty List.rev_involutive. }
+    destruct (direct_graded_arguments_correct wfΣ (constructor_mode id) _ _ [] inputs wfΔ correct)
+      as [[[]|] [computed sound]].
+    + destruct sound as [[args [typed erased]]]. rw subst_telescope_empty in typed.
+      eexists (Some _). split.
+      * eapply direct_bind_some; [|apply hasdef_ret].
+        rw (template_constructor_telescope_trans ind md cd rmd u block valid). exact computed.
+      * apply sq. exists (tConstruct ind idx u args), (cstr_node_type ind md cd u args).
+        split; [split|].
+        -- exact (graded_constructor wfΣ Γ MMany ind idx u args md id cd wfΓ ctor valid typed).
+        -- cbn [trans]. now rw erased.
+        -- rw (template_constructor_telescope_trans ind md cd rmd u block valid).
+           rw direct_telescope_trans -erased.
+           symmetry. exact (direct_constructor_result_trans ind u md rmd cd args block valid).
+    + exists None. split; [|exact I]. apply direct_bind_none.
+      rw (template_constructor_telescope_trans ind md cd rmd u block valid). exact computed.
+Qed.
+End Data.
