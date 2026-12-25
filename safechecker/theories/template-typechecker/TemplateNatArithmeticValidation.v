@@ -13,7 +13,7 @@ From Partial Require Import Util Partial.
 Local Open Scope type_scope.
 
 Definition arithmetic_raw_binder : aname :=
- {| binder_name := nAnon; binder_relevance := Relevant |}.
+ mkBindAnn nAnon Relevant.
 Definition arithmetic_raw_nat (ind : inductive) := Ast.tInd ind [].
 Definition arithmetic_raw_binary_type ind :=
  Ast.tProd arithmetic_raw_binder (arithmetic_raw_nat ind)

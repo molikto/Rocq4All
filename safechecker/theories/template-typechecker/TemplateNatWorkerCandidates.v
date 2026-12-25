@@ -16,7 +16,7 @@ Definition arithmetic_worker_entry_candidate (ind boolean : inductive)
  let nat := Ast.tInd ind [] in
  let bool := Ast.tInd boolean [] in
  let relevant := arithmetic_raw_binder in
- let irrelevant := {| binder_name := nAnon; binder_relevance := Irrelevant |} in
+ let irrelevant := mkBindAnn nAnon Irrelevant in
  let true_bit := Ast.tConstruct boolean 1 [] in
  let not := fun P => Ast.mkApps (constant "[""Not""]@0") [P] in
  let equal := fun bit => Ast.mkApps

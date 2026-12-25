@@ -37,7 +37,7 @@ Definition arithmetic_bit_equality_candidate ind :=
 Definition arithmetic_bit_entry_proposal declarations ind boolean operation function : option arithmetic_bit_entry_input :=
  let constant := fun name => Ast.tConst (ind.(inductive_mind).1,name) [] in
  let nat := Ast.tInd ind [] in
- let irrelevant := {| binder_name := nAnon; binder_relevance := Irrelevant |} in
+ let irrelevant := mkBindAnn nAnon Irrelevant in
  match arithmetic_candidate_constant_body declarations (constant (arithmetic_bit_public_name operation)) with
  | Some code =>
    let '(_,outer_arguments) := AstUtils.decompose_app code in

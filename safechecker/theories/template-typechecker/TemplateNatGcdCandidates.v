@@ -66,7 +66,7 @@ Definition arithmetic_gcd_eager_candidate declarations boolean function : option
 Definition arithmetic_gcd_entry_proposal declarations ind boolean function : option arithmetic_gcd_entry_input :=
  let constant := fun name => Ast.tConst (ind.(inductive_mind).1,name) [] in
  let nat := Ast.tInd ind [] in
- let irrelevant := {| binder_name := nAnon; binder_relevance := Irrelevant |} in
+ let irrelevant := mkBindAnn nAnon Irrelevant in
  match arithmetic_candidate_constant_body declarations function with
  | Some (Ast.tLambda _ _ (Ast.tLambda _ _ body)) =>
    let '(unary,arguments) := AstUtils.decompose_app body in

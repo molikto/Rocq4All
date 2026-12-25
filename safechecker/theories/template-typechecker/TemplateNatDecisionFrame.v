@@ -14,7 +14,7 @@ Definition arithmetic_record_decision_frame (ind boolean : inductive) : Ast.term
  let nat := Ast.tInd ind [] in
  let bool := Ast.tInd boolean [] in
  let relevant := arithmetic_raw_binder in
- let irrelevant := {| binder_name := nAnon; binder_relevance := Irrelevant |} in
+ let irrelevant := mkBindAnn nAnon Irrelevant in
  let false_bit := Ast.tConstruct boolean 0 [] in
  let true_bit := Ast.tConstruct boolean 1 [] in
  let eq := mkInd (named "[""Eq""]@0") 0 in
