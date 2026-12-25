@@ -246,7 +246,7 @@ Lemma product_head_sound Γ' na A B nb A' B' r :
  comparison_sound (Σ := Σ) Γ' (Ast.tProd na A B) (Ast.tProd nb A' B') r.
 Proof.
  unfold Untyped.head_step. intros execution same Γ t u -> et eu X Y left right. subst r.
- destruct (eqb na.(binder_relevance) nb.(binder_relevance)) eqn:names;
+ destruct (eqb (binder_key na) (binder_key nb)) eqn:names;
    [apply eqb_eq in names|apply under_ret_inv in execution; discriminate execution].
  apply under_and_then_true in execution as [domains codomains].
  apply under_conv_true in domains, codomains.

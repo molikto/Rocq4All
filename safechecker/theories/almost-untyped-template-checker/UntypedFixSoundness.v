@@ -72,15 +72,15 @@ Local Abbreviation under := (returns_under declarations universes (sound_request
 
 Local Abbreviation typeCheck d e :=
  (if Nat.eqb d.(TemplateBasicAst.rarg) e.(TemplateBasicAst.rarg) &&
-     eqb d.(TemplateBasicAst.dname).(binder_relevance) e.(TemplateBasicAst.dname).(binder_relevance)
+     eqb (binder_key d.(TemplateBasicAst.dname)) (binder_key e.(TemplateBasicAst.dname))
   then Untyped.conv d.(TemplateBasicAst.dtype) e.(TemplateBasicAst.dtype) else Untyped.pure (Some false)).
 
 (** The types, with the metadata the checker equates. *)
 Lemma block_types Γ : forall ds es,
  Forall2 (fun d e => under (if Nat.eqb (template_erased_definition d).(TemplateBasicAst.rarg)
      (template_erased_definition e).(TemplateBasicAst.rarg) &&
-     eqb (template_erased_definition d).(TemplateBasicAst.dname).(binder_relevance)
-       (template_erased_definition e).(TemplateBasicAst.dname).(binder_relevance)
+     eqb (binder_key (template_erased_definition d).(TemplateBasicAst.dname))
+       (binder_key (template_erased_definition e).(TemplateBasicAst.dname))
    then Untyped.conv (trans_local Γ) (template_erased_definition d).(TemplateBasicAst.dtype)
      (template_erased_definition e).(TemplateBasicAst.dtype)
    else Untyped.pure (Some false)) (Some true)) ds es ->
@@ -98,7 +98,7 @@ Proof.
    destruct (ih typedL' typedR') as [tail].
    cbn [template_erased_definition TemplateBasicAst.rarg TemplateBasicAst.dname TemplateBasicAst.dtype] in check.
    destruct (Nat.eqb d.(rarg) e.(rarg)) eqn:rargs; [|apply under_ret_inv in check; discriminate check].
-   destruct (eqb d.(dname).(binder_relevance) e.(dname).(binder_relevance)) eqn:names;
+   destruct (eqb (binder_key d.(dname)) (binder_key e.(dname))) eqn:names;
      [|apply under_ret_inv in check; discriminate check].
    cbn [andb] in check. apply under_conv_true in check. cbn [sound_request] in check.
    apply Nat.eqb_eq in rargs. apply ReflectEq.eqb_eq in names.
