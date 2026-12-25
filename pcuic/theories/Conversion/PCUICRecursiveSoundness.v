@@ -14,7 +14,7 @@ Import ComputationalSoundness.
 Lemma runtime_value_stops E t : runtime_value t -> code_step E t = None.
 Proof.
   intros [| |x [m [i [args [n [fn [-> [eq len]]]]]]]|]; try reflexivity.
-  - exact (short_fix_done E m i args n fn eq len).
+  - exact (short_fix_done [] E m i args n fn eq len).
   - apply cofix_done.
 Qed.
 
@@ -88,7 +88,7 @@ Lemma machine_trace fuel {t T} :
 Proof.
   induction fuel as [|n ih] in t |- *; intros obs typed.
   - exists t. exact (dn_red_refl Σ [] t, eq_refl).
-  - unfold execute. cbn [run_code].
+  - unfold execute. rewrite run_code_S.
     destruct (code_step (compile_globals Σ) (erase_runtime Σ t)) as [v|] eqn:step.
     + destruct (machine_reflection obs typed step) as [u [h [tu ->]]].
       destruct (ih u obs tu) as [w [red e]]. exists w. exact (dn_red_step Σ [] t u w h red, e).
@@ -127,7 +127,7 @@ Proof.
     destruct (observed_next wfΣ hNorm hInj globals obs typed h1) as [step ok].
     pose proof (graded_whred1 wfΣ hNorm hInj globals step ok eq_refl typed).1 as tu.
     destruct (IHh2 eq_refl Ty obs tu) as [n follow].
-    exists (S n). intro more. unfold execute. cbn [Nat.add run_code].
+    exists (S n). intro more. unfold execute. cbn [Nat.add]. rewrite run_code_S.
     rewrite (simulate_observed_step wfΣ hNorm hInj globals obs typed h1).
     exact (follow more).
 Qed.
@@ -145,7 +145,7 @@ Proof.
   pose proof (erased_result obs tu val) as v.
   exists u, n. repeat first [exact trace|exact tu|exact conv|exact val|exact v|split].
   intro more. rewrite follow. unfold execute. destruct more; [reflexivity|].
-  cbn [run_code]. now rewrite (runtime_value_stops _ _ v).
+  rewrite run_code_S. now rewrite (runtime_value_stops _ _ v).
 Qed.
 
 (** The constructor tag and all retained parameters and fields match.

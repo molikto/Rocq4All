@@ -17,6 +17,22 @@ Local Definition succ a := tConstruct ind 1 [] [a].
 Local Definition env := (Predecessor.env MMany).1.
 Local Definition call f a := tApp anon s s nr_Nat nr_Nat f a.
 
+(** The younger definition refers past a static slot to the oldest one.
+    Lookup must shift the reference before the next step. *)
+Local Definition locals x :=
+  [vdef anon s (tRel 1) nr_Nat; vdef zero s x nr_Nat; vdef anon s z nr_Nat].
+
+Example hidden_local x :
+  compile_locals env (locals x) = [Some (tRel 1); None; Some z].
+Proof. reflexivity. Qed.
+
+Example skip_static_local x :
+  local_step [] (compile_locals env (locals x)) (tRel 0) = Some (tRel 2) /\
+  local_step [] (compile_locals env (locals x)) (tRel 1) = None /\
+  run_local [] (compile_locals env (locals x)) 2 (tRel 0) = z.
+Proof. repeat split; reflexivity. Qed.
+
+
 Example hidden_payload x y :
   erase_runtime (Predecessor.env MZero).1 (succ x) =
   erase_runtime (Predecessor.env MZero).1 (succ y).

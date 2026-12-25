@@ -52,12 +52,12 @@ Proof.
     destruct (beta_binders wfΣ hNorm hInj ht) as [_ [grade sort]].
     cbn [usage at_grade runtime_usage runtime_usage_in] in use.
     cbn [erase_runtime]. rewrite <- sort, path in use |- *.
-    apply Bool.andb_true_iff in use as [body _]. cbn [code_step].
+    apply Bool.andb_true_iff in use as [body _]. cbn [code_step local_step].
     rewrite grade. f_equal. symmetry. exact (erase_one Σ _ _ _ [] body).
-  - apply Bool.andb_true_iff in use as [_ body]. cbn [erase_runtime code_step].
+  - apply Bool.andb_true_iff in use as [_ body]. cbn [erase_runtime code_step local_step].
     f_equal. symmetry. exact (erase_one Σ _ _ _ [] body).
   - destruct i; discriminate.
-  - cbn [erase_runtime code_step]. rewrite erase_instance.
+  - cbn [erase_runtime code_step local_step]. rewrite erase_instance.
     eapply (compiled_constant wfΣ); eassumption.
   - apply Bool.negb_true_iff in path.
     match goal with hb : nth_error brs k = Some br |- _ =>
@@ -104,7 +104,7 @@ Proof.
     { destruct domain as [core|obs].
       - left. cbn [core_term] in core. rewrite !Bool.andb_true_iff in core. exact (proj2 (proj1 core)).
       - right. exact (observe_app wfΣ hNorm hInj obs ht).2. }
-    cbn [erase_runtime]. rewrite ns. cbn [code_step].
+    cbn [erase_runtime]. rewrite ns. cbn [code_step local_step].
     now rewrite (IHh sub eq_refl _ df (annotated_app_head ht, uf)).
   - apply Bool.andb_true_iff in path as [ns sub]. apply Bool.negb_true_iff in ns.
     pose proof use as whole.
@@ -118,9 +118,9 @@ Proof.
       - left. cbn [core_term] in core. rewrite !Bool.andb_true_iff in core.
         exact (proj2 (proj1 (proj1 core))).
       - right. exact (observe_case wfΣ hNorm hInj obs (ht, whole)).2.1. }
-    cbn [code_step]. now rewrite (IHh sub eq_refl _ dc (hc, uc)).
+    cbn [code_step local_step]. now rewrite (IHh sub eq_refl _ dc (hc, uc)).
   - destruct (observe_projection wfΣ (ht, use)) as [oc tc].
-    cbn [erase_runtime code_step]. now rewrite (IHh path eq_refl _ (inr oc) tc).
+    cbn [erase_runtime code_step local_step]. now rewrite (IHh path eq_refl _ (inr oc) tc).
 Qed.
 
 (** Any step in the upstream relation suffices. *)
@@ -187,7 +187,7 @@ Theorem run_code_exact fuel {t T} :
     erase_runtime Σ (run_head Σ fuel t).
 Proof.
   induction fuel as [|n ih] in t |- *; intros core typed; [reflexivity|].
-  cbn [run_code run_head]. rewrite (code_step_exact core typed).
+  rewrite run_code_S. cbn [run_head]. rewrite (code_step_exact core typed).
   destruct (head_step_spec wfΣ env hNorm hInj globals core typed)
     as [[_ done]|[u [e [_ [cu tu]]]]].
   - now rewrite done.
@@ -212,7 +212,7 @@ Proof.
     pose proof (core_step wfΣ env _ step ok typed.2 core) as cu.
     pose proof (graded_whred1 wfΣ hNorm hInj globals step ok eq_refl typed).1 as tu.
     destruct (IHh2 eq_refl cu Ty tu) as [n [source target]].
-    exists (S n). cbn [run_head run_code].
+    exists (S n). rewrite run_code_S. cbn [run_head].
     rewrite (computes_runtime wfΣ _ step ok eq_refl core), (erase_whred1 core typed step).
     exact (source, target).
 Qed.

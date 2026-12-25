@@ -49,7 +49,7 @@ Proof.
   pose proof (observed_preservation wfΣ hNorm hInj globals obs typed red).1 as tv.
   pose proof (erased_result wfΣ hNorm hInj obs tv val) as hv.
   exists n. intro more. rewrite follow. destruct more; [reflexivity|].
-  unfold execute. cbn [run_code]. now rewrite (runtime_value_stops _ _ hv).
+  unfold execute. rewrite run_code_S. now rewrite (runtime_value_stops _ _ hv).
 Qed.
 
 Theorem result_noninterference {t T u U v w} :
