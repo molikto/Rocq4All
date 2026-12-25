@@ -1,5 +1,5 @@
 (* Distributed under the terms of the MIT license. *)
-(** Validate ordinary constant declarations in dependency order. The
+(** Validate constants and inductive blocks in dependency order. The
     annotated body used for global typing is also the body whose usage
     we check. No choice of annotations from a prior static run is needed. *)
 From MetaRocq.Utils Require Import utils PartialFixpoint.
@@ -12,7 +12,9 @@ From MetaRocq.PCUIC.Conversion Require Import PCUICNormalCertificate
 From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate TemplateEnvWalk.
 From MetaRocq.SafeChecker Require Import TemplateConversion TemplateConversionPartial
   TemplateConversionTwoContexts TemplateConversionFoundations TemplateConversionBackend
-  TemplateDirectConversionModel TemplateDirectCheck TemplateDirectEnvCheck TemplateDirectGradedStatic TemplateDirectGraded.
+  TemplateDirectConversionModel TemplateDirectCheck TemplateDirectEnvCheck TemplateDirectGradedStatic
+  TemplateDirectGraded TemplateDirectGradedBlock TemplateDirectInductive
+  TemplateDirectInductiveCorrectness TemplateDirectCheckEliminations.
 From Partial Require Import Util Partial.
 From Stdlib Require Import ssreflect ssrbool.
 Set Default Goal Selector "!".
@@ -108,6 +110,47 @@ Proof.
 Qed.
 End Declaration.
 
+From MetaRocq.PCUIC Require Import PCUICPositivityDefault.
+
+(** Use the upstream staged arity, positivity and constructor checks.
+    Fixpoint bodies in the block are still unsupported. *)
+Definition graded_staged_guard : direct_staged_guard := fun _ _ _ _ _ _ _ => false.
+
+Definition direct_graded_block sprop env kn raw :=
+  let* checked := direct_inductive sprop graded_staged_guard env kn raw in
+  p_ret (if graded_block_equal raw checked && graded_block_fields checked
+         then Some tt else None).
+
+Lemma direct_graded_block_correct {cf : checker_flags} {gc : GuardChecker}
+    {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+    (resources : direct_kernel_assumptions) (Σ : global_env_ext) decls
+    (wfΣ : wf Σ) (translated : trans_global_decls Σ.1.(PCUICEnvironment.declarations) = Some decls)
+    {retro : RetroknowledgeWellformed Σ} kn raw (own : raw.(E.ind_universes) = Σ.2) :
+  exists result, direct_graded_block use_sprop (direct_raw_ext Σ decls) kn raw ↦ result /\
+    match result with
+    | None => True
+    | Some _ => ∥ ∑ m, on_inductive (lift_typing typing) Σ kn m *
+        (trans_minductive_body kn m = Some raw) * (m.(ind_universes) = Σ.2) *
+        (forall env, check_declaration_usage env (InductiveDecl m) = true) ∥
+    end.
+Proof.
+  assert (staged : direct_inductive_resources graded_staged_guard).
+  { destruct resources as [inj norm compare].
+    constructor; [exact inj|exact norm|exact compare|].
+    intros. apply direct_reject_recursive_guard_spec. }
+  unfold direct_graded_block.
+  destruct (direct_inductive_sound graded_staged_guard staged Σ decls wfΣ translated kn raw own)
+    as [[checked|] [run good]].
+  2: { exists None. split; [now apply direct_bind_none|exact I]. }
+  eexists. split; [eapply direct_bind_some; [exact run|apply hasdef_ret]|].
+  destruct (graded_block_equal raw checked && graded_block_fields checked) eqn:ok; [|exact I].
+  apply Bool.andb_true_iff in ok as [same fields].
+  apply graded_block_equal_spec in same. subst checked.
+  destruct good as [[md [[[formed erased] universes] _]]].
+  apply sq. exists md. split; [exact ((formed, erased), universes)|].
+  intro env. exact (graded_block_fields_sound env kn md raw erased fields).
+Qed.
+
 (** Each step reads exactly the previously checked suffix. It cannot
     refer to itself or to a newer declaration. *)
 Section Algorithm.
@@ -127,6 +170,11 @@ Definition direct_graded_step (decls : E.global_declarations) kn (raw : E.global
           (template_environment_universes constraints retro (template_summary_of decls))
           (direct_sortb sprop levels) (direct_instanceb levels constraints) c
       else p_ret None
+    | E.InductiveDecl m, _ =>
+      let u := m.(E.ind_universes) in
+      if on_udecl_dec univs u then
+        direct_graded_block sprop (direct_prefix univs retro decls, u) kn m
+      else p_ret None
     | _, _ => p_ret None
     end
   else p_ret None.
@@ -145,10 +193,9 @@ Definition direct_graded_environment sprop (raw : E.global_env) :=
   else p_ret None.
 
 Section Environment.
-Context {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
-  {pst : PositivityStable} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
-  {guard : direct_environment_guard} {check_ind : direct_inductive_worker}
-  (resources : direct_environment_resources guard check_ind)
+Context {cf : checker_flags} {gc : GuardChecker}
+  {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+  (resources : direct_kernel_assumptions)
   (univs : ContextSet.t) (retro : MetaRocq.Common.Environment.Retroknowledge.t).
 
 Local Abbreviation prefix ds := (mk_global_env univs ds retro).
@@ -169,16 +216,36 @@ Proof.
   destruct (direct_freshb kn decls) eqn:fresh;
     [|exists None; split; [apply hasdef_ret|exact I]].
   apply (direct_freshb_spec _ _ _ translated) in fresh.
-  destruct raw as [c|]; [|exists None; split; [apply hasdef_ret|exact I]].
+  destruct raw as [c|m].
+  2: { destruct (on_udecl_dec univs m.(E.ind_universes)) as [udecl|bad];
+         [|exists None; split; [apply hasdef_ret|exact I]].
+       pose (Σ := (prefix ds, m.(E.ind_universes)) : global_env_ext).
+       assert (wfΣ : wf Σ) by exact wfds.1.
+       pose proof (retroI := retroknowledge_wellformed_of_env Σ hretro).
+       destruct (direct_graded_block_correct resources Σ decls wfΣ translated kn m eq_refl)
+         as [[[]|] [computed sound]].
+       2: { exists None. split; [exact computed|exact I]. }
+       exists (Some tt). split; [exact computed|].
+       destruct sound as [[md [[[typed erased] equal] used]]].
+       assert (head : on_global_decls_data (lift_typing typing) univs retro ds kn (InductiveDecl md)).
+       { refine {| kn_fresh := fresh; on_udecl_udecl := _; on_global_decl_d := _ |}.
+         - cbn. rw equal. exact udecl.
+         - cbn. rw equal. exact typed. }
+       assert (extended : wf (add_global_decl (prefix ds) (kn, InductiveDecl md))).
+       { destruct wfΣ as [universes tail]. split; [exact universes|]. constructor; assumption. }
+       apply sq. exists (InductiveDecl md). split; [split|].
+       - exact (graded_wf_add wfds extended (used _)).
+       - cbn [trans_global_decl]. now rw erased.
+       - apply (retroknowledge_wellformed_cons _ _ _ _ _ hretro). intros tag cdecl _ e. discriminate e. }
   destruct (direct_registered_tags retro kn) eqn:registered;
     [|exists None; split; [apply hasdef_ret|exact I]].
   destruct (on_udecl_dec univs c.(E.cst_universes)) as [udecl|bad];
     [|exists None; split; [apply hasdef_ret|exact I]].
   pose (Σ := (prefix ds, c.(E.cst_universes)) : global_env_ext).
   assert (wfΣ : wf Σ) by exact wfds.1.
-  destruct (resources.(direct_env_injectivity) _ wfΣ) as [hInj].
-  destruct (resources.(direct_env_normalization) _ wfΣ) as [hNorm].
-  destruct (resources.(direct_env_comparison) _ wfΣ) as [hComparison].
+  destruct (resources.(kernel_injectivity) _ wfΣ) as [hInj].
+  destruct (resources.(kernel_normalization) _ wfΣ) as [hNorm].
+  destruct (resources.(kernel_comparison) _ wfΣ) as [hComparison].
   pose proof (retroI := retroknowledge_wellformed_of_env Σ hretro).
   rw (TemplateConversionEnvironment.template_summary_translated _ _ translated).
   destruct (direct_graded_constant_correct (Σ := Σ) wfΣ hInj
@@ -232,9 +299,9 @@ Qed.
 End Environment.
 
 Theorem direct_graded_environment_correct
-    {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
-    {pst : PositivityStable} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
-    {guard check_ind} (resources : direct_environment_resources guard check_ind) raw :
+    {cf : checker_flags} {gc : GuardChecker}
+    {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+    (resources : direct_kernel_assumptions) raw :
   exists result, direct_graded_environment use_sprop raw ↦ result /\
     match result with
     | None => True
@@ -276,9 +343,9 @@ Definition direct_program_witness {cf : checker_flags} {gc : GuardChecker}
       machine_safe (Σ := (env, Monomorphic_ctx)) t T (execute env fuel t)).
 
 Theorem direct_graded_program_correct
-    {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
-    {pst : PositivityStable} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
-    {guard check_ind} (resources : direct_environment_resources guard check_ind) raw input :
+    {cf : checker_flags} {gc : GuardChecker}
+    {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+    (resources : direct_kernel_assumptions) raw input :
   exists result, direct_graded_program use_sprop raw input ↦ result /\
     match result with
     | None => True
@@ -291,9 +358,9 @@ Proof.
   destruct spec as [[env [[[wfenv globals] translated] hretro]]].
   pose (Σ := (env, Monomorphic_ctx) : global_env_ext).
   assert (wfΣ : wf Σ) by exact wfenv.
-  destruct (resources.(direct_env_injectivity) _ wfΣ) as [hInj].
-  destruct (resources.(direct_env_normalization) _ wfΣ) as [hNorm].
-  destruct (resources.(direct_env_comparison) _ wfΣ) as [hComparison].
+  destruct (resources.(kernel_injectivity) _ wfΣ) as [hInj].
+  destruct (resources.(kernel_normalization) _ wfΣ) as [hNorm].
+  destruct (resources.(kernel_comparison) _ wfΣ) as [hComparison].
   pose proof (retroI := retroknowledge_wellformed_of_env Σ hretro).
   pose proof (original := translated). unfold trans_global_env in translated.
   destruct (trans_global_decls env.(PCUICEnvironment.declarations)) as [ds|] eqn:decls;
@@ -316,9 +383,12 @@ Proof.
   - exists None. split; [eapply direct_bind_some; [exact run|exact computed]|exact I].
 Qed.
 
-Definition direct_graded_program_domain {gc : GuardChecker} {pc : PositivityCriterion}
-    {pst : PositivityStable} sprop guard check_ind raw input
-    (certificate : direct_environment_certificate sprop guard check_ind) :
+Inductive graded_kernel_certificate {gc : GuardChecker} sprop : Prop :=
+| certify_graded_kernel {cf : checker_flags} {gcc : PCUICGuardSpecification.GuardCheckerCorrect} :
+    sprop = use_sprop -> direct_kernel_assumptions -> graded_kernel_certificate sprop.
+
+Definition direct_graded_program_domain {gc : GuardChecker} sprop raw input
+    (certificate : graded_kernel_certificate sprop) :
   defined (direct_graded_program sprop raw input).
 Proof.
   destruct certificate as [cf gcc -> resources].
@@ -326,16 +396,14 @@ Proof.
   exact domain.
 Qed.
 
-Definition check_template_graded_program {gc : GuardChecker} {pc : PositivityCriterion}
-    {pst : PositivityStable} sprop guard check_ind raw input
-    (certificate : direct_environment_certificate sprop guard check_ind) :=
+Definition check_template_graded_program {gc : GuardChecker} sprop raw input
+    (certificate : graded_kernel_certificate sprop) :=
   value (direct_graded_program sprop raw input)
-    (direct_graded_program_domain sprop guard check_ind raw input certificate).
+    (direct_graded_program_domain sprop raw input certificate).
 
-Theorem check_template_graded_program_sound {gc : GuardChecker} {pc : PositivityCriterion}
-    {pst : PositivityStable} sprop guard check_ind raw input certificate A :
-  check_template_graded_program sprop guard check_ind raw input certificate = Some A ->
-  ∥ ∑ cf : checker_flags, @direct_program_witness cf gc pc raw input A ∥.
+Theorem check_template_graded_program_sound {gc : GuardChecker} sprop raw input certificate A :
+  check_template_graded_program sprop raw input certificate = Some A ->
+  ∥ ∑ cf : checker_flags, @direct_program_witness cf gc pcuic_positivity_criterion raw input A ∥.
 Proof.
   intro accepted. pose proof (computed := proj2 (hasdef_equiv _ _ _) accepted).
   destruct certificate as [cf gcc -> resources].

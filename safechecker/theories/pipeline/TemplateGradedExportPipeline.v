@@ -5,7 +5,7 @@
 From Partial Require Import Util Partial.
 From MetaRocq.Utils Require Import utils bytestring.
 From MetaRocq.Common Require Import config BasicAst Kernames.
-From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICPositivityDefault.
 From MetaRocq.Template Require Ast.
 From MetaRocq.SafeChecker Require Import TemplateDirectEnvCheck TemplateDirectGradedEnv
   TemplateExportPipeline.
@@ -34,14 +34,13 @@ Definition run_graded_main sprop source : partial checker_outcome :=
     end
   end.
 
-Theorem run_graded_main_sound {gc : GuardChecker} {pc : PositivityCriterion}
-    {pst : PositivityStable} sprop guard check_ind
-    (certificate : direct_environment_certificate sprop guard check_ind) source out :
+Theorem run_graded_main_sound {gc : GuardChecker} sprop
+    (certificate : graded_kernel_certificate sprop) source out :
   run_graded_main sprop source ↦ CheckAccepted out ->
   out = source /\
   exists raw input A, ExportJsonEnv.parse_env source = Some raw /\
     graded_entry raw = Some input /\
-    ∥ ∑ cf : checker_flags, @direct_program_witness cf gc pc raw input A ∥.
+    ∥ ∑ cf : checker_flags, @direct_program_witness cf gc pcuic_positivity_criterion raw input A ∥.
 Proof.
   unfold run_graded_main.
   destruct (ExportJsonEnv.parse_env source) as [raw|] eqn:parsed;
@@ -52,17 +51,16 @@ Proof.
     apply hasdef_ret_inv in returned; [|discriminate].
   injection returned as same. split; [now symmetry|].
   exists raw, input, A. split; [reflexivity|]. split; [exact entry|].
-  eapply (check_template_graded_program_sound _ _ _ _ _ certificate).
+  eapply (check_template_graded_program_sound _ _ _ certificate).
   apply (proj1 (hasdef_equiv _ _ _)). exact run.
 Qed.
 
-Theorem run_graded_main_total {gc : GuardChecker} {pc : PositivityCriterion}
-    {pst : PositivityStable} sprop guard check_ind
-    (certificate : direct_environment_certificate sprop guard check_ind) source :
+Theorem run_graded_main_total {gc : GuardChecker} sprop
+    (certificate : graded_kernel_certificate sprop) source :
   defined (run_graded_main sprop source).
 Proof.
   unfold run_graded_main.
   destruct (ExportJsonEnv.parse_env source) as [raw|]; [|exact I].
   destruct (graded_entry raw) as [input|]; [|exact I].
-  exists (direct_graded_program_domain _ _ _ raw input certificate). exact I.
+  exists (direct_graded_program_domain _ raw input certificate). exact I.
 Qed.
