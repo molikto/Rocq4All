@@ -593,7 +593,7 @@ Definition export_tests : list (string * string * string * string) :=
         SortMonomorphisationTests.quoted_three_qualities.1)]).
 
 From MetaRocq.SafeChecker.GuardChecker Require TemplateNestedStructuralGuard TemplateDirectListGuard TemplateMixedGuard.
-From MetaRocq.SafeChecker Require TemplateConversionDeltaHeights TemplateGradedExportPipeline.
+From MetaRocq.SafeChecker Require TemplateConversionDeltaHeights TemplateGradedElimGuard.
 
 Set Extraction Output Directory "extracted".
 (* [Driver.streamed_main] (proved equal to [TemplateNestedExportPipeline.run_unified_main]),
@@ -614,7 +614,7 @@ Separate Extraction DeclarationIndexExtract.indexed_positivity_rank
   LeanCompactTable.tbl_find LeanCompactExpr.cs_init LeanCompactExpr.cx_step
   LeanCompactParse.compact_parse
   TemplateStaged.signature_no_variance TemplateStaged.staged_mask_completed
-  TemplateGradedExportPipeline.run_graded_main
+  TemplateGradedElimGuard.run_graded_elim
   streamed_main incremental_main incremental_verdict incremental_ln_verdict template_first_translate template_first_translation_program TemplateNestedExportPipeline.run_unified_main executable_template_guard executable_guard_for
   template_first_check template_first_check_with_guard
   ImportUnified.reprint ImportUnified.detect_dialect

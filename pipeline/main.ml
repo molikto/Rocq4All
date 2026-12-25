@@ -3,7 +3,8 @@
                  [--back FILE] [--reprint] [--incremental [--ln] | --template-first | --runtime] INPUT [OUTPUT]
    With --runtime, check constants and inductive blocks in dependency order, then
    check the last constant as a runtime entry with an empty universe
-   instance. See TemplateGradedExportPipeline.run_graded_main_sound.
+   instance. Runtime mode uses ElimGuard for recursive blocks.
+   See TemplateGradedElimGuard.graded_elim_sound.
    Otherwise the checker reads INPUT, an environment file of the rocq4all dialect of the
    lean4export NDJSON format (export/FORMAT.md) or a Lean export of
    lean4export 3.1 (the dialect is detected from the meta line; --rocq or
@@ -162,7 +163,7 @@ let run o input output =
   let sprop = o.prop <> Some true in
   if o.runtime then begin
     if source = Some ImportUnified.DLean then declined "runtime checking requires a rocq4all export";
-    match execute (TemplateGradedExportPipeline.run_graded_main sprop s) with
+    match execute (TemplateGradedElimGuard.run_graded_elim sprop s) with
     | CheckAccepted _ -> verdict "ACCEPT" 0
     | CheckRejected ->
       prerr_endline "runtime check failed (unsupported declaration, term or usage violation)";

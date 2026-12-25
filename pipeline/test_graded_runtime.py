@@ -201,6 +201,45 @@ def main(checker, corpus=None):
         case["branches"].pop()
         check(data, "REJECT", "--runtime")
 
+        # A dependent eliminator and a separate data entry that copies S O.
+        data = [json.loads(line) for line in
+                (fixtures / "nat_eliminator.ndjson").read_text().splitlines()]
+        check(data, "ACCEPT")
+        check(data, "ACCEPT", "--runtime")
+        entry = next(i for i, row in enumerate(data) if "rconst" in row)
+        recursor = data[:entry + 1]
+        check(recursor, "ACCEPT", "--runtime")
+        fix = next(row["fix"] for row in recursor if "fix" in row)
+        fix["idx"] = 1
+        check(recursor, "REJECT", "--runtime")
+        fix["idx"] = 0
+        definition = fix["defs"][0]
+        definition["rarg"] = 0
+        check(recursor, "REJECT", "--runtime")
+        definition["rarg"] = 3
+
+        # Replace the base case z : P O by self P z step O. It is still
+        # well typed, but recurses on O forever. The ordinary compatibility
+        # mode permits this shape. ElimGuard must reject the whole block.
+        pos = next(i for i, row in enumerate(recursor) if "case" in row)
+        case = recursor[pos]["case"]
+        for row in recursor[pos:]:
+            if "ie" in row:
+                row["ie"] += 4
+            if "lam" in row:
+                row["lam"]["body"] += 4
+        definition["body"] += 4
+        recursor[-1]["rconst"]["body"] += 4
+        case["branches"][0]["body"] = 36
+        recursor[pos:pos] = [
+            {"ie": 33, "app": {"fn": 12, "arg": 11}},
+            {"ie": 34, "app": {"fn": 33, "arg": 10}},
+            {"ie": 35, "app": {"fn": 34, "arg": 3}},
+            {"ie": 36, "app": {"fn": 35, "arg": 8}},
+        ]
+        check(recursor, "ACCEPT")
+        check(recursor, "REJECT", "--runtime")
+
         # Both the selected field and the input record must be retained.
         for field in ("zero", "many"):
             for record in ("zero", "many"):
@@ -236,6 +275,9 @@ def main(checker, corpus=None):
             # runnable even when the full pipeline corpus has not been built.
             for name, mode, expected in (
                 ("graded_nat", "--sprop", "ACCEPT"),
+                ("fix_shape", "--sprop", "REJECT"),
+                ("fix_bad_rarg", "--sprop", "REJECT"),
+                ("add", "--sprop", "REJECT"),
                 ("native_case_zero", "--sprop", "ACCEPT"),
                 ("native_case_succ", "--sprop", "ACCEPT"),
                 ("native_case_wrong", "--sprop", "REJECT"),
