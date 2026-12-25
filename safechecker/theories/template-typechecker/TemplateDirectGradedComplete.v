@@ -24,7 +24,8 @@ From MetaRocq.SafeChecker Require Import TemplateDirectGradedProof TemplateDirec
   TemplateDirectGradedAgreement TemplateDirectGradedLeaves TemplateCheckCompleteness TemplateRecovery.
 From Stdlib Require Import Lia.
 From MetaRocq.PCUIC Require Import PCUICSubstitution PCUICFixArgumentRelevance PCUICCtxInst PCUICInduction.
-From MetaRocq.SafeChecker Require Import TemplateDirectGradedDataComplete.
+From MetaRocq.SafeChecker Require Import TemplateDirectGradedDataComplete TemplateDirectGradedProjection.
+From MetaRocq.PCUIC Require Import PCUICGlobalEnv.
 Import ComputationalSoundness.
 
 Section Runtime.
@@ -76,6 +77,7 @@ Fixpoint runtime_fragment (t : term) : bool :=
     | Some δ => forallb (fun t => supported t) args &&
         check_spine δ (map (fun a => field_input a && runtime_fragment a) args)
     end
+  | tProj _ _ _ _ c => runtime_fragment c
   | tUp _ _ A => runtime_fragment A
   | tLambda _ _ sb A _ b =>
     negb (Sort.is_sprop sb) && supported A && runtime_fragment b
@@ -389,6 +391,21 @@ Proof.
     exact (retained_argument_complete ha data (prefix_finish (head A (ha, ua) frag)) A s ha hs).
 Qed.
 
+Lemma prefix_projection {Γ p u args s c T}
+    (typed : Σ ⨾ Γ ⊢ tProj p u args s c : T)
+    (allowed : runtime_projection Σ p = true) (rec : subterm_complete Γ c)
+    (use : runtime_usage Σ c (context_grades Γ) = true)
+    (ok : runtime_fragment c = true) : prefix_ready Γ (tProj p u args s c).
+Proof.
+  destruct (inversion_tProj (wfΣ := wfΣ) typed)
+    as [md [id [cd [pd [decl [inst [hc [count [pars [sorted eq]]]]]]]]]].
+  pose proof (proj := type_Proj Σ Γ p c u md id cd pd args s decl inst hc count pars sorted eq).
+  unfold prefix_ready. cbn [trans prefix]. unfold infer_runtime. cbn [template_direct_runtime_guarded].
+  rw (direct_projection_allowed_eq wfΣ translated p md id cd (declared_projection_constructor' decl)) allowed.
+  exact (direct_projection_accepts wfΣ hInj hHeads hNorm hComparison translated conversion
+    Γ p u args s c md id cd pd _ decl hc proj sorted (prefix_finish (rec _ (hc, use) ok))).
+Qed.
+
 Lemma fragment_prefix_complete {Γ t A} (ht : graded_typing Σ Γ MMany t A)
     (ok : runtime_fragment t = true) : prefix_ready Γ t.
 Proof.
@@ -441,6 +458,9 @@ Proof.
     destruct (annotated_typing_boundary (wfΣ := wfΣ) tc) as [s sorted].
     eexists _, _, s. split; [exact (sq ((tc, sorted), raise_refl Σ Γ _))|].
     destruct args; exact run.
+  - destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
+    apply Bool.andb_true_iff in use as [allowed used].
+    exact (prefix_projection ty allowed (ih Γ _) used ok).
 Qed.
 
 Theorem runtime_fragment_complete {Γ t A} (ht : graded_typing Σ Γ MMany t A)
