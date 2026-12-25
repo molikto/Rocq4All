@@ -14,7 +14,7 @@ From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
 From MetaRocq.SafeChecker Require Import TemplateConversion TemplateConversionPartial
   TemplateConversionTwoContexts TemplateConversionFoundations TemplateConversionBackend
   TemplateConversionEnvironmentModel TemplateConversionSimulations TemplateDirectConversionModel TemplateDirectCheck TemplateDirectGradedStatic
-  TemplateDirectCheckEliminations TemplateDirectGradedProjection TemplateDirectGradedCase TemplateDirectGradedFix.
+  TemplateDirectCheckEliminations TemplateDirectGradedProof TemplateDirectGradedProjection TemplateDirectGradedCase TemplateDirectGradedFix.
 From Partial Require Import Util Partial.
 From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
@@ -104,8 +104,9 @@ Fixpoint template_direct_runtime_guarded (raw : T.term) (Γ : E.context) : parti
     end
   | T.tSort _ | T.tProd _ _ _ => static raw Γ
   | T.tLambda na A b =>
-    direct_lambda declarations universes Γ na A (static A Γ)
-      (fun _ => template_direct_runtime_guarded b (E.vass na A :: Γ))
+    retry_proof declarations universes static Γ raw
+      (direct_lambda declarations universes Γ na A (static A Γ)
+        (fun _ => template_direct_runtime_guarded b (E.vass na A :: Γ)))
   | T.tLetIn na b A t =>
     direct_let declarations universes Γ na b A (static A Γ)
       (direct_mode_check Γ (fun _ => static b Γ) (fun _ => template_direct_runtime_guarded b Γ)
@@ -116,7 +117,8 @@ Fixpoint template_direct_runtime_guarded (raw : T.term) (Γ : E.context) : parti
     let inputs := map (fun x => (x, direct_mode_check Γ (fun _ => static x Γ)
       (fun _ => template_direct_runtime_guarded x Γ))) (a :: args) in
     if direct_data_head f then direct_graded_data declarations valid_instance f inputs
-    else direct_runtime_spine Γ inputs (template_direct_runtime_guarded f Γ)
+    else retry_proof declarations universes static Γ raw
+      (direct_runtime_spine Γ inputs (template_direct_runtime_guarded f Γ))
   | T.tInd _ _ | T.tConstruct _ _ _ =>
       direct_graded_data declarations valid_instance raw []
   | T.tCase ci p c branches =>
@@ -481,7 +483,9 @@ Proof.
     rw -erasedA -(trans_local_assumption na sa A Γ).
     apply static_correct. apply All_local_env_snoc; [exact wfΓ|].
     now apply vass_s_intro.
-  - apply runtime_lambda_correct; [now apply static_correct|].
+  - apply (retry_proof_correct wfΣ hInj hNorm hComparison translated conversion);
+      [intro; now apply static_correct|].
+    apply runtime_lambda_correct; [now apply static_correct|].
     intros sa A typedA erasedA rel.
     rw -erasedA -(trans_local_assumption na sa A Γ).
     apply ih. apply All_local_env_snoc; [exact wfΓ|].
@@ -506,7 +510,9 @@ Proof.
     destruct (direct_data_head raw).
     + pose proof (checked := data Γ raw _ wfΓ arguments_correct).
       cbn [map fst] in checked. rw map_map in checked. cbn in checked. now rw map_id in checked.
-    + pose proof (checked := runtime_spine_correct Γ raw _ _ (ih raw Γ wfΓ) arguments_correct).
+    + apply (retry_proof_correct wfΣ hInj hNorm hComparison translated conversion);
+        [intro; now apply static_correct|].
+      pose proof (checked := runtime_spine_correct Γ raw _ _ (ih raw Γ wfΓ) arguments_correct).
       cbn [map fst] in checked. rw map_map in checked. cbn in checked. now rw map_id in checked.
   - match goal with |- context [direct_runtime_constant declarations ?kn] =>
       destruct (direct_runtime_constant declarations kn) eqn:ok end.
