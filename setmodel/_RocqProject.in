@@ -165,6 +165,7 @@ theories/Inductive/Instance/PCUICFixElimGuardSemantics.v
 theories/Inductive/Instance/PCUICFixElimGuardSemanticsCorrect.v
 theories/SetModelInstanceSpecification.v
 theories/SetModelInstantiation.v
+theories/GradedCheckerConsistency.v
 theories/ConsistencyDirect.v
 theories/Inductive/Instance/ContFreshTyped.v
 theories/Legacy/GateImplication.v
