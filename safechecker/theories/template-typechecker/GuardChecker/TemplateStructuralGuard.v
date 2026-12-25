@@ -16,7 +16,7 @@ Module E := Ast.Env.
 
 Local Definition placeholder := tSort Sort.type0.
 Local Definition placeholder_binder :=
-  {| binder_name := nAnon; binder_relevance := Relevant |}.
+  {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |}.
 Local Definition skeleton_app f a :=
   tApp placeholder_binder Sort.type0 Sort.type0 placeholder placeholder f a.
 Local Definition skeleton_binder na := vass (anonymize na) Sort.type0 placeholder.

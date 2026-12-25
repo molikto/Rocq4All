@@ -90,7 +90,7 @@ Local Definition fold (head : nat) :=
 
 Local Definition declaration head := Ast.Env.ConstantDecl
     {| Ast.Env.cst_type := dummy; Ast.Env.cst_body := Some (fold head);
-       Ast.Env.cst_relevance := Relevant; Ast.Env.cst_height := 1;
+       Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := MMany; Ast.Env.cst_height := 1;
        Ast.Env.cst_opaque := false; Ast.Env.cst_quot := None;
        Ast.Env.cst_abbrev := false; Ast.Env.cst_universes := Monomorphic_ctx |}.
 

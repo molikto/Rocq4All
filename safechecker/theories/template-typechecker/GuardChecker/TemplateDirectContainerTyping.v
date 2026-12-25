@@ -144,7 +144,7 @@ Qed.
 (** The Template fast path tests this condition too. Casts and empty
     applications are administrative nodes in [template_guard_skeleton]. *)
 Local Definition skeleton_app (f a : term) :=
-  tApp {| binder_name := nAnon; binder_relevance := Relevant |}
+  tApp {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |}
     Sort.type0 Sort.type0 (tSort Sort.type0) (tSort Sort.type0) f a.
 
 Local Lemma app_case f a args :

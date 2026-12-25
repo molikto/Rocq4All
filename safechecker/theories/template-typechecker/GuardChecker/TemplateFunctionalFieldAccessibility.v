@@ -31,7 +31,7 @@ Section Counterexample.
 Context {cf : checker_flags}.
 Definition pr : sort := if use_sprop then sSProp else sProp.
 Definition nm : aname :=
-  {| binder_name := nAnon; binder_relevance := if use_sprop then Irrelevant else Relevant |}.
+  {| binder_name := nAnon; binder_relevance := if use_sprop then Irrelevant else Relevant; binder_mult := MMany |}.
 Definition arr := tProd nm pr pr (tRel 0) (tRel 1).
 Definition poly := tProd g_name (Sort.super pr) pr (tSort pr) arr.
 Definition poly_id := tLambda g_name (Sort.super pr) pr (tSort pr) arr

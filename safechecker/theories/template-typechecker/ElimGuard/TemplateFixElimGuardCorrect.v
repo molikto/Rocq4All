@@ -4822,7 +4822,7 @@ Proof.
   - intros i d d' _ selected selected'.
     pose proof (f_equal (fun ds => nth_error ds i) same_defs) as same_at.
     rw !nth_error_map selected selected' in same_at.
-    injection same_at as _ types bodies _.
+    injection same_at as _ _ types bodies _.
     exact (types, bodies).
 Qed.
 
