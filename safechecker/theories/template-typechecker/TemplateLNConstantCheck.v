@@ -353,7 +353,7 @@ Proof.
       environment conversion valid_sort valid_instance sorts instances guard guard_sound
       eq_surface kn raw).
   unfold check_constant_with_cache.
-  destruct raw as [raw_type [raw_body|] univs relevance [quot|] height abbrev opaque];
+  destruct raw as [raw_type [raw_body|] univs relevance grade [quot|] height abbrev opaque];
     cbn [Ast.Env.cst_quot Ast.Env.cst_body Ast.Env.cst_type Ast.Env.cst_relevance] in *;
     try exact reference.
   set (A_raw := direct_cast_view declarations valid_instance raw_type) in *.
@@ -363,13 +363,13 @@ Proof.
       on_constant_decl (lift_typing typing) Sigma kn d *
       (trans_constant_body d = direct_constant_view declarations valid_instance
         {| Ast.Env.cst_type := raw_type; Ast.Env.cst_body := Some raw_body;
-           Ast.Env.cst_universes := univs; Ast.Env.cst_relevance := relevance;
+           Ast.Env.cst_universes := univs; Ast.Env.cst_relevance := relevance; Ast.Env.cst_mult := grade;
            Ast.Env.cst_quot := None; Ast.Env.cst_height := height;
            Ast.Env.cst_abbrev := abbrev; Ast.Env.cst_opaque := opaque |}) } ∥).
   { intros s [A body typed erased_A erased_body].
     constructor.
     exists {| cst_type := A; cst_body := Some body; cst_universes := univs;
-              cst_relevance := relevance; cst_quot := None; cst_height := height;
+              cst_relevance := relevance; cst_mult := grade; cst_quot := None; cst_height := height;
               cst_abbrev := abbrev; cst_opaque := opaque |}.
     split.
     - split; [|exact (box I)].
@@ -519,7 +519,7 @@ Proof.
       as [[A [b [typedA [typedb [rel [erasedA erasedb]]]]]]].
     apply sq.
     exists {| cst_type := A; cst_body := b; cst_universes := raw.(Ast.Env.cst_universes);
-      cst_relevance := raw.(Ast.Env.cst_relevance); cst_quot := None;
+      cst_relevance := raw.(Ast.Env.cst_relevance); cst_mult := raw.(Ast.Env.cst_mult); cst_quot := None;
       cst_height := raw.(Ast.Env.cst_height); cst_abbrev := raw.(Ast.Env.cst_abbrev);
       cst_opaque := raw.(Ast.Env.cst_opaque) |}.
     split.
