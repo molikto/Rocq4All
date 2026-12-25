@@ -12,7 +12,7 @@ Definition hint_key label : kername := (MPfile [], label).
 Definition hint_const label := tConst (hint_key label) [].
 Definition hint_decl height abbrev body := Env.ConstantDecl
  {| Env.cst_type := tSort Sort.type1; Env.cst_body := Some body;
-    Env.cst_universes := Monomorphic_ctx; Env.cst_relevance := Relevant;
+    Env.cst_universes := Monomorphic_ctx; Env.cst_relevance := Relevant; Env.cst_mult := MMany;
     Env.cst_quot := None; Env.cst_height := height; Env.cst_abbrev := abbrev; Env.cst_opaque := false |}.
 Definition hint_environment : Env.global_declarations :=
  [(hint_key "abbr", hint_decl 1 true (hint_const "abbr_body"));
@@ -99,7 +99,7 @@ Proof. vm_compute. apply hasdef_ret. Qed.
 Definition method_projection :=
  {| proj_ind := {| inductive_mind := hint_key "Method"; inductive_ind := 0 |};
     proj_npars := 0; proj_arg := 0 |}.
-Definition method_name := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition method_name := {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |}.
 Definition method_body :=
  tLambda method_name (tSort Sort.type1) (tProj method_projection (tRel 0)).
 Definition method_environment : Env.global_declarations :=
@@ -107,7 +107,7 @@ Definition method_environment : Env.global_declarations :=
    {| Env.cst_type := tProd method_name (tSort Sort.type1)
        (tProd method_name (tSort Sort.type1) (tSort Sort.type1));
       Env.cst_body := Some method_body; Env.cst_universes := Monomorphic_ctx;
-      Env.cst_relevance := Relevant; Env.cst_height := 1;
+      Env.cst_relevance := Relevant; Env.cst_mult := MMany; Env.cst_height := 1;
       Env.cst_abbrev := true; Env.cst_opaque := false; Env.cst_quot := None |})].
 Example open_method_arguments_keep_positive_congruence :
  TemplateLazyHead.defer_arguments method_environment template_exact_universes
