@@ -9,7 +9,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICPrimitiveFree
   PCUICUsage PCUICUsageTyping PCUICGlobalUsage PCUICGlobalTyping PCUICGlobalWeakening.
 From MetaRocq.PCUIC.Conversion Require Import PCUICNormalCertificate
   PCUICNormalInjectivity PCUICNormalComparisonInduction PCUICChainCollapse
-  PCUICRuntimeObservation PCUICRuntimeSoundness PCUICRecursiveSoundness.
+  PCUICRuntimeObservation PCUICRuntimeSoundness PCUICRecursiveSoundness PCUICResultSafety.
 From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate TemplateEnvWalk.
 From MetaRocq.SafeChecker Require Import TemplateConversion TemplateConversionPartial
   TemplateConversionTwoContexts TemplateConversionFoundations TemplateConversionBackend
@@ -359,8 +359,9 @@ Definition direct_program_witness {cf : checker_flags} {gc : GuardChecker}
     {pc : PositivityCriterion} (raw : E.global_env) input A :=
   ∑ env t T, graded_program env t T * (trans_global_env env = Some raw) *
     (trans t = input) * (trans T = A) *
+    (program_guarantee (env, Monomorphic_ctx) t T *
     (observable (Σ := (env, Monomorphic_ctx)) [] T -> forall fuel,
-      machine_safe (Σ := (env, Monomorphic_ctx)) t T (execute env fuel t)).
+      machine_safe (Σ := (env, Monomorphic_ctx)) t T (execute env fuel t))).
 
 Theorem direct_graded_program_correct
     {cf : checker_flags} {gc : GuardChecker}
@@ -401,7 +402,9 @@ Proof.
     assert (program : graded_program env t T) by exact ((wfenv, globals), typed).
     apply sq. exists env, t, T.
     split; [exact (((program, original), erasedt), erasedT)|].
-    exact (graded_program_machine_soundness hNorm hInj program).
+    split.
+    + exact (graded_program_guarantee hNorm hInj (comparison_neutral_injectivity hComparison) program).
+    + exact (graded_program_machine_soundness hNorm hInj program).
   - exists None. split; [eapply direct_bind_some; [exact run|exact computed]|exact I].
 Qed.
 

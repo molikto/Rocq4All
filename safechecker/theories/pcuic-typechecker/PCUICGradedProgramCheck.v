@@ -5,7 +5,7 @@ From MetaRocq.Common Require Import config BasicAst Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICGlobalUsage PCUICGlobalTyping.
 From MetaRocq.PCUIC.Conversion Require Import PCUICNormalCertificate
   PCUICNormalInjectivity PCUICNormalComparisonInduction PCUICRuntimeObservation
-  PCUICRuntimeSoundness PCUICRecursiveSoundness.
+  PCUICRuntimeSoundness PCUICRecursiveSoundness PCUICResultSafety.
 From MetaRocq.SafeChecker Require Import PCUICGradedCheck.
 Set Default Goal Selector "!".
 
@@ -43,5 +43,13 @@ Proof.
   intros yes obs fuel. apply check_graded_program_iff in yes.
   destruct yes as [program], hNorm as [norm], hInj as [inj].
   exact (sq (graded_program_machine_soundness norm inj program obs fuel)).
+Qed.
+
+Corollary check_graded_program_guarantee :
+  check_graded_program = true -> ∥ program_guarantee Σ t B ∥.
+Proof.
+  intro yes. apply check_graded_program_iff in yes.
+  destruct yes as [program], hNorm as [norm], hInj as [inj], hHeads as [heads].
+  exact (sq (graded_program_guarantee norm inj heads program)).
 Qed.
 End Programs.
