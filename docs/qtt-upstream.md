@@ -387,6 +387,55 @@ pipeline/checker.exe --runtime pipeline/fixtures/qtt/record_projection.ndjson  #
 pipeline/checker.exe --runtime pipeline/fixtures/qtt/nat_eliminator.ndjson     # ACCEPT
 ```
 
+## Runtime inference completeness
+
+[Guarded runtime inference](../safechecker/theories/template-typechecker/TemplateDirectGradedGuarded.v)
+takes the original `direct_guarded_certificate` for the environment,
+universe checker, guard and local context. It runs on raw Template terms.
+`graded_guarded_domain` proves definedness.
+`infer_template_direct_runtime_guarded_sound` reconstructs an annotated
+graded term with exactly the accepted translation and inferred type.
+These statements require guard soundness.
+
+The reverse theorem `infer_template_direct_runtime_guarded_complete`
+starts with a graded PCUIC typing at `A` and a successful
+[`runtime_fragment`](../safechecker/theories/template-typechecker/TemplateDirectGradedComplete.v)
+test on the annotated syntax. It proves acceptance of the translation
+and returns a sorted type `T` satisfying upstream `Raise Σ Γ T A`.
+It uses the upstream complete guard hypothesis as well. The fragment
+test describes where completeness is proved. The checker never asks
+its caller for this test or a typing derivation.
+
+* [References](../safechecker/theories/template-typechecker/TemplateDirectGradedLeaves.v)
+  have an exact acceptance equivalence for arbitrary raw variables and
+  constants in a well-formed context. `reference_inversion` accounts for
+  alternate annotated terms that translate to the same reference.
+* [Static subterms](../safechecker/theories/template-typechecker/TemplateDirectGradedAgreement.v)
+  use the original inference computation on `direct_fragment`, including
+  dependent products, lambdas, lets, ordinary applications, projections
+  and saturated data heads. The proof rewrites the computation and applies
+  upstream completeness.
+* Runtime coverage includes references, sorts, sort lifts, products,
+  computational lambdas, lets, flattened computational applications,
+  inductive types, constructors and projections. Static positions require
+  the static fragment. For retained lets and ordinary arguments the proof
+  covers variables, constants, sorts and constructors at arbitrary assigned
+  types. Other supported inputs require an inductive domain.
+* [Dependent data arguments](../safechecker/theories/template-typechecker/TemplateDirectGradedDataComplete.v)
+  include computed telescope lets. Every constructor argument must be
+  in the static fragment. Retained fields additionally require a variable,
+  constant, sort or recursively supported constructor. A projection
+  from a supported record uses `direct_projection_allowed_eq` to transfer
+  its field permission in either direction.
+
+[Regression proofs](../safechecker/theories/template-typechecker/TemplateDirectGradedCompleteTests.v)
+instantiate completeness on a retained let and on a two-argument call
+whose erased argument would fail runtime checking on its own.
+The reverse theorem does not yet cover proof-valued applications and
+lambdas, dependent cases, recursive blocks or arbitrary retained inputs.
+The soundness results still cover accepted terms outside this fragment.
+Full completeness for the graded environment and export path remains open.
+
 ## Runtime soundness
 
 [`graded_program_guarantee`](../pcuic/theories/Conversion/PCUICResultSafety.v)
@@ -506,11 +555,20 @@ upstream `whred` trace is covered. In particular, an observable result
 keeps the original mode. [`open_preservation`](../pcuic/theories/Conversion/PCUICOpenPreservation.v)
 derives the trace check for the caller's exact reduction in runtime mode.
 
-**Why the effective mode matters.** Two [checked counterexamples](../pcuic/theories/Conversion/PCUICResultTests.v)
-show that preserving `MMany` unconditionally would be false. A reflexive
-arity lift and a proof-valued beta redex can each expose a zero-use
-variable in one ordinary PCUIC step. Both redexes pass runtime usage.
-Their reducts have static typing and fail runtime usage.
+**Why the effective mode matters.** The [proof beta counterexample](../pcuic/theories/Conversion/PCUICResultTests.v)
+shows that preserving `MMany` unconditionally would be false. A
+proof-valued beta redex can expose a zero-use variable in one ordinary
+PCUIC step. The source passes runtime usage. The reduct has static
+typing and fails runtime usage.
+
+**Sort lifts preserve usage.** Template drops `tUp` nodes, so inserting
+a reflexive lift around a zero-use type variable must leave its usage
+unchanged. The regression `sort_lift_cannot_hide_zero_use` checks this
+on a typed redex. [`graded_up`](../pcuic/theories/Conversion/PCUICUsageReduction.v)
+lifts a type code at its original mode. `graded_up_refl`, `graded_up_up`
+and `graded_up_prod` preserve the assigned type and mode through the
+three head contractions. The static judgment still permits dependencies
+on erased variables.
 
 The underlying [PCUICGradedReduction.v](../pcuic/theories/Conversion/PCUICGradedReduction.v)
 proves **`graded_whred`** for any finite trace of the upstream
@@ -806,7 +864,8 @@ The set-model consistency corollaries do not need these comparison hypotheses.
 * The computational fragment checks variables, lambdas, applications,
   lets, defined runtime constants, constructor spines, projections and
   relevant matches, fixpoints and cofixpoints. Type codes and annotations
-  are static. Primitives and arity lifts still fail in computational
+  occur freely in static positions. Sort lifts preserve the mode of the
+  surrounding code. Primitives and arity lifts still fail in computational
   positions. Static mode permits any term with a PCUIC typing derivation.
 * Only `SProp` triggers automatic proof erasure here. PCUIC distinguishes
   `SProp` by relevance, while `Prop` and `Type` can have the same relevance.
@@ -849,12 +908,12 @@ make -C setmodel Makefile.rocq
 ```
 
 These are normal `.vo` targets with proof checking enabled. They cover
-the full Template and export builds, all 515 safechecker modules and
+the full Template and export builds, all 521 safechecker modules and
 115 current set-model modules, including `CheckerConsistency`, `Assumptions` and
 `SetModelInstantiation`. The pipeline suite runs its optional external
 Lean reader test only if a separate `lean4export` checkout is available.
-That test was skipped here. The full suite passed before the addition of
-`--runtime`. With the rebuilt executable, the runtime tests passed for
+That test was skipped here. The full pipeline suite passed with
+`--runtime` enabled. The runtime tests passed for
 75 standalone cases, 25 more cases using the generated corpus and four
 conflicting options. All 449 streaming
 cases matched the reference verdict, diagnostics and output. All 130
@@ -868,6 +927,12 @@ The following modules also passed independent kernel checking.
 cd safechecker
 rocq check -silent $(grep '^-R' _RocqProject) \
   -norec MetaRocq.SafeChecker.TemplateDirectCheck \
+  -norec MetaRocq.SafeChecker.TemplateDirectGradedLeaves \
+  -norec MetaRocq.SafeChecker.TemplateDirectGradedAgreement \
+  -norec MetaRocq.SafeChecker.TemplateDirectGradedDataComplete \
+  -norec MetaRocq.SafeChecker.TemplateDirectGradedComplete \
+  -norec MetaRocq.SafeChecker.TemplateDirectGradedGuarded \
+  -norec MetaRocq.SafeChecker.TemplateDirectGradedCompleteTests \
   -norec MetaRocq.SafeChecker.TemplateDirectGradedProof \
   -norec MetaRocq.SafeChecker.TemplateDirectGradedCase \
   -norec MetaRocq.SafeChecker.TemplateDirectGradedFix \
@@ -892,7 +957,7 @@ rocq check -silent $(grep '^-R' _RocqProject) \
 Additional `rocq check -norec` runs passed for the 24 typed-checker
 modules, the 11 modules in the Template cumulativity group through
 `PCUICRaiseConversion`, and
-`PCUICArityRaise` and `PCUICRaiseJoin`. The following eight queries
+`PCUICArityRaise` and `PCUICRaiseJoin`. The following nine queries
 reported only primitive integer, string and float modules and their
 specifications. Run them with the load paths from `safechecker/_RocqProject`.
 
@@ -907,6 +972,7 @@ Print Assumptions isconv_template_view_iff.
 Print Assumptions check_graded_type_iff.
 Print Assumptions check_graded_program_iff.
 Print Assumptions check_graded_program_machine_soundness.
+Print Assumptions check_graded_program_guarantee.
 ```
 
 For the PCUIC modules below, use both `Check` and `Print Assumptions`
@@ -920,6 +986,13 @@ Check graded_beta.
 Print Assumptions conv_product_mult.
 Print Assumptions graded_beta.
 Print Assumptions graded_zeta.
+Print Assumptions graded_up.
+Print Assumptions graded_up_refl.
+Print Assumptions graded_up_up.
+Print Assumptions graded_up_prod.
+From MetaRocq.PCUIC Require Import PCUICResultTests.
+Print Assumptions ResultTests.sort_lift_cannot_hide_zero_use.
+Print Assumptions ResultTests.proof_beta_loses_runtime_usage.
 Print Assumptions graded_substitution.
 Print Assumptions graded_weakening.
 Print Assumptions normal_product_mult.
@@ -1106,7 +1179,7 @@ Print Assumptions resolved_program_guarantee.
 Print Assumptions resolved_noninterference.
 ```
 
-On this build the 143 assumption queries above reported only Rocq's
+On this build the 149 assumption queries above reported only Rocq's
 primitive integer, string and float modules and their specifications.
 The type signatures still contain the explicit hypotheses described above.
 An additional kernel recheck of the 44 new modules can be run from
@@ -1176,6 +1249,7 @@ report only primitive types.
 From MetaRocq.SafeChecker Require Import TemplateDirectUsageTests
   TemplateDirectGradedBlock TemplateDirectGradedProjection.
 Print Assumptions direct_projection_allowed_sound.
+Print Assumptions direct_projection_allowed_eq.
 Print Assumptions graded_block_fields_sound.
 Print Assumptions identity_static.
 Print Assumptions identity_runtime.
@@ -1193,7 +1267,17 @@ From MetaRocq.SafeChecker Require Import TemplateConversionCumulSound
   TemplateDirectCheckEliminations TemplateDirectCheckCompleteness TemplateDirectGradedProof
   TemplateDirectEnvCheck TemplateDirectEnvCheckCompleteness
   TemplateDirectUsageTests TemplateLNKernelConversion TemplateLNSealedKernel.
+From MetaRocq.SafeChecker Require Import TemplateDirectGradedLeaves
+  TemplateDirectGradedAgreement TemplateDirectGradedDataComplete
+  TemplateDirectGradedComplete TemplateDirectGradedGuarded.
 Print Assumptions retry_proof_correct.
+Print Assumptions reference_iff.
+Print Assumptions fragment_static_complete.
+Print Assumptions graded_arguments_complete.
+Print Assumptions graded_constructor_complete.
+Print Assumptions runtime_fragment_complete.
+Print Assumptions infer_template_direct_runtime_guarded_sound.
+Print Assumptions infer_template_direct_runtime_guarded_complete.
 Print Assumptions direct_identity_inference.
 Print Assumptions run_template_ln_sealed_kernel_environment_full_sound.
 Print Assumptions template_cumul_sound.
