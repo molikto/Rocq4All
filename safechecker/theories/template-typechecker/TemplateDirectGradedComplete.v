@@ -60,13 +60,22 @@ Definition data_type A :=
 Definition principal_input t :=
   match t with tRel _ | tConst _ _ | tSort _ => true | _ => false end.
 
-Definition retained_domain A a := principal_input a || data_type A.
+Definition field_input t :=
+  match t with tConstruct _ _ _ _ => true | _ => principal_input t end.
+
+Definition retained_domain A a := field_input a || data_type A.
 
 Fixpoint runtime_fragment (t : term) : bool :=
   match t with
   | tRel _ | tConst _ _ | tSort _ => true
   | tProd _ _ _ _ _ => supported t
   | tInd _ _ args => forallb (fun t => supported t) args
+  | tConstruct ind k _ args =>
+    match runtime_constructor Σ ind k with
+    | None => false
+    | Some δ => forallb (fun t => supported t) args &&
+        check_spine δ (map (fun a => field_input a && runtime_fragment a) args)
+    end
   | tUp _ _ A => runtime_fragment A
   | tLambda _ _ sb A _ b =>
     negb (Sort.is_sprop sb) && supported A && runtime_fragment b
@@ -186,7 +195,14 @@ Lemma retained_argument_complete {Γ a A} :
   direct_check_accepted Σ Γ a (argument Γ a MMany).
 Proof.
   intros ha data accepted Y r ty sy.
-  unfold retained_domain in data. apply Bool.orb_true_iff in data as [shape|data].
+  assert (cases : (principal_input a = true) +
+    (∑ D, (Σ ⨾ Γ ⊢ a : D) × (data_type D = true))).
+  { unfold retained_domain in data. destruct (field_input a) eqn:shape.
+    - destruct a; try solve [left; exact shape].
+      destruct (inversion_tConstruct (wfΣ := wfΣ) ha) as [md [id [cd [hw [decl [inst spine]]]]]].
+      right. eexists. split; [exact (type_Construct Σ Γ _ _ _ _ _ _ _ hw decl inst spine)|reflexivity].
+    - right. exists A. exact (ha, data). }
+  clear data. destruct cases as [shape|[D [hd data]]].
   { destruct (principal_run ha shape accepted) as [X [[tx] run]].
     destruct (annotated_typing_boundary (wfΣ := wfΣ) tx) as [u sx].
     destruct (@direct_model_types_total cf gc pc pst Σ declarations backend conversion
@@ -197,11 +213,11 @@ Proof.
     eapply direct_bind_some; [exact run|].
     eapply direct_bind_some; [exact compared|]. rw yes. apply hasdef_ret. }
   destruct accepted as [X [B [s [[[[tx sb] raised]] run]]]].
-  destruct (annotated_typing_boundary (wfΣ := wfΣ) ha) as [u sa].
-  assert (ch : Chain Σ Γ B A).
-  { pose proof (raise_chain_right Σ raised (typing_unique wfΣ _ _ _ _ tx ha)) as lift.
-    destruct A; try discriminate. exact (raise_ind_chain wfΣ hNorm hInj sa lift). }
-  pose proof (by' := chain_trans ch (typing_unique wfΣ _ _ _ _ ha ty)).
+  destruct (annotated_typing_boundary (wfΣ := wfΣ) hd) as [u sa].
+  assert (ch : Chain Σ Γ B D).
+  { pose proof (raise_chain_right Σ raised (typing_unique wfΣ _ _ _ _ tx hd)) as lift.
+    destruct D; try discriminate. exact (raise_ind_chain wfΣ hNorm hInj sa lift). }
+  pose proof (by' := chain_trans ch (typing_unique wfΣ _ _ _ _ hd ty)).
   destruct (@direct_model_types_total cf gc pc pst Σ declarations backend conversion
     Γ B Y s r sb sy) as [answer [compared same]].
   assert (yes : answer = true) by (apply same; exact (sq by')).
@@ -350,43 +366,81 @@ Proof.
   destruct args; exact run.
 Qed.
 
+Definition subterm_complete Γ t :=
+  forall A, graded_typing Σ Γ MMany t A -> runtime_fragment t = true -> prefix_ready Γ t.
+
+Lemma runtime_slots Γ δ args
+    (sub : All (subterm_complete Γ) args)
+    (static : forallb (fun a => supported a) args = true)
+    (ok : check_spine δ (map (fun a => field_input a && runtime_fragment a) args) = true)
+    (use : check_spine δ (map (fun a => runtime_usage Σ a (context_grades Γ)) args) = true) :
+  slots_ready (Σ := Σ) Γ (check_input Γ) δ args.
+Proof.
+  induction sub as [|a args head _ ih] in δ, static, ok, use |- *;
+    destruct δ as [|ρ δ]; try discriminate; [exact I|].
+  cbn [forallb] in static. apply Bool.andb_true_iff in static as [sa rest].
+  cbn [check_spine map] in ok, use.
+  apply Bool.andb_true_iff in ok as [oa os]. apply Bool.andb_true_iff in use as [ua us].
+  split; [|exact (ih δ rest os us)].
+  intros A s ha hs. destruct ρ.
+  - exact (static_argument ha sa A s ha hs).
+  - apply Bool.andb_true_iff in oa as [shape frag].
+    assert (data : retained_domain A a = true) by (unfold retained_domain; now rw shape).
+    exact (retained_argument_complete ha data (prefix_finish (head A (ha, ua) frag)) A s ha hs).
+Qed.
+
 Lemma fragment_prefix_complete {Γ t A} (ht : graded_typing Σ Γ MMany t A)
     (ok : runtime_fragment t = true) : prefix_ready Γ t.
 Proof.
-  revert ok. induction t in Γ, A, ht |- *; intro ok; cbn [runtime_fragment] in ok; try discriminate;
+  revert Γ t A ht ok. fix ih 2. intros Γ t A ht ok. destruct t; cbn [runtime_fragment] in ok; try discriminate;
     try solve [exact (ready_reference ht eq_refl)].
   - exact (template_direct_infer_terms_complete settings ht.1).2.
   - destruct (inversion_tUp ht.1) as [st _].
-    exact (ready_lift ht.1 (IHt Γ _ (st, ht.2) ok)).
+    exact (ready_lift ht.1 (ih Γ _ _ (st, ht.2) ok)).
   - exact (fragment_static_complete settings ht.1 ok).
   - rw !Bool.andb_true_iff in ok. destruct ok as [[ns dom] body].
     destruct (annotated_lambda_parts ht.1) as [_ [_ hb]].
     destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
     apply Bool.negb_true_iff in ns. rw ns in use.
-    exact (ready_lambda ty dom (prefix_finish (IHt3 _ _ (hb, use) body))).
+    exact (ready_lambda ty dom (prefix_finish (ih _ _ _ (hb, use) body))).
   - destruct (inversion_tLetIn ht.1) as [st [[hv [sa [_ [[eq rel]]]]] [_ hb]]].
     cbn in eq, rel. subst sa.
     destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
     apply Bool.andb_true_iff in use as [uv ub].
     destruct (direct_grade na) eqn:grade.
     + rw !Bool.andb_true_iff in ok. destruct ok as [[b dom] body].
-      exact (ready_zero_let ty grade b dom (prefix_finish (IHt3 _ _ (hb, ub) body))).
+      exact (ready_zero_let ty grade b dom (prefix_finish (ih _ _ _ (hb, ub) body))).
     + rw !Bool.andb_true_iff in ok. destruct ok as [[[data b] dom] body].
       rw -(direct_grade_spec _ _ rel) grade in uv.
-      exact (ready_retained_let ty grade data (prefix_finish (IHt1 _ _ (hv, uv) b))
-        dom (prefix_finish (IHt3 _ _ (hb, ub) body))).
+      exact (ready_retained_let ty grade data (prefix_finish (ih _ _ _ (hv, uv) b))
+        dom (prefix_finish (ih _ _ _ (hb, ub) body))).
   - rw !Bool.andb_true_iff in ok. destruct ok as [[ns funok] argok].
     destruct (annotated_app_inversion ht.1) as [[_ [sa [_ [[eq rel]]]]] [_ [hf ha]]].
     cbn in eq, rel. subst sa.
     destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
     apply Bool.negb_true_iff in ns. rw ns in use.
     apply Bool.andb_true_iff in use as [uf ua].
-    apply (prefix_apply hf ha (IHt3 _ _ (hf, uf) funok)).
+    apply (prefix_apply hf ha (ih _ _ _ (hf, uf) funok)).
     rw -(direct_grade_spec _ _ rel) in ua. destruct (direct_grade na).
     + exact (static_argument ha argok).
     + apply Bool.andb_true_iff in argok as [data argok].
-      exact (retained_argument_complete ha data (prefix_finish (IHt4 _ _ (ha, ua) argok))).
+      exact (retained_argument_complete ha data (prefix_finish (ih _ _ _ (ha, ua) argok))).
   - exact (prefix_inductive ht.1 ok).
+  - assert (sub : All (subterm_complete Γ) args).
+    { clear ht ok. induction args as [|a args tail]; constructor; [exact (ih Γ a)|exact tail]. }
+    destruct ht as [ty use].
+    destruct (inversion_tConstruct (wfΣ := wfΣ) ty) as [md [id [cd [hw [decl [consistent spine]]]]]].
+    cbn [usage at_grade runtime_usage runtime_usage_in] in use.
+    rw (declared_runtime_constructor wfΣ decl) in ok, use.
+    apply Bool.andb_true_iff in ok as [static checks].
+    pose proof (accepted := runtime_slots _ _ _ sub static checks use).
+    pose proof (run := graded_constructor_complete wfΣ translated instances
+      settings.(direct_complete_instances) Γ (check_input Γ) _ _ _ _ _ _ _ hw decl
+      consistent spine accepted).
+    pose proof (tc := type_Construct Σ Γ _ _ _ _ _ _ _ hw decl consistent spine).
+    destruct (annotated_typing_boundary (wfΣ := wfΣ) tc) as [s sorted].
+    eexists _, _, s. split; [exact (sq ((tc, sorted), raise_refl Σ Γ _))|].
+    destruct args; exact run.
 Qed.
 
 Theorem runtime_fragment_complete {Γ t A} (ht : graded_typing Σ Γ MMany t A)
