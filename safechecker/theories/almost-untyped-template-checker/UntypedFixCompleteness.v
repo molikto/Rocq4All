@@ -299,7 +299,7 @@ Qed.
 
 Definition type_check (Γ' : Ast.Env.context) (d e : TemplateBasicAst.def T.term) : Untyped.action bool :=
   if Nat.eqb d.(TemplateBasicAst.rarg) e.(TemplateBasicAst.rarg) &&
-     eqb d.(TemplateBasicAst.dname).(binder_relevance) e.(TemplateBasicAst.dname).(binder_relevance)
+     eqb (binder_key d.(TemplateBasicAst.dname)) (binder_key e.(TemplateBasicAst.dname))
   then Untyped.conv Γ' d.(TemplateBasicAst.dtype) e.(TemplateBasicAst.dtype) else Untyped.pure (Some false).
 
 Definition body_check (Γ' : Ast.Env.context) (ds : TemplateBasicAst.mfixpoint T.term) (d e : TemplateBasicAst.def T.term) : Untyped.action bool :=
@@ -352,7 +352,7 @@ Proof.
           - intro agree. depelim agree.
             match goal with h : PCUICConversionChain.Chain _ _ _ _ × _ |- _ => destruct h as (_ & er & _) end.
             exfalso. exact (ner er). }
-      destruct (eqb_spec d.(dname).(binder_relevance) e.(dname).(binder_relevance)) as [en|nen].
+      destruct (eqb_spec (binder_key d.(dname)) (binder_key e.(dname))) as [en|nen].
       2:{ exists false. split; [|split].
           - unfold Untyped.and_then. refine (graph_bind _ _ _ _ (returns_ret _) _).
             cbv beta iota. unfold Untyped.pure. apply returns_ret.

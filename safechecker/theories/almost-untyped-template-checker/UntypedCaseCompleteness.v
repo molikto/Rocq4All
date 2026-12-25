@@ -146,7 +146,7 @@ Lemma context_relevances_complete Γ Δ :
 Proof.
   intro names. induction names; [reflexivity|]. depelim r;
     cbn [map Untyped.context_relevances lazy_forallb2];
-    change (binder_relevance na = binder_relevance na') in e;
+    change (binder_key na = binder_key na') in e;
     cbn [decl_name vass vdef]; rewrite e, ReflectEq.eqb_refl; exact IHnames.
 Qed.
 

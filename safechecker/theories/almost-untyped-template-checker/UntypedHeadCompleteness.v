@@ -241,7 +241,7 @@ Lemma product_normal_parts j (cert : C.certified_derivation Σ j) :
  forall Γ na sa sb C D n A nA s Sp,
  j = C.nj_normal_whnf Γ (tProd na sa sb C D) n A nA s ->
  Σ ⨾ Γ ⊢ tProd na sa sb C D : tSort Sp ->
- { nC & { nD & (n = nfProd na.(binder_relevance) sa sb nC nD) *
+ { nC & { nD & (n = nfProd (binder_key na) sa sb nC nD) *
    C.certified_derivation Σ (C.nj_type Γ C nC sa) *
    C.certified_derivation Σ (C.nj_type (Γ ,, vass na sa C) D nD sb) } }.
 Proof.
@@ -342,7 +342,7 @@ Proof. destruct t; intro nu; try reflexivity; contradiction. Qed.
 
 Lemma prods_complete i na A B nb A' B'
  (et : trans i.(hi_t) = Ast.tProd na A B) (eu : trans i.(hi_u) = Ast.tProd nb A' B') :
- head_answer_full i (if eqb na.(binder_relevance) nb.(binder_relevance) then
+ head_answer_full i (if eqb (binder_key na) (binder_key nb) then
    Untyped.and_then (Untyped.conv (trans_local i.(hi_Γ)) A A')
      (fun _ => Untyped.conv (Ast.Env.vass na A :: trans_local i.(hi_Γ)) B B')
    else Untyped.pure (Some false)).
@@ -372,7 +372,7 @@ Proof.
  destruct (product_normal_parts _ certT _ _ _ _ _ _ _ _ _ _ _ eq_refl prodL)
    as [nC0 [nD0 [[-> certT2] certT3]]].
  (* The relevances. *)
- destruct (eqb na.(binder_relevance) nb.(binder_relevance)) eqn:relevances.
+ destruct (eqb (binder_key na) (binder_key nb)) eqn:relevances.
  2:{ exists false. split; [constructor|]. intros full. exfalso.
      destruct (chained full) as [ch].
      destruct (PCUICSafeConversionElChains.chain_products_domains wfΣ hNorm hInj prodL prodR ch) as [names _].
