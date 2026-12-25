@@ -36,7 +36,7 @@ Proof.
       * apply Nat.leb_gt in above. assert (i = k) as -> by lia.
         rewrite Nat.sub_diag. cbn [nth_error subst].
         now rewrite Nat.leb_refl, Nat.sub_diag.
-    + assert (S k <=? i = false) as -> by (apply Nat.leb_gt; apply Nat.leb_gt in low; lia).
+    + assert ((S k <=? i) = false) as -> by (apply Nat.leb_gt; apply Nat.leb_gt in low; lia).
       cbn [subst]. now rewrite low.
   - f_equal. rewrite map_map. induction args as [|arg args tail]; cbn [map]; [reflexivity|]. now rewrite IH, tail.
   - now rewrite !IH.
