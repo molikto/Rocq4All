@@ -144,6 +144,8 @@ while read -r name flags verdict; do
   expect "$name" "$flags" "$verdict" "tests/$name.ndjson"
 done < tests/manifest
 
+python3 test_graded_runtime.py ./checker.exe || fail "graded runtime checks"
+
 # A fixpoint alone would miss the loss of both grades on the first pass.
 identical graded_nat tests/graded_nat.ndjson
 if [ "$(grep -o '"mult":"zero"' tests/out/graded_nat.out.ndjson | wc -l)" -ne 2 ]; then
