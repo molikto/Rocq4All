@@ -932,7 +932,7 @@ Set Equations Transparent.
   Proof.
     unfold min_premise.
     move: (to_nonempty_list_spec s).
-    destruct (to_nonempty_list s). intros heq.
+    destruct (to_nonempty_list s) as [p l]. intros heq.
     setoid_rewrite In_elements. rw -heq. clear s heq.
     intros <-.
     induction l.
@@ -1007,7 +1007,7 @@ Set Equations Transparent.
   Proof.
     rw {1}/min_premise.
     have hs' := to_nonempty_list_spec (add le prems).
-    destruct to_nonempty_list.
+    destruct to_nonempty_list as [p l].
     have eqf : (fold_left (fun (min : option Z) (atom : LevelExpr.t) => option_map2 Z.min (min_atom_value m atom) min) l (min_atom_value m p)) =
       (option_map2 Z.min (min_atom_value m le) (min_premise m prems)).
     2:{ now rw eqf. }
@@ -1033,7 +1033,7 @@ Set Equations Transparent.
         eapply LevelExprSet.elements_spec1 in hin. now right. }
     rw option_map2_comm.
     rw /min_premise.
-    destruct (to_nonempty_list prems) eqn:he.
+    destruct (to_nonempty_list prems) as [p0 l0] eqn:he.
     rw fold_left_map.
     rw (fold_left_comm_f _ _ (List.map _ l0)). intros. apply option_map2_comm.
     rw -(fold_left_comm (option_map2 Z.min)).
@@ -1149,7 +1149,7 @@ Set Equations Transparent.
   Proof.
     unfold premise_min.
     move: (to_nonempty_list_spec s).
-    destruct (to_nonempty_list s). intros heq.
+    destruct (to_nonempty_list s) as [p l]. intros heq.
     setoid_rewrite In_elements. rw -heq. clear s heq.
     intros <-.
     induction l.
@@ -1215,7 +1215,7 @@ Set Equations Transparent.
   Proof.
     unfold premise_max.
     move: (to_nonempty_list_spec s).
-    destruct (to_nonempty_list s). intros heq.
+    destruct (to_nonempty_list s) as [p l]. intros heq.
     setoid_rewrite In_elements. rw -heq. clear s heq.
     intros <-.
     induction l.
@@ -1268,7 +1268,7 @@ Set Equations Transparent.
   Proof.
     unfold max_premise_value.
     move: (to_nonempty_list_spec s).
-    destruct (to_nonempty_list s). intros heq.
+    destruct (to_nonempty_list s) as [p l]. intros heq.
     setoid_rewrite In_elements. rw -heq. clear s heq.
     induction l in k |- *.
     - cbn.
@@ -1529,7 +1529,7 @@ Set Equations Transparent.
     exists k', max_premise_value m prem = Some k'.
   Proof.
     unfold min_premise, max_premise_value.
-    destruct to_nonempty_list.
+    destruct to_nonempty_list as [p l].
     assert (forall l k, fold_left
     (fun (min : option Z) (atom : LevelExpr.t) =>
     option_map2 Z.min (let '(l0, k0) := atom in match level_value m l0 with
