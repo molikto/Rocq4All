@@ -123,6 +123,7 @@ theories/Typing/PCUICUsage.v
 theories/Typing/PCUICGlobalUsage.v
 theories/Typing/PCUICUsageTyping.v
 theories/Typing/PCUICEvars.v
+theories/Typing/PCUICEvarStability.v
 theories/Typing/PCUICGlobalTyping.v
 theories/Typing/PCUICGlobalWeakening.v
 theories/Typing/PCUICGlobalUsageTests.v
