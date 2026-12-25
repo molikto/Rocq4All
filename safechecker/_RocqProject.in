@@ -20,6 +20,8 @@ theories/pcuic-typechecker/PCUICCertifiedHeadExposure.v
 theories/pcuic-typechecker/PCUICComponentRefutationTests.v
 theories/pcuic-typechecker/PCUICConstructorComparison.v
 theories/pcuic-typechecker/PCUICConversionCongruence.v
+theories/pcuic-typechecker/PCUICGradedCheck.v
+theories/pcuic-typechecker/PCUICGradedProgramCheck.v
 theories/pcuic-typechecker/PCUICRaiseInterpolation.v
 theories/pcuic-typechecker/PCUICRaiseLift.v
 theories/pcuic-typechecker/PCUICRecursiveEtaOrder.v
