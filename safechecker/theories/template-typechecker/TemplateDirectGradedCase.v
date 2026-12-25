@@ -267,3 +267,206 @@ Proof.
 Qed.
 
 End Correctness.
+
+Definition graded_case_allowed ci (id : E.one_inductive_body) :=
+  match graded_case_mode ci with
+  | MZero => true
+  | MMany => eqb id.(E.ind_relevance) Relevant && negb (Sort.is_sprop id.(E.ind_sort))
+  end.
+
+Definition direct_graded_case declarations universes
+    `{backend : template_split_driver declarations universes} valid_instance Γ ci (p : Ast.predicate Ast.term) c
+    (params : list direct_graded_argument) (indices : list direct_argument)
+    (infer_motive : Ast.Env.context -> partial (option Ast.term))
+    (scrutinee : T.term -> partial (option unit)) (branches : list direct_case_branch) :
+    partial (option Ast.term) :=
+  match p.(Ast.pinvert), template_inductive declarations ci.(ci_ind) with
+  | Some inversion, Some (md,id) =>
+    if graded_case_allowed ci id && valid_instance md.(Ast.Env.ind_universes) p.(Ast.puinst) &&
+      (List.length p.(Ast.pparams) =? md.(Ast.Env.ind_npars)) &&
+      direct_case_names p.(Ast.pcontext)
+        (Ast.Env.vass (mkBindAnn nAnon id.(Ast.Env.ind_relevance)) (Ast.tSort Sort.type0) :: id.(Ast.Env.ind_indices))
+    then
+      direct_bind (graded_case_spine declarations universes Γ (graded_case_mode ci)
+        (template_inductive_telescope p.(Ast.puinst) md id) [] params indices) (fun _ =>
+      match template_predicate_context ci md id p with
+      | Some Δ =>
+        direct_bind (direct_sort declarations universes (Δ ++ Γ) (infer_motive (Δ ++ Γ))) (fun s =>
+        if direct_case_shape ci md id p s then
+          direct_bind (scrutinee
+            (Ast.mkApps (Ast.tInd ci.(ci_ind) p.(Ast.puinst)) (p.(Ast.pparams) ++ inversion))) (fun _ =>
+          direct_bind (direct_case_branches declarations universes Γ ci md id p id.(Ast.Env.ind_ctors) 0 branches)
+            (fun _ => p_ret (template_motive_application ci md id p inversion c)))
+        else p_ret None)
+      | None => p_ret None
+      end)
+    else p_ret None
+  | _, _ => p_ret None
+  end.
+
+Section Correctness.
+Context {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
+  {pst : PositivityStable} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+  {Σ : global_env_ext} (wfΣ : wf Σ)
+  (hInj : DeepTypeCtorInjStatement Σ) (hNorm : TypingCertificates.DeepNormalizationIn Σ)
+  (hComparison : DeclarativeComparisonInjectivity Σ) {declarations}
+  `{signatures : direct_signature_backend declarations}
+  `{backend : template_split_backend declarations (template_universes Σ)}
+  (translated : direct_environment_contract Σ declarations signatures)
+  (conversion : direct_conversion_contract Σ declarations backend).
+Local Abbreviation universes := (template_universes Σ).
+
+Context (valid_instance : universes_decl -> Instance.t -> bool)
+  (valid_instance_spec : forall univs inst,
+    valid_instance univs inst = true <-> consistent_instance_ext Σ univs inst).
+
+Theorem direct_graded_case_correct Γ ci rawp rawc params indices motive scrutinee branches
+    (wfΓ : wf_local Σ Γ)
+    (params_erased : map fst params = rawp.(Ast.pparams))
+    (indices_erased : forall inversion, rawp.(Ast.pinvert) = Some inversion -> map fst indices = inversion)
+    (params_correct : All (fun i : direct_graded_argument =>
+      direct_mode_contract (Σ := Σ) Γ i.1 i.2) params)
+    (indices_correct : All (fun i : direct_argument =>
+      direct_check_contract (Σ := Σ) Γ i.1 i.2) indices)
+    (motive_correct : forall Δ, wf_local Σ (Γ ,,, Δ) ->
+      direct_inference_correct (Σ := Σ) (Γ ,,, Δ) rawp.(Ast.preturn) (motive (trans_local (Γ ,,, Δ))))
+    (scrutinee_correct : direct_check_at (Σ := Σ) Γ (graded_case_mode ci) rawc scrutinee)
+    (branches_correct : All (fun i : direct_case_branch => forall Δ, wf_local Σ (Γ ,,, Δ) ->
+      direct_check_at (Σ := Σ) (Γ ,,, Δ) (graded_case_mode ci) i.1.(Ast.bbody) (i.2 (trans_local (Γ ,,, Δ)))) branches) :
+  direct_runtime_correct (Σ := Σ) Γ (Ast.tCase ci rawp rawc (map fst branches))
+    (direct_graded_case declarations universes valid_instance (trans_local Γ) ci rawp rawc params indices motive scrutinee branches).
+Proof.
+  unfold direct_graded_case.
+  destruct (template_inductive declarations ci.(ci_ind)) as [[rmd rid]|] eqn:lookup;
+    destruct rawp.(Ast.pinvert) as [inversion|] eqn:inverted;
+    try solve [exists None; split; [apply hasdef_ret|exact I]].
+  destruct (_ && _ && _) eqn:prechecked;
+    [|exists None; split; [apply hasdef_ret|exact I]].
+  move/andP: prechecked=> [prechecked names]. move/andP: prechecked=> [tested count].
+  move/andP: tested=> [allowed valid].
+  destruct (direct_inductive_lookup translated _ _ _ lookup) as [md [id [[declared block] body]]].
+  rw (direct_translated_universes _ _ _ block) in valid. apply valid_instance_spec in valid.
+  rw (template_translated_npars _ _ _ block) in count. apply Nat.eqb_eq in count.
+  pose proof (boundary := (conv_boundary_ind_telescope (wfΣ := wfΣ) wfΓ declared valid).1).
+  assert (wfΔ : wf_local Σ (Γ ,,, List.rev (subst_telescope [] 0 (List.rev (ind_telescope md id rawp.(Ast.puinst)))))).
+  { now rw subst_telescope_empty List.rev_involutive. }
+  destruct (graded_case_spine_correct wfΣ (graded_case_mode ci) _ _ [] _ _ wfΔ params_correct indices_correct)
+    as [[[]|] [checked_arguments arguments_sound]].
+  2: { exists None. split; [|exact I]. apply direct_bind_none.
+       rw (template_inductive_telescope_trans _ _ _ _ _ _ block body). exact checked_arguments. }
+  destruct arguments_sound as [[pars [inds [[[typed_args erased_pars] erased_inds] used_pars]]]].
+  rw subst_telescope_empty in typed_args.
+  rw params_erased in erased_pars. rw (indices_erased _ eq_refl) in erased_inds.
+  assert (size : #|pars| = #|params|) by now rw -(length_map fst params) params_erased -erased_pars length_map.
+  rw -size in used_pars.
+  assert (npars : #|pars| = md.(ind_npars)) by now rw -(length_map trans) erased_pars count.
+  destruct (graded_case_parameters wfΣ Γ _ _ _ _ _ _ _ declared typed_args npars used_pars)
+    as [typed_pars params_usage].
+  destruct (direct_predicate_names_certificate ci.(ci_ind) md id rid rawp.(Ast.pcontext) Sort.type0
+    _ _ _ _ body names) as [cache erased_names].
+  pose (p0 := {| pparams := pars; pindices := inds; psort := Sort.type0; puinst := rawp.(Ast.puinst);
+    pcontext := map2 set_binder_name rawp.(Ast.pcontext) (ind_predicate_context ci.(ci_ind) md id);
+    preturn := tRel 0 |}).
+  pose proof (wfPred := recovered_cached_predicate_context_wf wfΣ
+    (direct_predicate_context_wf wfΣ Γ ci.(ci_ind) md id rawp.(Ast.puinst) pars wfΓ declared valid typed_pars) cache).
+  change (wf_local Σ (Γ ,,, case_predicate_context ci.(ci_ind) md id p0)) in wfPred.
+  pose proof (computed_context := direct_predicate_context_trans declared (p := p0) valid cache typed_pars block body).
+  assert (same_context : template_predicate_context ci rmd rid rawp =
+    template_predicate_context ci rmd rid (template_erased_predicate p0)).
+  { unfold template_predicate_context. cbn [p0 template_erased_predicate Ast.pparams Ast.puinst Ast.pcontext pparams puinst pcontext].
+    unfold forget_types in erased_names. now rw erased_pars erased_names. }
+  rw same_context computed_context.
+  destruct (direct_sort_correct wfΣ hInj hNorm hComparison translated conversion _ _ _ (motive_correct _ wfPred))
+    as [[s|] [sorted_motive motive_sound]].
+  2: { exists None. split; [|exact I]. eapply direct_bind_some.
+       - rw (template_inductive_telescope_trans _ _ _ _ _ _ block body). exact checked_arguments.
+       - apply direct_bind_none. rw /trans_local /app_context map_app in sorted_motive. exact sorted_motive. }
+  destruct motive_sound as [[P [typed_motive erased_motive]]].
+  pose (p := {| pparams := pars; pindices := inds; psort := s; puinst := rawp.(Ast.puinst);
+    pcontext := p0.(pcontext); preturn := P |}).
+  assert (erased_p : template_erased_predicate p = rawp).
+  { unfold template_erased_predicate. cbn [p p0 pparams pindices psort puinst pcontext preturn].
+    change (forget_types p0.(pcontext) = rawp.(Ast.pcontext)) in erased_names.
+    change ({| Ast.puinst := rawp.(Ast.puinst); Ast.pparams := map trans pars;
+      Ast.pcontext := forget_types p0.(pcontext); Ast.preturn := trans P; Ast.pinvert := Some (map trans inds) |} = rawp).
+    rw erased_pars erased_names erased_motive erased_inds -inverted. now destruct rawp. }
+  destruct (direct_case_shape ci rmd rid rawp s) eqn:shape.
+  2: { exists None. split; [|exact I]. eapply direct_bind_some.
+       - rw (template_inductive_telescope_trans _ _ _ _ _ _ block body). exact checked_arguments.
+       - eapply direct_bind_some.
+         + rw /trans_local /app_context map_app in sorted_motive. exact sorted_motive.
+         + rw shape. apply hasdef_ret. }
+  assert (annotations : case_annotation_constraints (Σ := Σ) ci p s md id inds).
+  { eapply direct_case_shape_sound; [exact block|exact body|exact valid|exact cache|]. now rw erased_p. }
+  assert (side : case_side_conditions (fun Σ Γ => wf_local Σ Γ) typing Σ Γ ci p s md id inds
+    (case_predicate_context ci.(ci_ind) md id p)).
+  { destruct annotations. constructor; assumption. }
+  assert (sorted_head : typing Σ Γ (tInd ci.(ci_ind) rawp.(Ast.puinst) (pars ++ inds))
+    (tSort (subst_instance_sort rawp.(Ast.puinst) id.(ind_sort)))).
+  { eapply type_Ind; try first [eassumption|apply wf_local_c_of_wf_local; eassumption]. }
+  destruct (scrutinee_correct _ _ sorted_head)
+    as [[[]|] [checked_scrutinee scrutinee_sound]].
+  2: { exists None. split; [|exact I]. eapply direct_bind_some.
+       - rw (template_inductive_telescope_trans _ _ _ _ _ _ block body). exact checked_arguments.
+       - eapply direct_bind_some.
+         + rw /trans_local /app_context map_app in sorted_motive. exact sorted_motive.
+         + rw shape. apply direct_bind_none. cbn [trans] in checked_scrutinee. rw map_app erased_pars erased_inds in checked_scrutinee. exact checked_scrutinee. }
+  destruct scrutinee_sound as [[c [[typed_scrutinee used_c] erased_c]]].
+  assert (constructors : forall j cd, nth_error id.(ind_ctors) j = Some cd ->
+    declared_constructor Σ (ci.(ci_ind), j) md id cd).
+  { intros j cd found. split; assumption. }
+  destruct (graded_case_branches_correct wfΣ (graded_case_mode ci) Γ ci md id p rmd rid id.(ind_ctors) 0 branches wfΓ declared side
+    block body typed_motive constructors branches_correct) as [result [checked_branches branches_sound]].
+  assert (run : forall result_type,
+    (direct_bind (direct_case_branches declarations universes (trans_local Γ) ci rmd rid rawp rid.(Ast.Env.ind_ctors) 0 branches)
+      (fun _ => p_ret (template_motive_application ci rmd rid rawp inversion rawc))) ↦ result_type ->
+    direct_bind (graded_case_spine declarations universes (trans_local Γ) (graded_case_mode ci)
+      (template_inductive_telescope rawp.(Ast.puinst) rmd rid) [] params indices)
+      (fun _ => direct_bind (direct_sort declarations universes
+        (trans_local (case_predicate_context ci.(ci_ind) md id p0) ++ trans_local Γ)
+        (motive (trans_local (case_predicate_context ci.(ci_ind) md id p0) ++ trans_local Γ)))
+        (fun s0 => if direct_case_shape ci rmd rid rawp s0 then
+          direct_bind (scrutinee
+            (Ast.mkApps (Ast.tInd ci.(ci_ind) rawp.(Ast.puinst)) (rawp.(Ast.pparams) ++ inversion)))
+            (fun _ => direct_bind (direct_case_branches declarations universes (trans_local Γ) ci rmd rid rawp rid.(Ast.Env.ind_ctors) 0 branches)
+              (fun _ => p_ret (template_motive_application ci rmd rid rawp inversion rawc)))
+          else p_ret None)) ↦ result_type).
+  { intros result_type done. eapply direct_bind_some.
+    - rw (template_inductive_telescope_trans _ _ _ _ _ _ block body). exact checked_arguments.
+    - eapply direct_bind_some.
+      + rw /trans_local /app_context map_app in sorted_motive. exact sorted_motive.
+      + rw shape. eapply direct_bind_some; [|exact done].
+        cbn [trans] in checked_scrutinee. now rw map_app erased_pars erased_inds in checked_scrutinee. }
+  rw erased_p in checked_branches.
+  rw (template_translated_inductive_constructors _ _ _ _ _ _ body) in run |- *.
+  destruct result as [[]|].
+  - destruct branches_sound as [[brs [[[typed_branches shapes] erased_branches] used_branches]]].
+    pose proof (result_type := template_case_motive_application wfΣ declared (p := p) (indices := inds) typed_scrutinee side block body).
+    rw erased_p erased_inds erased_c in result_type.
+    exists (Some (trans (case_type (case_predicate_context ci.(ci_ind) md id p) p inds c))). split.
+    + apply run. eapply direct_bind_some; [exact checked_branches|]. rw result_type. apply hasdef_ret.
+    + apply sq. exists (tCase ci p c brs), (case_type (case_predicate_context ci.(ci_ind) md id p) p inds c).
+      split; [split|reflexivity].
+      * assert (mode : graded_case_mode ci = result_mode MMany p.(psort)).
+        { apply graded_case_mode_spec. destruct annotations; assumption. }
+        rw mode in used_c, params_usage, used_branches.
+        eapply (graded_case wfΣ Γ MMany ci p c brs inds s md id).
+        -- exact declared.
+        -- exact typed_motive.
+        -- exact (typed_scrutinee, used_c).
+        -- exact side.
+        -- constructor; [|exact typed_branches].
+           unfold wf_branches, wf_branches_gen. eapply All2_Forall2; [exact shapes|exact (fun _ _ shape => shape)].
+        -- exact (case_type_sorting (wfΣ := wfΣ) (p := p) declared typed_motive side typed_scrutinee).
+        -- intro active. unfold graded_case_allowed in allowed. rw mode active in allowed. rw active in params_usage.
+           move/andP: allowed=> [rel nonprop].
+           rw (template_translated_relevance _ _ _ _ _ _ body) in rel.
+           rw (template_translated_sort _ _ _ _ _ _ body) in nonprop.
+           split; [now apply eqb_eq|]. split; [|exact params_usage].
+           unfold constructor_mode. now rw (negbTE nonprop).
+        -- exact used_branches.
+      * change (Ast.tCase ci (template_erased_predicate p) (trans c) (map template_erased_branch brs) = Ast.tCase ci rawp rawc (map fst branches)).
+        now rw erased_p erased_c erased_branches.
+  - exists None. split; [apply run; now apply direct_bind_none|exact I].
+Qed.
+End Correctness.
