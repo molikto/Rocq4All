@@ -118,13 +118,96 @@ Proof.
 Qed.
 End Stability.
 
-(** Solving a fresh hole preserves existing runtime and static resolutions.
-    The signatures, and hence the pre-expansion usage checks, are identical. *)
+
+Section Permissions.
+Context {Σ : global_env} {E θ F φ} (ext : store_extends E θ F φ).
+Local Abbreviation old := (runtime_usage_in Σ (runtime_evar E)).
+Local Abbreviation new := (runtime_usage_in Σ (runtime_evar F)).
+Local Definition permitted t := forall γ, old t γ = true -> new t γ = true.
+
+Lemma permissions_spine args γ :
+  All permitted args -> forall δ,
+  check_spine δ (map (fun a => old a γ) args) = true ->
+  check_spine δ (map (fun a => new a γ) args) = true.
+Proof.
+  intro hs. induction hs as [|a l h _ ih]; intros [|ρ δ];
+    cbn [check_spine map]; try discriminate; try reflexivity.
+  rewrite !Bool.andb_true_iff. intros [x xs]. split; [|now apply ih].
+  destruct ρ; [reflexivity|now apply h].
+Qed.
+
+Lemma permissions_defs (m : mfixpoint) γ :
+  tFixProp permitted permitted m ->
+  forallb (fun d => at_grade (rec_grade d) (old d.(dbody) γ)) m = true ->
+  forallb (fun d => at_grade (rec_grade d) (new d.(dbody) γ)) m = true.
+Proof.
+  intro hs. induction hs as [|d ds [_ h] _ ih]; [reflexivity|].
+  cbn [forallb]. rewrite !Bool.andb_true_iff. intros [x xs]. split; [|now apply ih].
+  destruct (rec_grade d); [reflexivity|now apply h].
+Qed.
+
+Lemma permissions_term t : permitted t.
+Proof.
+  induction t using term_forall_list_ind; unfold permitted in *;
+    intro γ; cbn [runtime_usage_in]; try trivial; try discriminate.
+  - unfold runtime_evar. destruct (nth_error E n) as [d|] eqn:hd; [|discriminate].
+    rewrite (old_declarations _ _ _ _ ext _ _ hd).
+    destruct (ev_mode d); [discriminate|]. now apply permissions_spine.
+  - destruct (Sort.is_sprop sB); [trivial|now apply IHt3].
+  - rewrite !Bool.andb_true_iff. intros [x y]. split; [|now apply IHt3].
+    destruct (runtime_grade n sB); [reflexivity|now apply IHt1].
+  - destruct (Sort.is_sprop sB); [trivial|].
+    rewrite !Bool.andb_true_iff. intros [x y]. split; [now apply IHt3|].
+    destruct (runtime_grade n sA); [reflexivity|now apply IHt4].
+  - destruct (runtime_constructor Σ i n); [now apply permissions_spine|discriminate].
+  - destruct (Sort.is_sprop (psort p)); [trivial|].
+    destruct (runtime_case_parameters Σ (ci_ind ind)); [|discriminate].
+    rewrite !Bool.andb_true_iff. intros [[x y] z]. split.
+    + split; [exact (permissions_spine _ γ X.1 _ x)|now apply IHt].
+    + induction X0 as [|b bs [_ h] _ ih]; [reflexivity|]. cbn [forallb] in z |- *.
+      apply Bool.andb_true_iff in z as [w ws]. apply Bool.andb_true_iff.
+      split; [now apply h|now apply ih].
+  - rewrite !Bool.andb_true_iff. intros [slot use]. split; [exact slot|now apply IHt].
+  - rewrite Bool.andb_true_iff. intros [head bodies]. apply Bool.andb_true_iff.
+    split; [exact head|now apply permissions_defs].
+  - rewrite Bool.andb_true_iff. intros [head bodies]. apply Bool.andb_true_iff.
+    split; [exact head|now apply permissions_defs].
+Qed.
+
+Theorem resolve_graded_stable γ σ t u :
+  resolve_graded Σ E θ γ σ t = Some u -> resolve_graded Σ F φ γ σ t = Some u.
+Proof.
+  unfold resolve_graded. destruct (open_usage Σ E γ σ t) eqn:ok; [|discriminate].
+  assert (use : open_usage Σ F γ σ t = true).
+  { destruct σ; [reflexivity|exact (permissions_term t γ ok)]. }
+  rewrite use. exact (resolve_stable ext t u).
+Qed.
+End Permissions.
+
 Corollary resolve_after_assignment Σ E θ i raw v γ σ t u :
   prepare_evar Σ E θ i raw = Some v ->
   resolve_graded Σ E θ γ σ t = Some u ->
   resolve_graded Σ E (put_solution θ i v) γ σ t = Some u.
 Proof.
-  intro prepared. unfold resolve_graded. destruct (open_usage Σ E γ σ t); [|discriminate].
-  exact (resolve_stable (prepare_extends Σ E θ i raw v prepared) t u).
+  intro prepared. exact (resolve_graded_stable (prepare_extends Σ E θ i raw v prepared) γ σ t u).
+Qed.
+
+(** A prepared candidate remains ready as long as its key is free.
+    The candidate may mention previously assigned holes. *)
+Theorem prepare_stable Σ E θ F φ i raw v :
+  store_extends E θ F φ -> φ i = None ->
+  prepare_evar Σ E θ i raw = Some v -> prepare_evar Σ F φ i raw = Some v.
+Proof.
+  intros ext free. unfold prepare_evar. destruct (nth_error E i) as [d|] eqn:hd;
+    [|discriminate]. destruct (θ i); [discriminate|].
+  rewrite (old_declarations _ _ _ _ ext _ _ hd), free.
+  destruct (open_usage Σ E (context_grades (ev_context d)) (ev_mode d) raw) eqn:used;
+    [|discriminate].
+  assert (ok : open_usage Σ F (context_grades (ev_context d)) (ev_mode d) raw = true).
+  { destruct (ev_mode d); [reflexivity|exact (permissions_term ext raw _ used)]. }
+  rewrite ok. cbn [andb]. destruct (candidate_ok Σ d (instantiate_evars E θ raw)) eqn:checked;
+    [|discriminate].
+  pose proof checked as grounded. unfold candidate_ok in grounded.
+  rewrite !Bool.andb_true_iff in grounded. destruct grounded as [[grounded _] _].
+  now rewrite (instantiate_stable ext raw grounded), checked.
 Qed.
