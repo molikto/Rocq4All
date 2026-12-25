@@ -1,3 +1,4 @@
+From MetaRocq.SafeChecker Require Import TemplateArgumentKeys.
 From MetaRocq.Template Require Import TemplateSyntaxSharing.
 From MetaRocq.TemplatePCUIC Require Import TemplateNatLiteralComparison.
 #[local] Existing Instance TemplateSyntaxSharing.syntax_instance_term | 0.
@@ -186,7 +187,7 @@ Theorem template_split_recursive_types_agreement Γ Ξ Δ Ω ds es n m
    template_split_type_agreement wfΣ hInj hHeads hNorm hComparison declarations child) :
  exists answer, orec_returns body (TemplateSplit.compare_list
    (fun d e => if Nat.eqb d.(B.rarg) e.(B.rarg) &&
-       eqb d.(B.dname).(binder_relevance) e.(B.dname).(binder_relevance)
+       eqb (binder_key d.(B.dname)) (binder_key e.(B.dname))
      then TemplateSplit.types (trans_local Γ) (trans_local Δ) d.(B.dtype) e.(B.dtype)
      else TemplateSplit.pure (Some false))
    (map template_erased_definition ds) (map template_erased_definition es)) (Some answer) /\
@@ -198,7 +199,7 @@ Proof.
  intros d e nT nTl nx nU nUl ny typeL valueL typeR valueR declL declR smaller.
  cbn [template_erased_definition B.rarg B.dname B.dtype].
  destruct (Nat.eqb d.(rarg) e.(rarg) &&
-   eqb d.(dname).(binder_relevance) e.(dname).(binder_relevance)) eqn:metadata.
+   eqb (binder_key d.(dname)) (binder_key e.(dname))) eqn:metadata.
  - apply andb_true_iff in metadata as [indices names].
    apply Nat.eqb_eq in indices. apply ReflectEq.eqb_eq in names.
    destruct (template_split_retained_type_agreement wfΣ hInj hHeads hNorm hComparison declarations evidence
@@ -208,7 +209,7 @@ Proof.
    + intro yes. exact (conj indices (conj names (proj1 correct yes))).
    + intros [_ [_ converted]]. exact (proj2 correct converted).
  - exists false. split; [constructor|]. split; [discriminate|].
-   intros [indices [names converted]]. change (d.(dname).(binder_relevance) = e.(dname).(binder_relevance)) in names.
+   intros [indices [names converted]]. change (binder_key d.(dname) = binder_key e.(dname)) in names.
    rw indices names Nat.eqb_refl ReflectEq.eqb_refl in metadata. discriminate.
 Qed.
 
@@ -457,7 +458,7 @@ Lemma template_split_context_relevances_names Γ Δ (names : eq_context_upto_nam
 Proof.
  induction names; [reflexivity|]. depelim r;
    cbn [map TemplateSplit.context_relevances lazy_forallb2];
-   change (binder_relevance na = binder_relevance na') in e;
+   change (binder_key na = binder_key na') in e;
    rw e ReflectEq.eqb_refl; exact IHnames.
 Qed.
 
@@ -703,6 +704,10 @@ Theorem template_split_inductive_node_agreement ind inst args md id n T
 Proof.
  apply template_split_global_node_agreement; [reflexivity|reflexivity|].
  intros [family instances]. subst ind'.
+ destruct (PCUICGlobalEnv.declared_inductive_inj
+   (PCUICTyping.declared_inductive_to_gen (P := lift_typing typing) (wfΣ := wfΣ) declared)
+   (PCUICTyping.declared_inductive_to_gen (P := lift_typing typing) (wfΣ := wfΣ) declared')) as [em ei].
+ subst md' id'.
  apply (template_masked_none wfΣ ind md id inst inst' declared hv) in instances.
  assert (common_typed : ∥ typing Σ Γ (tInd ind inst' args') U ∥).
  { destruct contexts as [related]. apply sq.
@@ -712,18 +717,18 @@ Proof.
  pose proof (localR := (conv_boundary_ind_telescope (wfΣ := wfΣ) (typing_wf_local own) declared' consistent').1).
  assert (localL' : wf_local Σ (Γ ,,, List.rev (List.rev (ind_telescope md id inst)))).
  { now rw List.rev_involutive. }
- assert (localR' : wf_local Σ (Δ ,,, List.rev (List.rev (ind_telescope md' id' inst')))).
+ assert (localR' : wf_local Σ (Δ ,,, List.rev (List.rev (ind_telescope md id inst')))).
  { now rw List.rev_involutive. }
  destruct (template_split_declared_arguments_from_shared_order wfΣ hInj hNorm declarations Γ Δ contexts evidence earlier
    _ _ args args' n m left right
    (Sort.super (subst_instance inst id.(ind_sort))) (tSort (subst_instance inst id.(ind_sort)))
-   (Sort.super (subst_instance inst' id'.(ind_sort))) (tSort (subst_instance inst' id'.(ind_sort)))
-   localL' localR' common bounded) as [answer [computed [correct shortcuts]]].
+   (Sort.super (subst_instance inst' id.(ind_sort))) (tSort (subst_instance inst' id.(ind_sort)))
+   localL' localR' common ltac:(apply argument_keys_ind) bounded) as [answer [computed [correct shortcuts]]].
  rw !List.rev_involutive in computed.
  eexists _, _, answer. split.
  - exact (template_split_infer_bare_inductive wfΣ translated universes Γ ind inst md id declared).
  - split.
-   + exact (template_split_infer_bare_inductive wfΣ translated universes Δ ind inst' md' id' declared').
+   + exact (template_split_infer_bare_inductive wfΣ translated universes Δ ind inst' md id declared').
    + split; [exact computed|]. split; [exact correct|].
      intro paired. apply shortcuts. exact (All2_map_inv paired).
 Qed.
@@ -749,24 +754,28 @@ Theorem template_split_constructor_node_agreement ind k inst args md id cd n T
 Proof.
  apply template_split_global_node_agreement; [reflexivity|reflexivity|].
  intros [family [index instances]]. subst ind' k'.
+ destruct (PCUICGlobalEnv.declared_constructor_inj
+   (PCUICTyping.declared_constructor_to_gen (P := lift_typing typing) (wfΣ := wfΣ) declared)
+   (PCUICTyping.declared_constructor_to_gen (P := lift_typing typing) (wfΣ := wfΣ) declared')) as [em [ei ec]].
+ subst md' id' cd'.
  apply (template_masked_none wfΣ ind md id inst inst' (proj1 declared) hv) in instances.
  destruct (construct_right_arguments (sq wfΣ) eq_refl eq_refl declared instances (sq typed) (sq common_typed)) as [common].
  pose proof (localL := conv_boundary_cstr_telescope (wfΣ := wfΣ) (typing_wf_local typed) declared consistent).
  pose proof (localR := conv_boundary_cstr_telescope (wfΣ := wfΣ) (typing_wf_local own) declared' consistent').
  assert (localL' : wf_local Σ (Γ ,,, List.rev (List.rev (cstr_telescope ind md cd inst)))).
  { now rw List.rev_involutive. }
- assert (localR' : wf_local Σ (Δ ,,, List.rev (List.rev (cstr_telescope ind md' cd' inst')))).
+ assert (localR' : wf_local Σ (Δ ,,, List.rev (List.rev (cstr_telescope ind md cd inst')))).
  { now rw List.rev_involutive. }
  destruct (template_split_declared_arguments_from_shared_order wfΣ hInj hNorm declarations Γ Δ contexts evidence earlier
    _ _ args args' n m left right
    (subst_instance inst id.(ind_sort)) (subst_instance inst (cstr_concl ind.(inductive_mind) md ind.(inductive_ind) cd))
-   (subst_instance inst' id'.(ind_sort)) (subst_instance inst' (cstr_concl ind.(inductive_mind) md' ind.(inductive_ind) cd'))
-   localL' localR' common bounded) as [answer [computed [correct shortcuts]]].
+   (subst_instance inst' id.(ind_sort)) (subst_instance inst' (cstr_concl ind.(inductive_mind) md ind.(inductive_ind) cd))
+   localL' localR' common ltac:(apply argument_keys_cstr) bounded) as [answer [computed [correct shortcuts]]].
  rw !List.rev_involutive in computed.
  eexists _, _, answer. split.
  - exact (template_split_infer_bare_constructor wfΣ translated universes Γ ind k inst md id cd declared consistent).
  - split.
-   + exact (template_split_infer_bare_constructor wfΣ translated universes Δ ind k inst' md' id' cd' declared' consistent').
+   + exact (template_split_infer_bare_constructor wfΣ translated universes Δ ind k inst' md id cd declared' consistent').
    + split; [exact computed|]. split; [exact correct|].
      intro paired. apply shortcuts. exact (All2_map_inv paired).
 Qed.
@@ -1888,8 +1897,8 @@ Proof.
  all: try (destruct H as [names impossible]; discriminate impossible).
  - depelim left. depelim right. exact computed.
  - destruct H as [names bodies].
-   change (na.(binder_relevance) = nb.(binder_relevance)) in names.
-   assert (namesb : eqb na.(binder_relevance) nb.(binder_relevance) = true) by (rw names; apply ReflectEq.eqb_refl).
+   change (binder_key na = binder_key nb) in names.
+   assert (namesb : eqb (binder_key na) (binder_key nb) = true) by (rw names; apply ReflectEq.eqb_refl).
    destruct (template_split_args_reindex _ _ _ _ _ (subst_telescope_cons values 0 _ tel) left)
      as [sourceL sizeL].
    destruct (template_split_args_reindex _ _ _ _ _ (subst_telescope_cons values' 0 _ tel') right)
@@ -1912,8 +1921,8 @@ Proof.
    rw -(trans_subst value values 0) -(trans_subst value' values' 0).
    exact (ih tel' _ _ _ _ _ _ tailL tailR s T r U answer shapes continued).
  - destruct H as [names bodies].
-   change (na.(binder_relevance) = nb.(binder_relevance)) in names.
-   assert (namesb : eqb na.(binder_relevance) nb.(binder_relevance) = true) by (rw names; apply ReflectEq.eqb_refl).
+   change (binder_key na = binder_key nb) in names.
+   assert (namesb : eqb (binder_key na) (binder_key nb) = true) by (rw names; apply ReflectEq.eqb_refl).
    destruct (template_split_args_reindex _ _ _ _ _ (subst_telescope_cons values 0 _ tel) left)
      as [sourceL sizeL].
    destruct (template_split_args_reindex _ _ _ _ _ (subst_telescope_cons values' 0 _ tel') right)
@@ -2967,7 +2976,7 @@ Definition template_split_type_worker universes Γ Δ t u : TemplateSplit.action
  match t,u with
  | Ast.tSort x, Ast.tSort y => TemplateSplit.pure (universes.(template_sort_compare) x y)
  | Ast.tProd na A B, Ast.tProd nb D E =>
-   if eqb na.(binder_relevance) nb.(binder_relevance) then
+   if eqb (binder_key na) (binder_key nb) then
      TemplateSplit.and_then (TemplateSplit.types Γ Δ A D) (fun _ =>
        TemplateSplit.types (Ast.Env.vass na A :: Γ) (Ast.Env.vass nb D :: Δ) B E)
    else TemplateSplit.pure (Some false)
@@ -2995,7 +3004,7 @@ Proof.
    rw normal_sort_eqb_refl. constructor.
  - destruct (template_partial_shortcut_product_components _ _ _ _ _ _ shortcut)
      as [names [domains codomains]].
-   change (binder_relevance na = binder_relevance na0) in names.
+   change (binder_key na = binder_key na0) in names.
    cbn [template_split_type_worker]. rw names ReflectEq.eqb_refl.
    apply template_backend_and_true; apply template_backend_compare;
      apply template_backend_compare_shortcut; assumption.
@@ -3689,7 +3698,7 @@ Proof.
  destruct rightTyped as [rightTyped].
  destruct (template_split_declared_arguments_from_shared_order wfΣ hInj hNorm declarations _ _
    parent.(request_origin).(origin_contexts) evidence earlier _ _ _ _ n m argsL argsR
-   Sort.type0 (tSort Sort.type0) Sort.type0 (tSort Sort.type0) localL localR rightTyped bounded)
+   Sort.type0 (tSort Sort.type0) Sort.type0 (tSort Sort.type0) localL localR rightTyped ltac:(apply argument_keys_cstr) bounded)
    as [answer [computed [correct shortcuts]]].
  destruct (template_split_args_reindex _ _ _ _ _ (eq_sym (subst_telescope_empty 0 _)) argsL) as [argsL' sizeL].
  destruct (template_split_args_reindex _ _ _ _ _ (eq_sym (subst_telescope_empty 0 _)) argsR) as [argsR' sizeR].
