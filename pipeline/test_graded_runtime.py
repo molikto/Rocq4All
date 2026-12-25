@@ -74,6 +74,21 @@ def field_example(fixtures, field_grade, parameter_grade):
     return rows
 
 
+def case_example(fixtures, field="many", scrutinee="many"):
+    """pred : nat -> nat, with independent grades for S's field and the scrutinee."""
+    rows = field_example(fixtures, field, scrutinee)
+    terms = {row["ie"]: row for row in rows if "ie" in row}
+    terms[11]["construct"]["cidx"] = 0
+    terms[12].pop("app")
+    terms[12]["case"] = {
+        "ind": {"idx": 0, "name": 4}, "npar": 0, "relevance": "relevant", "scrut": 0,
+        "pred": {"invert": [], "names": [{"name": 0}], "params": [], "return": 7, "us": []},
+        "branches": [{"body": 11, "names": []},
+                     {"body": 0, "names": [{"name": 0, "mult": field}]}],
+    }
+    return rows, terms[12]["case"]
+
+
 def projection_example(fixtures, field_grade="many", record_grade="many"):
     """get : (0 A : Type) -> Box A -> A. Field zero has slot one."""
     rows = [json.loads(line) for line in
@@ -165,6 +180,27 @@ def main(checker, corpus=None):
         check(data, "ACCEPT")
         check(data, "REJECT", "--runtime")
 
+        for field in ("zero", "many"):
+            for scrutinee in ("zero", "many"):
+                data, case = case_example(fixtures, field, scrutinee)
+                check(data, "ACCEPT")
+                retained = field == scrutinee == "many"
+                check(data, "ACCEPT" if retained else "REJECT", "--runtime")
+        data, case = case_example(fixtures, "zero")
+        case["scrut"] = 11  # O, so the offending S branch is unreachable.
+        check(data, "ACCEPT")
+        check(data, "REJECT", "--runtime")
+        case["branches"][1]["body"] = 11
+        check(data, "ACCEPT", "--runtime")
+        case["branches"][1]["names"][0]["mult"] = "many"
+        check(data, "REJECT", "--runtime")
+        data, case = case_example(fixtures)
+        case["pred"]["invert"] = [0]
+        check(data, "REJECT", "--runtime")
+        case["pred"]["invert"] = []
+        case["branches"].pop()
+        check(data, "REJECT", "--runtime")
+
         # Both the selected field and the input record must be retained.
         for field in ("zero", "many"):
             for record in ("zero", "many"):
@@ -200,6 +236,14 @@ def main(checker, corpus=None):
             # runnable even when the full pipeline corpus has not been built.
             for name, mode, expected in (
                 ("graded_nat", "--sprop", "ACCEPT"),
+                ("native_case_zero", "--sprop", "ACCEPT"),
+                ("native_case_succ", "--sprop", "ACCEPT"),
+                ("native_case_wrong", "--sprop", "REJECT"),
+                ("closed_prop_choice", "--prop", "ACCEPT"),
+                ("sort_poly_type_box", "--sprop", "ACCEPT"),
+                ("sort_poly_prop_box", "--prop", "ACCEPT"),
+                ("sort_poly_sprop_box", "--sprop", "REJECT"),
+                ("sort_poly_box_computes", "--prop", "ACCEPT"),
                 ("grade_mismatch", "--sprop", "REJECT"),
                 ("record_eta", "--sprop", "ACCEPT"),
                 ("sort_poly_type_record", "--prop", "ACCEPT"),
@@ -210,7 +254,7 @@ def main(checker, corpus=None):
                 rows = [json.loads(line) for line in
                         (Path(corpus) / (name + ".ndjson")).read_text().splitlines()]
                 check(rows, expected, "--runtime", mode)
-                if name == "sort_poly_sprop_record":
+                if name in ("sort_poly_sprop_record", "sort_poly_sprop_box"):
                     # The SProp entry is irrelevant. Keep the entire export
                     # as a prefix and give it a separate relevant entry.
                     assert rows[-1]["rconst"]["relevance"] == "irrelevant"
