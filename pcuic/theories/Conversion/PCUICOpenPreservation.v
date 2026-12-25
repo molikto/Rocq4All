@@ -55,15 +55,15 @@ Proof.
     now rewrite ns, (IHh _ ofn (annotated_app_head typed.1, uf)).
   - destruct (observe_case wfΣ hNorm hInj obs typed) as [ns [oc tc]].
     now rewrite ns, (IHh _ oc tc).
-  - destruct (observe_projection wfΣ typed) as [oc tc]. exact (IHh _ oc tc).
+  - destruct (observe_projection wfΣ hNorm hInj typed) as [oc tc]. exact (IHh _ oc tc).
   - intros local Ty obs typed.
     pose proof (IHh1 _ obs typed) as ok.
     pose proof (graded_whred1 wfΣ hNorm hInj globals h1 ok local typed).1 as tu.
     now rewrite ok, (IHh2 local _ obs tu).
-  - exfalso. exact (observable_no_lift wfΣ hNorm hInj obs typed.1).
-  - exfalso. exact (observable_no_lift wfΣ hNorm hInj obs typed.1).
-  - exfalso. exact (observable_no_lift wfΣ hNorm hInj obs typed.1).
-  - exfalso. exact (observable_no_lift wfΣ hNorm hInj obs typed.1).
+  - exfalso. exact (observable_no_lift obs typed.1).
+  - exfalso. exact (observable_no_lift obs typed.1).
+  - exfalso. exact (observable_no_lift obs typed.1).
+  - exfalso. exact (observable_no_lift obs typed.1).
   - pose proof (observe_app wfΣ hNorm hInj obs typed.1).1 as ns.
     pose proof typed.2 as use. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
     rewrite ns in use. discriminate.

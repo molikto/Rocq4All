@@ -80,7 +80,7 @@ Proof.
   - destruct (observe_case wfΣ hNorm hInj obs typed) as [ns [oc tc]].
     destruct (IHh _ oc tc) as [sc ok].
     exists (dn_step_case Σ Γ ci p c c' brs mdecl idecl d e sc). cbn [runtime_path]. now rewrite ns.
-  - destruct (observe_projection wfΣ typed) as [oc tc].
+  - destruct (observe_projection wfΣ hNorm hInj typed) as [oc tc].
     destruct (IHh _ oc tc) as [sc ok].
     exists (dn_step_proj Σ Γ p u pars s c c' sc). exact ok.
   - intros. exists (dn_red_refl Σ Γ t). reflexivity.
@@ -89,10 +89,10 @@ Proof.
     pose proof (graded_whred1 wfΣ hNorm hInj globals step ok local typed).1 as tu.
     destruct (IHh2 local _ obs tu) as [rest path].
     exists (dn_red_step Σ Γ t u v step rest). cbn [runtime_path]. now rewrite ok.
-  - exfalso. exact (observable_no_lift wfΣ hNorm hInj obs typed.1).
-  - exfalso. exact (observable_no_lift wfΣ hNorm hInj obs typed.1).
-  - exfalso. exact (observable_no_lift wfΣ hNorm hInj obs typed.1).
-  - exfalso. exact (observable_no_lift wfΣ hNorm hInj obs typed.1).
+  - exfalso. exact (observable_no_lift obs typed.1).
+  - exfalso. exact (observable_no_lift obs typed.1).
+  - exfalso. exact (observable_no_lift obs typed.1).
+  - exfalso. exact (observable_no_lift obs typed.1).
   - pose proof (observe_app wfΣ hNorm hInj obs typed.1).1 as ns.
     pose proof typed.2 as use. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
     rewrite ns in use. discriminate.

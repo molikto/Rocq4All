@@ -124,7 +124,8 @@ Proof.
   pose proof GlobalProgramTests.checked_identity as program.
   destruct (annotated_typing_boundary (Σ := Σ) (wfΣ := program.1.1) program.2.1) as [r st].
   destruct (annotated_prod_inversion st) as [dom body].
-  eexists. split; [eapply type_Prod; [exact dom|exact body]|]. split; reflexivity.
+  eapply (observable_from_head (Σ := Σ) program.1.1 norm inj);
+    [eapply type_Prod; [exact dom|exact body]|reflexivity|reflexivity].
 Qed.
 
 Example identity_run :

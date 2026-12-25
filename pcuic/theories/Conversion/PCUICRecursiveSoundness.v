@@ -141,7 +141,7 @@ Theorem machine_canonicity {t ind u args md id} :
     (runtime_constructor Σ ind k = Some δ) ×
     (forall more, execute Σ (n + more) t = tConstruct ind k [] (erased_args Σ δ fields)).
 Proof.
-  intros hd finite mode typed. pose proof (observe_ind wfΣ hd mode typed.1) as obs.
+  intros hd finite mode typed. pose proof (observe_ind wfΣ hNorm hInj hd mode typed.1) as obs.
   destruct (machine_convergence obs typed) as [r [n [trace [tr [_ [val [_ stable]]]]]]].
   destruct (finite_value_constructor wfΣ hNorm hInj hd finite obs tr val) as [k [v [fields ->]]].
   pose proof tr.2 as use. cbn [usage at_grade runtime_usage runtime_usage_in] in use.

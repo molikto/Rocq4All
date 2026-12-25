@@ -1,7 +1,7 @@
 (* Distributed under the terms of the MIT license. *)
 (** Weak-head observations of typed functions and inductive data.
     This interface puts no syntactic restriction on the program or its
-    global definitions. Only the assigned type has a prescribed head. *)
+    global definitions. The assigned type may itself compute. *)
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICTyping PCUICCases
@@ -35,8 +35,44 @@ Context {positivity_criterion : PositivityCriterion} {positivity_stable : Positi
   {Σ : global_env_ext} (wfΣ : wf Σ)
   (hNorm : Cert.DeepNormalizationIn Σ) (hInj : DeepTypeCtorInjStatement Σ).
 
+(** Type codes may contain erased variables. The runtime results here
+    are neither type codes nor SProp proofs. This condition is stable
+    under conversion and the explicit universe lifts of PCUIC. *)
 Definition observable Γ T :=
-  ∑ s, (Σ ⨾ Γ ⊢ T : tSort s) × (Sort.is_sprop s = false) × (observable_head T = true).
+  ∑ s, (Σ ⨾ Γ ⊢ T : tSort s) × (Sort.is_sprop s = false) × (forall t r,
+    Σ ⨾ Γ ⊢ t : T -> Σ ⨾ Γ ⊢ t : tSort r -> False).
+
+Lemma observable_no_sort {Γ T t s} :
+  observable Γ T -> Σ ⨾ Γ ⊢ t : T -> Σ ⨾ Γ ⊢ t : tSort s -> False.
+Proof. intros [_ [_ [_ no]]]. exact (no t s). Qed.
+
+Lemma observable_from_head {Γ T r} :
+  Σ ⨾ Γ ⊢ T : tSort r -> Sort.is_sprop r = false ->
+  observable_head T = true -> observable Γ T.
+Proof.
+  intros st ns shape. exists r. split; [exact st|]. split; [exact ns|].
+  intros t s ht hs.
+  pose proof (typing_unique wfΣ _ _ _ _ ht hs) as ch.
+  destruct T; try discriminate shape.
+  - exact (chain_prod_sort_absurd wfΣ hNorm hInj st ch).
+  - destruct (annotated_typing_boundary (wfΣ := wfΣ) hs) as [q sq].
+    pose proof (chain_ctor_agree wfΣ hNorm hInj st sq
+      (Cert.dn_whnf_ind Σ Γ _ _ _) (Cert.dn_whnf_sort Σ Γ _) eq_refl eq_refl ch) as agree.
+    destruct (deep_ind_agreement_left agree) as [eq|irr].
+    + destruct eq as (v & fields & md & id & e & _). discriminate.
+    + destruct irr as (v & fields & md & id & var & _ & _ & _ & _ & _ & _ & [e|[x [y e]]]);
+        discriminate.
+Qed.
+
+Lemma observable_chain {Γ T U r} :
+  observable Γ T -> Chain Σ Γ T U -> Σ ⨾ Γ ⊢ U : tSort r -> observable Γ U.
+Proof.
+  intros [s [st [ns no]]] ch su. exists r. split; [exact su|]. split.
+  - pose proof (chain_sort_relevance wfΣ hNorm hInj ch st su) as rel.
+    now rewrite <- (sprop_of_relevance _ _ rel).
+  - intros t q ht. exact (no t q (chain_retype wfΣ (chain_sym ch) ht)).
+Qed.
+
 
 Lemma observe_spine {Γ f args T} :
   observable Γ T -> Σ ⨾ Γ ⊢ mkApps f args : T -> visible args = true.
@@ -52,8 +88,8 @@ Proof.
   pose proof (observe_spine (args := [mk_app_annot na sa sb A B a]) (f := f) obs ht) as vis.
   apply Bool.andb_true_iff in vis as [ns _]. apply Bool.negb_true_iff in ns.
   destruct (annotated_app_inversion ht) as [dom [cod _]].
-  split; [exact ns|]. exists (Sort.sort_of_product sa sb).
-  split; [exact (type_Prod Σ Γ na A B sa sb dom cod)|]. split; [|reflexivity].
+  split; [exact ns|]. apply (observable_from_head (type_Prod Σ Γ na A B sa sb dom cod));
+    [|reflexivity].
   cbn in ns. destruct sa, sb; try discriminate; reflexivity.
 Qed.
 
@@ -62,8 +98,7 @@ Lemma observe_ind {Γ i u args c md id} :
   Σ ⨾ Γ ⊢ c : tInd i u args -> observable Γ (tInd i u args).
 Proof.
   intros hd mode hc. destruct (annotated_typing_boundary (wfΣ := wfΣ) hc) as [s st].
-  exists id.(ind_sort)@[u]. split; [exact (annotated_ind_node_sort wfΣ hd st)|].
-  split; [|reflexivity]. unfold constructor_mode in mode.
+  apply (observable_from_head (annotated_ind_node_sort wfΣ hd st)); [|reflexivity]. unfold constructor_mode in mode.
   destruct (ind_sort id); try discriminate; reflexivity.
 Qed.
 
@@ -125,25 +160,9 @@ Proof.
     destruct (annotated_mkApps_argument ht nth) as [ha' st'].
     pose proof (chain_sort_relevance wfΣ hNorm hInj
       (typing_unique wfΣ _ _ _ _ ha ha') st st') as rel.
-    exists s. split; [exact st|]. split; [|reflexivity].
+    apply (observable_from_head st); [|reflexivity].
     rewrite (sprop_of_relevance _ _ rel). exact (retained_relevant _ ret).
   - exact (ha, arguments a (List.nth_error_In _ _ nth) ret).
-Qed.
-
-Lemma observable_no_sort {Γ T t s} :
-  observable Γ T -> Σ ⨾ Γ ⊢ t : T -> Σ ⨾ Γ ⊢ t : tSort s -> False.
-Proof.
-  intros [r [st [_ shape]]] ht hs.
-  pose proof (typing_unique wfΣ _ _ _ _ ht hs) as ch.
-  destruct T; try discriminate shape.
-  - exact (chain_prod_sort_absurd wfΣ hNorm hInj st ch).
-  - destruct (annotated_typing_boundary (wfΣ := wfΣ) hs) as [q sq].
-    pose proof (chain_ctor_agree wfΣ hNorm hInj st sq
-      (Cert.dn_whnf_ind Σ Γ _ _ _) (Cert.dn_whnf_sort Σ Γ _) eq_refl eq_refl ch) as agree.
-    destruct (deep_ind_agreement_left agree) as [eq|irr].
-    + destruct eq as (v & fields & md & id & e & _). discriminate.
-    + destruct irr as (v & fields & md & id & var & _ & _ & _ & _ & _ & _ & [e|[x [y e]]]);
-        discriminate.
 Qed.
 
 Lemma observable_no_lift {Γ s s' A T} :

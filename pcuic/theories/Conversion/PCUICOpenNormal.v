@@ -128,7 +128,7 @@ Proof.
   - exfalso. exact (no_irrelevant_case wfΣ hNorm hInj obs typed
       (Cert.ic_declared d) (Cert.ic_relevance d)).
   - exfalso. exact (no_irrelevant_case wfΣ hNorm hInj obs typed d e).
-  - destruct (observe_projection wfΣ typed) as [oc tc].
+  - destruct (observe_projection wfΣ hNorm hInj typed) as [oc tc].
     split; [apply blocked_proj; exact (proj1 (IHh _ oc tc))|reflexivity].
   - destruct (annotated_fix_inversion typed.1) as [d [s [hd _]]].
     unfold unfold_fix in e. rewrite hd in e. discriminate.

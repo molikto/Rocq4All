@@ -87,7 +87,7 @@ Theorem observed_canonicity {t ind u args md id} :
     graded_typing Σ [] MMany (tConstruct ind k v fields) (tInd ind u args) ×
     (Σ ⨾ [] ⊢ t ≡ tConstruct ind k v fields : tInd ind u args).
 Proof.
-  intros hd finite mode typed. pose proof (observe_ind wfΣ hd mode typed.1) as obs.
+  intros hd finite mode typed. pose proof (observe_ind wfΣ hNorm hInj hd mode typed.1) as obs.
   destruct (observed_convergence obs typed) as [r [trace [value [tr conv]]]].
   destruct (finite_value_constructor wfΣ hNorm hInj hd finite obs tr value) as [k [v [fields ->]]].
   exists k, v, fields. exact (trace, (tr, conv)).

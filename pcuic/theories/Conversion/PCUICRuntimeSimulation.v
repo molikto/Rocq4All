@@ -85,7 +85,7 @@ Proof.
     cbn [erase_runtime]. rewrite path, hp, hf. exact sim.
   - destruct domain as [core|obs].
     { cbn [core_term] in core. apply core_mkApps in core. discriminate. }
-    destruct (observe_projection wfΣ (ht, use)) as [oc tc].
+    destruct (observe_projection wfΣ hNorm hInj (ht, use)) as [oc tc].
     pose proof (observe_spine wfΣ hNorm hInj oc tc.1) as vis.
     destruct (visible_usage Σ (context_grades Γ) args _ vis tc.2) as [head _].
     cbn [erase_runtime]. rewrite !visible_erase by exact vis.
@@ -139,7 +139,7 @@ Proof.
         exact (proj2 (proj1 (proj1 core))).
       - right. exact (observe_case wfΣ hNorm hInj obs (ht, whole)).2.1. }
     cbn [local_step]. now rewrite (IHh sub _ dc (hc, uc)).
-  - destruct (observe_projection wfΣ (ht, use)) as [oc tc].
+  - destruct (observe_projection wfΣ hNorm hInj (ht, use)) as [oc tc].
     cbn [erase_runtime local_step]. now rewrite (IHh path _ (inr oc) tc).
 Qed.
 

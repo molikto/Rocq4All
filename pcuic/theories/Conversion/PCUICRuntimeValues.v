@@ -114,7 +114,7 @@ Proof.
   - exfalso. exact (no_irrelevant_case wfΣ hNorm hInj obs typed
       (Cert.ic_declared d) (Cert.ic_relevance d)).
   - exfalso. exact (no_irrelevant_case wfΣ hNorm hInj obs typed d e).
-  - destruct (observe_projection wfΣ typed) as [oc tc].
+  - destruct (observe_projection wfΣ hNorm hInj typed) as [oc tc].
     exfalso. exact (pending_not_data oc tc (IHh eq_refl _ oc tc)).
   - destruct (annotated_fix_inversion typed.1) as [d [s [hd _]]].
     unfold unfold_fix in e. rewrite hd in e. discriminate.
@@ -132,19 +132,19 @@ Proof.
   - exfalso. exact (no_body_spine wfΣ hNorm hInj obs typed d (quot_constant_body wfΣ d e)).
   - apply value_fix. exact (IHh eq_refl _ obs typed).
   - exfalso. destruct (typing_principal typed.1) as [A [head [ha _]]].
-    inversion head; subst. exact (observable_no_sort wfΣ hNorm hInj obs typed.1 ha).
+    inversion head; subst. exact (observable_no_sort obs typed.1 ha).
   - exfalso. destruct (typing_principal typed.1) as [X [head [ha _]]].
-    inversion head; subst. exact (observable_no_sort wfΣ hNorm hInj obs typed.1 ha).
+    inversion head; subst. exact (observable_no_sort obs typed.1 ha).
   - constructor.
   - exfalso. destruct (typing_principal typed.1) as [A [head [ha _]]].
-    inversion head; subst. exact (observable_no_sort wfΣ hNorm hInj obs typed.1 ha).
+    inversion head; subst. exact (observable_no_sort obs typed.1 ha).
   - constructor.
   - exact (value_cofix mfix idx []).
   - discriminate (typed.2).
   - apply value_cofix.
-  - exfalso. exact (observable_no_lift wfΣ hNorm hInj obs typed.1).
-  - exfalso. exact (observable_no_lift wfΣ hNorm hInj obs typed.1).
-  - exfalso. exact (observable_no_lift wfΣ hNorm hInj obs typed.1).
+  - exfalso. exact (observable_no_lift obs typed.1).
+  - exfalso. exact (observable_no_lift obs typed.1).
+  - exfalso. exact (observable_no_lift obs typed.1).
   - discriminate (typed.2).
 Qed.
 
