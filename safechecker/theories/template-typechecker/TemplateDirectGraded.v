@@ -371,4 +371,122 @@ Proof.
     rw -(AstUtils.mkApps_app rawf [a] (map fst rest)).
     apply ih; [now apply runtime_apply_correct|assumption].
 Qed.
+Context (valid_sort : sort -> bool) (valid_instance : universes_decl -> Instance.t -> bool)
+    (valid_sort_spec : forall s, valid_sort s = true <-> wf_sort Σ s)
+    (valid_instance_spec : forall univs u,
+      valid_instance univs u = true <-> consistent_instance_ext Σ univs u).
+
+Lemma runtime_constant_correct Γ kn inst (wfΓ : wf_local Σ Γ)
+    (ok : direct_runtime_constant declarations kn = true) :
+  direct_runtime_correct Γ (T.tConst kn inst)
+    (direct_constant declarations valid_instance kn inst).
+Proof.
+  unfold direct_constant.
+  destruct (template_lookup declarations kn) as [[raw|raw]|] eqn:found.
+  - destruct (direct_global_lookup translated kn (E.ConstantDecl raw) found)
+      as [[cb|md] [declared erased]].
+    + cbn [trans_global_decl] in erased.
+      injection erased as <-.
+      cbn [trans_constant_body E.cst_universes E.cst_type].
+      destruct (valid_instance cb.(cst_universes) inst) eqn:valid.
+      * eexists (Some _). split; [apply hasdef_ret|]. apply sq.
+        exists (tConst kn inst), (subst_instance inst cb.(cst_type)).
+        split; [split; [|reflexivity]|apply trans_subst_instance].
+        split; [|exact (direct_runtime_constant_sound kn ok)].
+        eapply type_Const; [exact wfΓ| |now apply (proj1 (valid_instance_spec _ _))].
+        apply declared_constant_from_gen. exact declared.
+      * exists None. split; [apply hasdef_ret|exact I].
+    + cbn [trans_global_decl] in erased.
+      destruct (trans_minductive_body kn md); discriminate.
+  - exists None. split; [apply hasdef_ret|exact I].
+  - exists None. split; [apply hasdef_ret|exact I].
+Qed.
+
+
+Local Lemma runtime_mkApps_nonapp f a args :
+  T.isApp f = false -> T.mkApps f (a :: args) = T.tApp f (a :: args).
+Proof. destruct f; cbn; intros; congruence. Qed.
+
+Local Abbreviation static :=
+  (template_direct_infer declarations universes valid_sort valid_instance).
+Local Abbreviation runtime :=
+  (template_direct_runtime declarations universes valid_sort valid_instance).
+
+Local Lemma static_correct raw Γ (wfΓ : wf_local Σ Γ) :
+  direct_inference_correct (Σ := Σ) Γ raw (static raw (trans_local Γ)).
+Proof.
+  exact (template_direct_infer_correct wfΣ hInj hNorm hComparison translated conversion
+    valid_sort valid_instance valid_sort_spec valid_instance_spec raw Γ wfΓ).
+Qed.
+
+Theorem template_direct_runtime_correct raw : forall Γ,
+    wf_local Σ Γ ->
+    direct_runtime_correct Γ raw (runtime raw (trans_local Γ)).
+Proof.
+  revert raw. fix ih 1. intros raw Γ wfΓ. destruct raw;
+    cbn [template_direct_runtime];
+    try solve [exists None; split; [apply hasdef_ret|exact I]].
+  - rw /trans_local nth_error_map.
+    destruct (nth_error Γ n) as [d|] eqn:found; [|exists None; split; [apply hasdef_ret|exact I]].
+    cbn [option_map]. rw (direct_local_grade Γ n d wfΓ found).
+    destruct (declaration_grade d) eqn:grade; [exists None; split; [apply hasdef_ret|exact I]|].
+    exists (Some (T.lift0 (S n) (trans d.(decl_type)))). split; [apply hasdef_ret|].
+    apply sq. exists (tRel n), (lift0 (S n) d.(decl_type)).
+    split; [split; [eapply graded_rel; [exact wfΓ|exact found|now intros]|reflexivity]|].
+    apply trans_lift.
+  - cbn [template_direct_infer]. destruct (valid_sort s) eqn:valid.
+    + exists (Some (T.tSort (Sort.super s))). split; [apply hasdef_ret|].
+      apply sq. exists (tSort s), (tSort (Sort.super s)).
+      repeat split. apply type_Sort; [exact wfΓ|now apply (proj1 (valid_sort_spec s))].
+    + exists None. split; [apply hasdef_ret|exact I].
+  - cbn [template_direct_infer]. apply runtime_product_correct; [now apply static_correct|].
+    intros sa A typedA erasedA rel.
+    rw -erasedA -(trans_local_assumption na sa A Γ).
+    apply static_correct. apply All_local_env_snoc; [exact wfΓ|].
+    now apply vass_s_intro.
+  - apply runtime_lambda_correct; [now apply static_correct|].
+    intros sa A typedA erasedA rel.
+    rw -erasedA -(trans_local_assumption na sa A Γ).
+    apply ih. apply All_local_env_snoc; [exact wfΓ|].
+    now apply vass_s_intro.
+  - apply runtime_let_correct; [now apply static_correct| |].
+    + apply direct_mode_check_correct; [now apply static_correct|now apply ih].
+    + intros s b A typedA typedb erasedA erasedb rel.
+      rw -erasedA -erasedb -(trans_local_definition na s b A Γ).
+      apply ih. apply All_local_env_snoc; [exact wfΓ|].
+      split; [exact typedb|]. exists s. split; [exact typedA|].
+      constructor; split; [reflexivity|exact rel].
+  - destruct args as [|a args]; [exists None; split; [apply hasdef_ret|exact I]|].
+    destruct (T.isApp raw) eqn:canonical; [exists None; split; [apply hasdef_ret|exact I]|].
+    assert (arguments_correct : All (fun a => direct_mode_contract Γ a.1 a.2)
+      (map (fun x => (x, direct_mode_check declarations universes (trans_local Γ)
+        (fun _ => static x (trans_local Γ))
+        (fun _ => runtime x (trans_local Γ)))) (a :: args))).
+    { apply All_map. induction (a :: args) as [|arg rest restIH]; constructor.
+      - apply direct_mode_check_correct; [now apply static_correct|now apply ih].
+      - exact restIH. }
+    pose proof (complete := runtime_spine_correct Γ raw _ _ (ih raw Γ wfΓ) arguments_correct).
+    cbn [map fst] in complete. rw map_map in complete. cbn in complete. rw map_id in complete.
+    rw -(runtime_mkApps_nonapp raw a args canonical). exact complete.
+  - match goal with |- context [direct_runtime_constant declarations ?kn] =>
+      destruct (direct_runtime_constant declarations kn) eqn:ok end.
+    + now apply runtime_constant_correct.
+    + exists None. split; [apply hasdef_ret|exact I].
+Qed.
+
+Corollary template_direct_runtime_total raw Γ (wfΓ : wf_local Σ Γ) :
+  defined (runtime raw (trans_local Γ)).
+Proof.
+  destruct (template_direct_runtime_correct raw Γ wfΓ) as [result [[terminates _] _]].
+  exact terminates.
+Qed.
+
+Corollary template_direct_runtime_sound raw Γ A (wfΓ : wf_local Σ Γ) :
+  runtime raw (trans_local Γ) ↦ Some A ->
+  ∥ ∑ t T, graded_typing Σ Γ MMany t T * (trans t = raw) * (trans T = A) ∥.
+Proof.
+  intro accepted. destruct (template_direct_runtime_correct raw Γ wfΓ) as [result [computed sound]].
+  pose proof (same := direct_hasdef_unique _ _ _ computed accepted).
+  subst result. exact sound.
+Qed.
 End Correctness.
