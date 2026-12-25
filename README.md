@@ -1,7 +1,7 @@
 # Rocq4All
 
 This branch experiments with zero and unrestricted use in PCUIC. See the [QTT implementation notes and build instructions](docs/qtt-upstream.md).
-The default checker checks static typing. For exports containing only ordinary constants,
+The default mode checks static typing. For supported constants and inductive blocks,
 use [`pipeline/checker.exe --runtime INPUT.ndjson`](docs/qtt-upstream.md#raw-runtime-checking)
 to check runtime usage with the last declaration as the entry point.
 
