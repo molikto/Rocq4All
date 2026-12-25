@@ -29,11 +29,59 @@ environment. For a closed runtime term, `graded_program Σ t T` pairs the
 two obligations in a monomorphic ambient universe context.
 
 The proof reuse is visible in the diff. Of 213 original PCUIC theory files,
-174 are unchanged. The other 39 have 172 added and 148 removed lines against
+172 are unchanged. The other 41 have 229 added and 172 removed lines against
 the base. Thirty-five new PCUIC files contain the checks, proofs and tests. These
 counts exclude changes to shared definitions, the guard checker, the set
 model and build metadata. The first commit after the base isolates five
 Rocq 9.4 compatibility changes.
+
+## Typed conversion and checking an expected type
+
+The original [typed comparator](../safechecker/theories/pcuic-typechecker/PCUICSafeConversionComplete.v)
+now runs on graded PCUIC. Its public statements are unchanged.
+`isconv_term_view_iff` says that for two terms typed at the same sorted
+type, the answer is true exactly when they are definitionally equal there.
+`isconv_term_view_rejection_iff` characterizes a false answer. This
+comparison ignores binder names and checks grades. The rules for
+proof irrelevance and reduction still apply.
+
+The checker retains upstream's well-formedness, guard and positivity
+interfaces and the explicit hypotheses `DeepNormalizationIn`,
+`DeepTypeCtorInjStatement`, `DeclarativeNeutralInjectivity` and
+`DeclarativeComparisonInjectivity`. It takes these proofs under squash.
+There is no executable normalization function argument.
+
+An [arity raise](../pcuic/theories/Conversion/PCUICArityRaise.v) may
+change the final universe of a product. The old product rule only
+related the domains by a chain. That recovers relevance but cannot
+recover multiplicity. The product rules of `Raise` and `SynRaise` now
+require `eq_binder_annot`. The proof `raise_prod_annot` recovers that
+agreement between the endpoints, including through intermediate chains.
+The Template checker's [certified normalizer](../safechecker/theories/template-cumulativity-checker/PCUICCertifiedNormalComputation.v)
+retains the grade in product, application and lambda forms.
+[`raise_conversion`](../safechecker/theories/template-cumulativity-checker/PCUICRaiseConversion.v)
+transports conversion in both directions along a raise for typed terms
+with matching annotation erasures.
+
+Two boolean checks use this comparator after static inference.
+
+* [`check_graded_type_iff`](../safechecker/theories/pcuic-typechecker/PCUICGradedCheck.v)
+  starts with a typing of `t` at `A` and typings of `A` and `B` at the
+  **same sort**. It checks usage of `t` in mode `σ` and compares `A` with
+  `B`. Acceptance is equivalent to `∥ graded_typing Σ Γ σ t B ∥`.
+  Completeness uses `typing_unique` and `chain_conversion_at_sort`.
+* [`check_graded_program_iff`](../safechecker/theories/pcuic-typechecker/PCUICGradedProgramCheck.v)
+  additionally checks global usage for closed runtime inputs in a
+  monomorphic environment. Acceptance is equivalent to
+  `∥ graded_program env t B ∥`. For observable `B`,
+  `check_graded_program_machine_soundness` gives squashed machine safety
+  at every fuel budget.
+
+The [regression tests](../safechecker/theories/pcuic-typechecker/PCUICGradedCheckTests.v)
+construct the typing derivations. They separate renaming from changing
+a grade, test the zero-use identity in both modes, rule out raising ω
+to zero, and reject an otherwise valid program when a global definition
+violates its usage contract.
 
 ## Runtime soundness
 
@@ -400,10 +448,12 @@ The set-model consistency corollaries do not need these comparison hypotheses.
   graded checker and end-to-end checker equivalence remain open. The
   annotation erasure used by conversion has a different purpose from
   runtime erasure of zero arguments.
-* Other packages still contain binder and constant literals that lack
-  the new multiplicity fields. Only the guard-checking and set-model
-  dependencies listed below have been ported outside common and PCUIC.
-  A repository-wide build is outside this milestone.
+* The typed checks require static derivations. The upstream
+  `isconv_template_view_iff` compares retained typed PCUIC sources.
+  Raw Template inference, environment checking and extraction still
+  need porting. In particular Template constant declarations do not yet
+  carry `cst_mult`. Other packages still contain old record literals.
+  The builds below cover specific targets in those packages.
 
 ## Reproduce
 
@@ -416,17 +466,39 @@ eval "$(opam env)"
 make -C utils -j6
 make -C common -j6
 make -C pcuic -j7
-make -C safechecker Makefile.safechecker
+make -C template Makefile.rocq
+make -C template -f Makefile.rocq -j5 translation/PCUICToTemplate.vo
+make -C safechecker -j5 pcuic-typechecker
 make -C safechecker -f Makefile.safechecker -j5 \
+  theories/template-cumulativity-checker/PCUICRaiseConversion.vo \
   theories/template-typechecker/PCUICNestedPositivitySyntax.vo \
   theories/template-typechecker/GuardChecker/PCUICStructuralGuardCorrect.vo
 make -C setmodel Makefile.rocq
 make -C setmodel -f Makefile.rocq -j5 theories/Consistency.vo
 ```
 
-These are normal `.vo` targets with proof checking enabled. To inspect the
-difference between theorem parameters and global assumptions, use both
-`Check` and `Print Assumptions` in Rocq.
+These are normal `.vo` targets with proof checking enabled. Additional
+`rocq check -norec` runs passed for the 24 typed-checker modules, the 11 modules in
+the Template cumulativity group through `PCUICRaiseConversion`, and
+`PCUICArityRaise` and `PCUICRaiseJoin`. The following eight queries
+reported only primitive integer, string and float modules and their
+specifications. Run them with the load paths from `safechecker/_RocqProject`.
+
+```coq
+From MetaRocq.PCUIC.Conversion Require Import PCUICArityRaise PCUICRaiseJoin.
+From MetaRocq.SafeChecker Require Import PCUICSafeConversionComplete PCUICGradedCheck PCUICGradedProgramCheck.
+Print Assumptions raise_prod_annot.
+Print Assumptions raise_join_prods.
+Print Assumptions isconv_term_view_iff.
+Print Assumptions isconv_term_view_rejection_iff.
+Print Assumptions isconv_template_view_iff.
+Print Assumptions check_graded_type_iff.
+Print Assumptions check_graded_program_iff.
+Print Assumptions check_graded_program_machine_soundness.
+```
+
+For the PCUIC modules below, use both `Check` and `Print Assumptions`
+to distinguish theorem parameters from global assumptions.
 
 ```coq
 From MetaRocq.PCUIC Require Import PCUICUsageTyping PCUICUsageReduction PCUICUsageTests.
