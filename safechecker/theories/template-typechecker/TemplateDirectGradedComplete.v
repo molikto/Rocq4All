@@ -68,7 +68,13 @@ Definition code_input t :=
   end.
 
 Definition field_input t :=
-  match t with tConstruct _ _ _ _ => true | _ => principal_input t || code_input t end.
+  proof_input t ||
+  match annotated_input_type t with
+  | Some (tSort _) => true
+  | Some A => returns_data A
+  | None =>
+    match t with tConstruct _ _ _ _ => true | _ => principal_input t || code_input t end
+  end.
 
 Definition retained_domain A a :=
   field_input a || returns_data A || match A with tSort _ => true | _ => false end.
@@ -248,13 +254,16 @@ Proof.
       (typing_wf_sort wfΣ ha) le) (hasdef_ret _ _)).
 Qed.
 
-Lemma retained_argument_complete {Γ a A} :
-  Σ ⨾ Γ ⊢ a : A -> retained_domain A a = true -> ready Γ a ->
-  direct_check_accepted Σ Γ a (argument Γ a MMany).
+(** The principal case uses exact inference. Proof and data types
+    rule out proper arity lifts. A sort uses cumulative checking. *)
+Lemma classify_retained {Γ a A} (ha : Σ ⨾ Γ ⊢ a : A) (data : retained_domain A a = true) :
+  (principal_input a = true) +
+  ((∑ D s, (Σ ⨾ Γ ⊢ a : D) × (Σ ⨾ Γ ⊢ D : tSort s) ×
+    ((Sort.is_sprop s = true) + (returns_data D = true))) +
+   (∑ r, Σ ⨾ Γ ⊢ a : tSort r)).
 Proof.
-  intros ha data accepted Y r ty sy.
-  unfold retained_domain in data. apply Bool.orb_true_iff in data as [data|dom].
-  2: { destruct A; try discriminate. exact (sort_argument ha accepted Y r ty sy). }
+  unfold retained_domain in data. destruct (field_input a || returns_data A) eqn:allowed.
+  2: { destruct A; try discriminate. right. right. eexists. exact ha. }
   destruct (code_input a) eqn:code.
   { assert (sorted : ∑ s, Σ ⨾ Γ ⊢ a : tSort s).
     { destruct a; try discriminate.
@@ -263,15 +272,34 @@ Proof.
       - destruct (inversion_tProd ha) as [dom cod]. eexists. exact (type_Prod Σ Γ _ _ _ _ _ dom cod).
       - destruct (inversion_tInd ha) as [md [id [hw [decl [inst spine]]]]].
         eexists. exact (type_Ind Σ Γ _ _ _ _ _ hw decl inst spine). }
-    destruct sorted as [s hs]. exact (sort_argument hs accepted Y r ty sy). }
-  assert (cases : (principal_input a = true) +
-    (∑ D, (Σ ⨾ Γ ⊢ a : D) × (returns_data D = true))).
+    right. now right. }
   { destruct (field_input a) eqn:shape.
-    - destruct a; try discriminate; try solve [left; reflexivity].
-      destruct (inversion_tConstruct (wfΣ := wfΣ) ha) as [md [id [cd [hw [decl [inst spine]]]]]].
-      right. eexists. split; [exact (type_Construct Σ Γ _ _ _ _ _ _ _ hw decl inst spine)|reflexivity].
-    - right. exists A. exact (ha, data). }
-  clear data. destruct cases as [shape|[D [hd data]]].
+    - unfold field_input in shape. destruct (proof_input a) eqn:proof.
+      + destruct (proof_input_typed wfΣ ha proof) as [D [u [hd [sd pr]]]].
+        right. left. exists D, u. split; [exact hd|]. split; [exact sd|now left].
+      + cbn [orb] in shape. destruct (annotated_input_type a) as [D|] eqn:known.
+        * pose proof (hd := annotated_input_typed wfΣ ha known).
+          destruct (annotated_typing_boundary (wfΣ := wfΣ) hd) as [u sd].
+          destruct D; try discriminate;
+            try solve [right; left; eexists _, _; split; [exact hd|]; split; [exact sd|now right]].
+          right. right. eexists. exact hd.
+        * destruct a; try discriminate; try solve [left; reflexivity].
+          destruct (inversion_tConstruct (wfΣ := wfΣ) ha) as [md [id [cd [hw [decl [inst spine]]]]]].
+          pose proof (hd := type_Construct Σ Γ _ _ _ _ _ _ _ hw decl inst spine).
+          destruct (annotated_typing_boundary (wfΣ := wfΣ) hd) as [u sd].
+          right. left. eexists _, _. split; [exact hd|]. split; [exact sd|right; reflexivity].
+    - destruct (annotated_typing_boundary (wfΣ := wfΣ) ha) as [u sa].
+      right. left. exists A, u. split; [exact ha|]. split; [exact sa|now right]. }
+Qed.
+
+Lemma retained_argument_complete {Γ a A} :
+  Σ ⨾ Γ ⊢ a : A -> retained_domain A a = true -> ready Γ a ->
+  direct_check_accepted Σ Γ a (argument Γ a MMany).
+Proof.
+  intros ha data accepted Y r ty sy.
+  destruct (classify_retained ha data) as [shape|[[D [u [hd [sa kind]]]]|[l hl]]].
+  all: clear data.
+  3: { exact (sort_argument hl accepted Y r ty sy). }
   { destruct (principal_run ha shape accepted) as [X [[tx] run]].
     destruct (annotated_typing_boundary (wfΣ := wfΣ) tx) as [u sx].
     destruct (@direct_model_types_total cf gc pc pst Σ declarations backend conversion
@@ -282,10 +310,11 @@ Proof.
     eapply direct_bind_some; [exact run|].
     eapply direct_bind_some; [exact compared|]. rw yes. apply hasdef_ret. }
   destruct accepted as [X [B [s [[[[tx sb] raised]] run]]]].
-  destruct (annotated_typing_boundary (wfΣ := wfΣ) hd) as [u sa].
   assert (ch : Chain Σ Γ B D).
   { pose proof (raise_chain_right Σ raised (typing_unique wfΣ _ _ _ _ tx hd)) as lift.
-    exact (raise_data_chain wfΣ hNorm hInj hComparison sb sa data lift). }
+    destruct kind as [proof|data].
+    - exact (proof_raise_chain settings sb sa (or_intror proof) lift).
+    - exact (raise_data_chain wfΣ hNorm hInj hComparison sb sa data lift). }
   pose proof (by' := chain_trans ch (typing_unique wfΣ _ _ _ _ hd ty)).
   destruct (@direct_model_types_total cf gc pc pst Σ declarations backend conversion
     Γ B Y s r sb sy) as [answer [compared same]].
