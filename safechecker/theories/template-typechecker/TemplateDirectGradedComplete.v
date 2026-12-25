@@ -48,6 +48,10 @@ Definition infer_runtime :=
 
 Local Abbreviation supported t := (in_fragment settings (trans t)).
 
+(** Inductive targets cannot acquire a genuine arity raise. *)
+Definition data_type A :=
+  match A with tInd _ _ _ => true | _ => false end.
+
 Fixpoint runtime_fragment (t : term) : bool :=
   match t with
   | tRel _ | tConst _ _ | tSort _ => true
@@ -58,7 +62,7 @@ Fixpoint runtime_fragment (t : term) : bool :=
   | tLetIn na _ b A t _ =>
     match direct_grade na with
     | MZero => supported b && supported A && runtime_fragment t
-    | MMany => false
+    | MMany => data_type A && runtime_fragment b && supported A && runtime_fragment t
     end
   | _ => false
   end.
@@ -137,6 +141,46 @@ Proof.
       (fragment_static_complete settings ha okA) (static_argument hb okb) body).
 Qed.
 
+
+Definition argument Γ a :=
+  @direct_mode_check declarations (template_universes Σ) backend (trans_local Γ)
+    (fun _ => infer_static settings (trans a) (trans_local Γ))
+    (fun _ => infer_runtime (trans a) (trans_local Γ)).
+
+Lemma retained_argument_complete {Γ a A} :
+  Σ ⨾ Γ ⊢ a : A -> data_type A = true -> ready Γ a ->
+  direct_check_accepted Σ Γ a (argument Γ a MMany).
+Proof.
+  intros ha data [X [B [s [[[[tx sb] raised]] run]]]] Y r ty sy.
+  destruct (annotated_typing_boundary (wfΣ := wfΣ) ha) as [u sa].
+  assert (ch : Chain Σ Γ B A).
+  { pose proof (raise_chain_right Σ raised (typing_unique wfΣ _ _ _ _ tx ha)) as lift.
+    destruct A; try discriminate. exact (raise_ind_chain wfΣ hNorm hInj sa lift). }
+  pose proof (by' := chain_trans ch (typing_unique wfΣ _ _ _ _ ha ty)).
+  destruct (@direct_model_types_total cf gc pc pst Σ declarations backend conversion
+    Γ B Y s r sb sy) as [answer [compared same]].
+  assert (yes : answer = true) by (apply same; exact (sq by')).
+  unfold argument. cbn [direct_mode_check].
+  eapply direct_bind_some; [exact run|].
+  eapply direct_bind_some; [exact compared|]. rw yes. apply hasdef_ret.
+Qed.
+
+Lemma ready_retained_let {Γ na s b A t B T} :
+  Σ ⨾ Γ ⊢ tLetIn na s b A t B : T -> direct_grade na = MMany ->
+  data_type A = true -> ready Γ b -> supported A = true ->
+  ready (Γ ,, vdef na s b A) t -> ready Γ (tLetIn na s b A t B).
+Proof.
+  intros ht many data value okA body.
+  destruct (inversion_tLetIn ht) as [st [[hb [sa [ha [[eq rel]]]]] [cod typed]]].
+  cbn in eq, rel. subst sa. unfold ready, infer_runtime in *.
+  cbn [trans template_direct_runtime_guarded]. rw many.
+  exact (direct_let_accepts wfΣ hInj hHeads hNorm hComparison translated conversion
+    Γ na b A t B s st _ _ (fun _ => @template_direct_runtime_guarded declarations
+      (template_universes Σ) sorts instances signatures backend guard (trans t)
+      (trans_local (Γ ,, vdef na s b A))) ha hb cod typed rel
+      (fragment_static_complete settings ha okA) (retained_argument_complete hb data value) body).
+Qed.
+
 Theorem runtime_fragment_complete {Γ t A} (ht : graded_typing Σ Γ MMany t A)
     (ok : runtime_fragment t = true) : ready Γ t.
 Proof.
@@ -151,11 +195,16 @@ Proof.
     destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
     apply Bool.negb_true_iff in ns. rw ns in use.
     exact (ready_lambda ty dom (IHt3 _ _ (hb, use) body)).
-  - destruct (direct_grade na) eqn:grade; [|discriminate].
-    rw !Bool.andb_true_iff in ok. destruct ok as [[b dom] body].
-    destruct (inversion_tLetIn ht.1) as [st [_ [_ hb]]].
+  - destruct (inversion_tLetIn ht.1) as [st [[hv [sa [_ [[eq rel]]]]] [_ hb]]].
+    cbn in eq, rel. subst sa.
     destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
-    apply Bool.andb_true_iff in use as [_ ub].
-    exact (ready_zero_let ty grade b dom (IHt3 _ _ (hb, ub) body)).
+    apply Bool.andb_true_iff in use as [uv ub].
+    destruct (direct_grade na) eqn:grade.
+    + rw !Bool.andb_true_iff in ok. destruct ok as [[b dom] body].
+      exact (ready_zero_let ty grade b dom (IHt3 _ _ (hb, ub) body)).
+    + rw !Bool.andb_true_iff in ok. destruct ok as [[[data b] dom] body].
+      rw -(direct_grade_spec _ _ rel) grade in uv.
+      exact (ready_retained_let ty grade data (IHt1 _ _ (hv, uv) b)
+        dom (IHt3 _ _ (hb, ub) body)).
 Qed.
 End Runtime.
