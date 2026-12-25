@@ -745,7 +745,7 @@ Proof.
  unfold recursive_computational_head_step in computed.
  unfold Init.Wf.Fix in computed |- *.
  exact (head_step_fix_progress Γ t
-   (Acc_intro_generator 1000 (well_founded_ltof term size) t) guards T typed v step coverage computed).
+   (Acc_intro_generator 1000 (Wf_nat.well_founded_ltof term size) t) guards T typed v step coverage computed).
 Qed.
 Theorem guarded_head_failure_whnf (guards : typed_view_attempt (Σ := Σ)) Γ t T s
  (typed : ∥ Σ ⨾ Γ ⊢ t : T ∥) (sorted : ∥ Σ ⨾ Γ ⊢ T : tSort s ∥)
