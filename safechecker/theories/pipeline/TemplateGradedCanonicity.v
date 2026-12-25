@@ -69,4 +69,58 @@ Proof.
   apply type_Const; [exact localenv_nil|now apply declared_constant_from_gen|].
   exact (proj1 (direct_instanceb_spec _ _ _ _) valid).
 Qed.
+
+(** All shape and relevance premises concern the parsed Template data.
+    The source constructor and the machine result agree on their tag and
+    on every retained field, for every sufficiently large fuel budget. *)
+Theorem graded_kernel_canonicity source out raw kn cb ind u rawargs rmd rid :
+  run_graded_main use_sprop source ↦ CheckAccepted out ->
+  ExportJsonEnv.parse_env source = Some raw ->
+  graded_entry raw = Some (Ast.tConst kn []) ->
+  template_lookup raw.(E.declarations) kn = Some (E.ConstantDecl cb) ->
+  AstUtils.decompose_app (subst_instance [] cb.(E.cst_type)) = (Ast.tInd ind u, rawargs) ->
+  template_inductive raw.(E.declarations) ind = Some (rmd, rid) ->
+  isCoFinite rmd.(E.ind_finite) = false ->
+  Sort.is_sprop rid.(E.ind_sort) = false ->
+  ∥ ∑ env args n k v fields δ,
+      let Σ := (env, Monomorphic_ctx) : global_env_ext in
+      (trans_global_env env = Some raw) * (map trans args = rawargs) *
+      graded_program env (tConst kn []) (tInd ind u args) *
+      whred Σ [] (tConst kn []) (tConstruct ind k v fields) *
+      graded_typing Σ [] MMany (tConstruct ind k v fields) (tInd ind u args) *
+      (runtime_constructor env ind k = Some δ) *
+      (forall more, execute env (n + more) (tConst kn []) =
+        tConstruct ind k [] (erased_args env δ fields)) ∥.
+Proof.
+  intros accepted parsed entry found shape lookup finite relevant.
+  destruct (graded_kernel_entry source out raw kn cb accepted parsed entry found)
+    as [[env [T [[[graded [typed used]] erased] result]]]].
+  pose (Σ := (env, Monomorphic_ctx) : global_env_ext).
+  assert (wfΣ : wf Σ) by exact graded.1.
+  destruct (assumptions.(kernel_injectivity) Σ wfΣ) as [inj].
+  destruct (assumptions.(kernel_normalization) Σ wfΣ) as [norm].
+  destruct (annotated_typing_boundary (wfΣ := wfΣ) typed) as [s sorted].
+  rw -result in shape.
+  destruct (template_trans_inductive_inv wfΣ inj norm sorted shape)
+    as [args [core translated]].
+  pose proof (principal := typing_source_surface_core wfΣ inj norm typed sorted).
+  rw core in principal.
+  assert (program : graded_program env (tConst kn []) (tInd ind u args))
+    by exact (graded, (principal, used)).
+  pose proof (original := erased). unfold trans_global_env in erased.
+  destruct (trans_global_decls env.(PCUICEnvironment.declarations)) as [ds|] eqn:decls;
+    [|discriminate]. injection erased as <-.
+  pose proof (contract := completed_direct_environment_contract (Σ := Σ) wfΣ ds decls).
+  destruct (direct_inductive_lookup contract ind rmd rid lookup)
+    as [md [id [[declared block] body]]].
+  rw (template_translated_sort _ _ _ _ _ _ body) in relevant.
+  assert (mode : constructor_mode id = MMany) by now unfold constructor_mode; rw relevant.
+  assert (kind : isCoFinite md.(ind_finite) = false).
+  { unfold trans_minductive_body in block. destruct (map_option_out _); [|discriminate].
+    injection block as <-. exact finite. }
+  destruct (machine_canonicity wfΣ norm inj graded.2 declared kind mode program.2)
+    as [n [k [v [fields [δ [trace [value [slots stable]]]]]]]].
+  apply sq. exists env, args, n, k, v, fields, δ.
+  exact ((((((original, translated), program), trace), value), slots), stable).
+Qed.
 End Kernel.
