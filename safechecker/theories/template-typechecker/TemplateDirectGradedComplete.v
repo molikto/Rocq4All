@@ -26,10 +26,10 @@ From Stdlib Require Import Lia.
 From MetaRocq.PCUIC Require Import PCUICSubstitution PCUICFixArgumentRelevance PCUICCtxInst PCUICInduction.
 From MetaRocq.SafeChecker Require Import TemplateDirectGradedDomains TemplateDirectGradedSort TemplateDirectGradedDataComplete TemplateDirectGradedProjection.
 From MetaRocq.PCUIC Require Import PCUICGlobalEnv.
-From MetaRocq.PCUIC Require Import PCUICUsageFix PCUICLiftSubst.
+From MetaRocq.PCUIC Require Import PCUICUsageReduction PCUICUsageFix PCUICLiftSubst.
 From MetaRocq.SafeChecker Require Import TemplateDirectGradedRecursion TemplateDirectGradedFix
   TemplateRecursiveTyping TemplateAnnotationSearch TemplateBidirectional.
-From MetaRocq.SafeChecker Require Import TemplateDirectGradedCase TemplateDirectGradedCaseComplete TemplateCaseTyping.
+From MetaRocq.SafeChecker Require Import TemplateDirectGradedProofComplete TemplateDirectGradedCase TemplateDirectGradedCaseComplete TemplateCaseTyping.
 From MetaRocq.PCUIC Require Import PCUICWeakeningEnvTyp PCUICRenameTyp PCUICAnnotatedSpine PCUICUsageIota PCUICCases PCUICCaseInstantiation PCUICUnivSubst PCUICUnivSubstitutionConv.
 Import ComputationalSoundness.
 
@@ -113,9 +113,9 @@ Fixpoint runtime_fragment (t : term) : bool :=
     forallb (fun d => block_member d (runtime_fragment d.(dbody))) ds
   | tUp _ _ A => runtime_fragment A
   | tLambda _ _ sb A _ b =>
-    negb (Sort.is_sprop sb) && runtime_fragment b
+    if Sort.is_sprop sb then true else runtime_fragment b
   | tApp na _ sb A _ f a =>
-    negb (Sort.is_sprop sb) && runtime_fragment f &&
+    if Sort.is_sprop sb then true else runtime_fragment f &&
     match direct_grade na with
     | MZero => true
     | MMany => retained_domain A a && runtime_fragment a
@@ -330,7 +330,7 @@ Definition prefix raw Γ :=
 Definition prefix_ready Γ t :=
   direct_inference_accepts Σ Γ t (prefix (trans t) (trans_local Γ)).
 
-Lemma prefix_finish {Γ t} : prefix_ready Γ t -> ready Γ t.
+Lemma finish_ordinary {Γ t} : prefix_ready Γ t -> ready Γ t.
 Proof.
   intros [X [Y [r [spec run]]]]. exists X, Y, r. split; [exact spec|].
   revert run. generalize (trans t). intros raw. destruct raw; try exact (fun x => x).
@@ -339,6 +339,44 @@ Proof.
   destruct (direct_data_head raw) eqn:data; [exact (fun x => x)|].
   intro run. unfold infer_runtime. cbn [template_direct_runtime_guarded]. rw app data.
   unfold retry_proof. eapply hasdef_bind; [exact run|apply hasdef_ret].
+Qed.
+
+(** A proof application may succeed only at the end of a flattened
+    spine. No subsequent application can return to a relevant sort. *)
+Definition proof_application t :=
+  match t with tApp _ _ sb _ _ _ _ => Sort.is_sprop sb | _ => false end.
+
+Definition spine_ready Γ t :=
+  if proof_application t then ready Γ t else prefix_ready Γ t.
+
+Lemma prefix_finish {Γ t} : spine_ready Γ t -> ready Γ t.
+Proof.
+  unfold spine_ready. destruct (proof_application t); [trivial|apply finish_ordinary].
+Qed.
+
+Lemma computational_prefix {Γ t A s} (ht : Σ ⨾ Γ ⊢ t : A)
+    (sa : Σ ⨾ Γ ⊢ A : tSort s) (relevant : Sort.is_sprop s = false) :
+    spine_ready Γ t -> prefix_ready Γ t.
+Proof.
+  unfold spine_ready. destruct (proof_application t) eqn:pr; [|trivial].
+  destruct t; try discriminate.
+  destruct (annotated_app_inversion ht) as [da [cod [hf ha]]].
+  pose proof (principal := type_App Σ Γ _ _ _ _ _ _ _ da cod hf ha).
+  pose proof (rel := chain_sort_relevance wfΣ hNorm hInj (typing_unique wfΣ _ _ _ _ principal ht)
+    (substitution0 (wfΣ := wfΣ) cod ha) sa).
+  cbn [proof_application] in pr. now rw (sprop_of_relevance _ _ rel) relevant in pr.
+Qed.
+
+Lemma ordinary_proof_form raw a
+    (shape : application_shape raw)
+    (ordinary : ordinary_template_head (application_head raw)) :
+    proof_form (T.mkApps raw [a]) = true.
+Proof.
+  destruct raw; cbn [application_shape application_head ordinary_template_head] in shape, ordinary;
+    try discriminate ordinary; try reflexivity.
+  destruct shape as [canonical nonempty]. destruct args as [|first args]; [cbn in nonempty; lia|].
+  rw (application_head_nonapp _ canonical) in ordinary.
+  destruct raw; try reflexivity; discriminate.
 Qed.
 
 Lemma prefix_append Γ xs ys inferred :
@@ -433,7 +471,7 @@ Proof.
 Qed.
 
 Definition subterm_complete Γ t :=
-  forall A, graded_typing Σ Γ MMany t A -> runtime_fragment t = true -> prefix_ready Γ t.
+  forall A, graded_typing Σ Γ MMany t A -> runtime_fragment t = true -> spine_ready Γ t.
 
 Lemma runtime_slots Γ δ args
     (sub : All (subterm_complete Γ) args)
@@ -646,19 +684,23 @@ Proof.
 Qed.
 
 Lemma fragment_prefix_complete {Γ t A} (ht : graded_typing Σ Γ MMany t A)
-    (ok : runtime_fragment t = true) : prefix_ready Γ t.
+    (ok : runtime_fragment t = true) : spine_ready Γ t.
 Proof.
   revert Γ t A ht ok. fix ih 2. intros Γ t A ht ok. destruct t; cbn [runtime_fragment] in ok; try discriminate;
     try solve [exact (ready_reference ht eq_refl)].
   - exact (template_direct_infer_terms_complete settings ht.1).2.
   - destruct (inversion_tUp ht.1) as [st _].
-    exact (ready_lift ht.1 (ih Γ _ _ (st, ht.2) ok)).
+    apply (ready_lift ht.1). apply (computational_prefix st
+      (type_Sort Σ Γ _ (typing_wf_local st) (typing_wf_sort wfΣ st))).
+    + destruct s; reflexivity.
+    + exact (ih Γ _ _ (st, ht.2) ok).
   - exact (graded_static_complete settings ht.1).
-  - rw !Bool.andb_true_iff in ok. destruct ok as [ns body].
-    destruct (annotated_lambda_parts ht.1) as [_ [_ hb]].
-    destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
-    apply Bool.negb_true_iff in ns. rw ns in use.
-    exact (ready_lambda ty (prefix_finish (ih _ _ _ (hb, use) body))).
+  - destruct (annotated_lambda_parts ht.1) as [dom [cod hb]].
+    destruct (Sort.is_sprop sB) eqn:ns.
+    + exact (proof_runtime_complete settings (annotated_lambda_principal_typing ht.1)
+        (type_Prod Σ _ _ _ _ _ _ dom cod) ltac:(destruct sA, sB; try discriminate; reflexivity) eq_refl).
+    + destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
+      rw ns in use. exact (ready_lambda ty (prefix_finish (ih _ _ _ (hb, use) ok))).
   - destruct (inversion_tLetIn ht.1) as [st [[hv [sa [_ [[eq rel]]]]] [_ hb]]].
     cbn in eq, rel. subst sa.
     destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
@@ -669,13 +711,20 @@ Proof.
       rw -(direct_grade_spec _ _ rel) grade in uv.
       exact (ready_retained_let ty grade data (prefix_finish (ih _ _ _ (hv, uv) b))
         (prefix_finish (ih _ _ _ (hb, ub) body))).
-  - rw !Bool.andb_true_iff in ok. destruct ok as [[ns funok] argok].
-    destruct (annotated_app_inversion ht.1) as [[_ [sa [_ [[eq rel]]]]] [_ [hf ha]]].
-    cbn in eq, rel. subst sa.
+  - destruct (annotated_app_inversion ht.1) as [dom [cod [hf ha]]].
+    unfold spine_ready. cbn [proof_application]. destruct (Sort.is_sprop sB) eqn:ns.
+    { apply (proof_runtime_complete settings (type_App Σ Γ _ _ _ _ _ _ _ dom cod hf ha)
+        (substitution0 (wfΣ := wfΣ) cod ha) ns).
+      exact (ordinary_proof_form _ _ (erased_application_shape _)
+        (typed_function_ordinary_head wfΣ hInj hHeads hNorm hf _ _ _ _ _ hf)). }
+    apply Bool.andb_true_iff in ok as [funok argok].
     destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
-    apply Bool.negb_true_iff in ns. rw ns in use.
-    apply Bool.andb_true_iff in use as [uf ua].
-    apply (prefix_apply hf ha (ih _ _ _ (hf, uf) funok)).
+    rw ns in use. apply Bool.andb_true_iff in use as [uf ua].
+    pose proof (sorted := type_Prod Σ Γ _ _ _ _ _ dom cod).
+    assert (relevant : Sort.is_sprop (Sort.sort_of_product sA sB) = false)
+      by (destruct sA, sB; try discriminate; reflexivity).
+    apply (prefix_apply hf ha (computational_prefix hf sorted relevant (ih _ _ _ (hf, uf) funok))).
+    destruct dom as [_ [sa [_ [[eq rel]]]]]. cbn in eq, rel. subst sa.
     rw -(direct_grade_spec _ _ rel) in ua. destruct (direct_grade na).
     + exact (static_argument ha).
     + apply Bool.andb_true_iff in argok as [data argok].
