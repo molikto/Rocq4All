@@ -1735,7 +1735,7 @@ Proof.
    + cbn [trans]. now rw same.
    + exact (type_Lambda _ _ _ _ _ _ _ _ judge sortedX inferred).
    + eapply raise_prod; [apply PCUICConversionChain.chain_nil|apply PCUICConversionChain.chain_nil
-       |exact (PCUICAnnotatedTypingUnique.typing_unique wfΣ _ _ _ _ original typed)|exact raised].
+       |exact (PCUICAnnotatedTypingUnique.typing_unique wfΣ _ _ _ _ original typed)|reflexivity|exact raised].
    + apply (orec_returns_graph body (split_local (request_infer _ _))).
      template_split_unfold backend.
      change (exec (TemplatePartial.p_infer_step declarations universes TemplatePartial.call_whnf TemplatePartial.sort_of
@@ -1804,9 +1804,10 @@ Proof.
          as [Pb [sPb [hPb [rB'Pb [rPbB cPb]]]]].
        pose proof (type_Prod Σ Γ na' A' Pb sa' sPb judge' hPb) as hPf.
        pose proof (raise_prod _ _ _ _ na' sa' sb' A' B' na' sa' sPb A' Pb chX
-         (PCUICConversionChain.chain_nil _ _ _) (PCUICConversionChain.chain_nil _ _ _) rB'Pb) as rXPf.
+         (PCUICConversionChain.chain_nil _ _ _) (PCUICConversionChain.chain_nil _ _ _) eq_refl rB'Pb) as rXPf.
        pose proof (raise_prod _ _ _ _ na' sa' sPb A' Pb na sa sb A B
          (PCUICConversionChain.chain_nil _ _ _) domains (PCUICConversionChain.chain_nil _ _ _)
+         (raise_prod_annot wfΣ hNorm hInj sortedP hAB rP)
          (PCUICRaiseJoin.raise_move_vass wfΣ wA domains rPbB)) as rPfT.
        destruct (interpF _ _ hPf rXPf rPfT) as [f'' [samef hf'']].
        exists (tApp na' sa' sPb A' Pb f'' a). split; [cbn [trans]; now rw samef|].

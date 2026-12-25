@@ -1,3 +1,4 @@
+From MetaRocq.SafeChecker Require Import TemplateArgumentKeys.
 From MetaRocq.TemplatePCUIC Require Import TemplateNatLiteralComparison.
 (* Distributed under the terms of the MIT license. *)
 From MetaRocq.PCUIC Require Import PCUICPrimitiveFree.
@@ -355,7 +356,7 @@ Proof.
  { change (csize argsL < csize left) in sizeArgsL. change (csize argsR < csize right) in sizeArgsR. lia. }
  destruct (template_split_declared_arguments_from_shared_order wfΣ hInj hNorm declarations Γ Δ contexts evidence
    earlier_values _ _ _ _ nargs margs argsL argsR Sort.type0 (tSort Sort.type0) Sort.type0 (tSort Sort.type0)
-   localL localR commonArgs argsBound) as [argAnswer [argGraph [argCorrect argShortcuts]]].
+   localL localR commonArgs ltac:(apply argument_keys_ind) argsBound) as [argAnswer [argGraph [argCorrect argShortcuts]]].
  assert (argument_graph : exec (TemplateSplit.telescope (trans_local Γ) (trans_local Δ) [] []
    (trans_local (List.rev (ind_telescope md id p.(puinst))))
    (trans_local (List.rev (ind_telescope md id p'.(puinst))))
@@ -2847,7 +2848,7 @@ Proof.
      now rw shape in sourceL.
    + apply template_backend_whnf_product.
    + apply template_backend_whnf_product.
-   + change (na.(binder_relevance) = nb.(binder_relevance)) in annots. now rw annots ReflectEq.eqb_refl.
+   + change (binder_key na = binder_key nb) in annots. now rw annots ReflectEq.eqb_refl.
    + exact runL.
    + exact runR.
    + eapply template_split_compare_relevance; [symmetry; exact left_flag|symmetry; exact right_flag|exact computed].
@@ -3135,8 +3136,8 @@ Proof.
    pose proof (domain := C.deep_type_has_type Σ _ _ _ _ (C.deep_normal_boundary Σ _ _ _ _ _ _ argL)).
    destruct (template_split_spine_argument_common wfΣ hInj hNorm Γ Δ h k na sa sb D E nb sc sd F G sT sU
      b.(aa_arg) contexts heads headL headR productL productR domain typedR) as [names common].
-   assert (namesb : eqb na.(binder_relevance) nb.(binder_relevance) = true).
-   { change (na.(binder_relevance) = nb.(binder_relevance)) in names. rw names. apply ReflectEq.eqb_refl. }
+   assert (namesb : eqb (binder_key na) (binder_key nb) = true).
+   { change (binder_key na = binder_key nb) in names. rw names. apply ReflectEq.eqb_refl. }
    assert (argument_lower : csize argL + csize argR < comparison_forest_size evidence.1) by lia.
    destruct (template_split_retained_argument_agreement declarations evidence earlier_values
      Γ Δ a.(aa_arg) b.(aa_arg) D F sa sc nD nF nx ny argL argR contexts common
