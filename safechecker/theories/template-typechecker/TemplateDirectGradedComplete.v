@@ -29,6 +29,8 @@ From MetaRocq.PCUIC Require Import PCUICGlobalEnv.
 From MetaRocq.PCUIC Require Import PCUICUsageFix PCUICLiftSubst.
 From MetaRocq.SafeChecker Require Import TemplateDirectGradedRecursion TemplateDirectGradedFix
   TemplateRecursiveTyping TemplateAnnotationSearch TemplateBidirectional.
+From MetaRocq.SafeChecker Require Import TemplateDirectGradedCase TemplateDirectGradedCaseComplete TemplateCaseTyping.
+From MetaRocq.PCUIC Require Import PCUICWeakeningEnvTyp PCUICRenameTyp PCUICAnnotatedSpine PCUICUsageIota PCUICCases PCUICCaseInstantiation PCUICUnivSubst PCUICUnivSubstitutionConv.
 Import ComputationalSoundness.
 
 Section Runtime.
@@ -100,6 +102,21 @@ Fixpoint runtime_fragment (t : term) : bool :=
         check_spine δ (map (fun a => field_input a && runtime_fragment a) args)
     end
   | tProj _ _ _ _ c => runtime_fragment c
+  | tCase ci p c brs =>
+    supported p.(preturn) &&
+    forallb (fun t => supported t) p.(pindices) &&
+    forallb (fun t => supported t) p.(pparams) &&
+    match graded_case_mode ci with
+    | MZero => supported c && forallb (fun b => supported b.(bbody)) brs
+    | MMany =>
+      match runtime_case_parameters Σ ci.(ci_ind) with
+      | None => false
+      | Some δ =>
+        check_spine δ (map (fun a => field_input a && runtime_fragment a) p.(pparams)) &&
+        runtime_fragment c &&
+        forallb (fun b => field_input b.(bbody) && runtime_fragment b.(bbody)) brs
+      end
+    end
   | tFix ds _ | tCoFix ds _ =>
     forallb (fun d => block_member d (runtime_fragment d.(dbody))) ds
   | tUp _ _ A => runtime_fragment A
@@ -538,6 +555,114 @@ Proof.
   unfold recursive_bodies in used. rw -grades_fix_context in used. exact used.
 Qed.
 
+Definition static_inputs Γ args :=
+  map (fun a => (a, @direct_check declarations (template_universes Σ) backend
+    (trans_local Γ) (infer_static settings a (trans_local Γ)))) (map trans args).
+
+Lemma static_indices Γ args (ok : forallb (fun a => supported a) args = true) :
+  All2 (fun a i => trans a = i.1 /\ direct_check_accepted Σ Γ a i.2) args (static_inputs Γ args).
+Proof.
+  induction args as [|a args ih]; constructor.
+  - split; [reflexivity|]. intros A s ha hs. apply Bool.andb_true_iff in ok as [head rest].
+    exact (static_argument ha head A s ha hs).
+  - apply Bool.andb_true_iff in ok as [head rest]. now apply ih.
+Qed.
+
+Definition branch_inputs mode brs : list direct_case_branch :=
+  map (fun b => (b, fun Ξ => (input Ξ b.(T.bbody)).2 mode)) (map template_erased_branch brs).
+
+Lemma case_branches Γ ci p md id k cds brs
+    (typed : All2i (metadata_branch_condition (Σ := Σ) Γ ci p p.(psort) md id
+      (case_motive (case_predicate_context ci.(ci_ind) md id p) p)) k cds brs)
+    (sub : All (fun b => forall Ξ, subterm_complete Ξ b.(bbody)) brs)
+    (ok : match graded_case_mode ci with
+     | MZero => forallb (fun b => supported b.(bbody)) brs
+     | MMany => forallb (fun b => field_input b.(bbody) && runtime_fragment b.(bbody)) brs
+     end = true)
+    (use : graded_case_mode ci = MMany ->
+      forallb (fun br => runtime_usage Σ br.(bbody) (context_grades br.(bcontext) ++ context_grades Γ)) brs = true) :
+  All2 (fun br i => i.1 = template_erased_branch br /\
+    direct_check_accepted Σ (Γ ,,, inst_case_branch_context p br) br.(bbody)
+      (i.2 (trans_local (Γ ,,, inst_case_branch_context p br)))) brs (branch_inputs (graded_case_mode ci) brs).
+Proof.
+  induction typed as [k|k cd br cds brs [cache [_ [hb _]]] rest ih] in ok, use, sub |- *;
+    [constructor|].
+  rw case_branch_type_fst (case_branch_context_eq (p := p) cache) in hb.
+  depelim sub. constructor.
+  - split; [reflexivity|]. destruct (graded_case_mode ci).
+    + apply Bool.andb_true_iff in ok as [head _]. exact (static_argument hb head).
+    + specialize (use eq_refl). apply Bool.andb_true_iff in use as [used _].
+      rw !Bool.andb_true_iff in ok. destruct ok as [[shape frag] _].
+      assert (data : forall A, retained_domain A br.(bbody) = true) by (unfold retained_domain; now rw shape).
+      apply (retained_argument_complete hb (data _)). apply prefix_finish.
+      eapply s; [split; [exact hb|]|exact frag].
+      rw grades_app /inst_case_branch_context /inst_case_context grades_subst_context grades_instance.
+      exact used.
+  - apply ih; [exact sub| |].
+    + destruct (graded_case_mode ci); now apply Bool.andb_true_iff in ok as [_ ok].
+    + intro active. specialize (use active). now apply Bool.andb_true_iff in use as [_ use].
+Qed.
+
+Lemma prefix_case {Γ ci p c brs T}
+    (ht : graded_typing Σ Γ MMany (tCase ci p c brs) T)
+    (ok : runtime_fragment (tCase ci p c brs) = true)
+    (pars : All (subterm_complete Γ) p.(pparams))
+    (scrut : subterm_complete Γ c)
+    (sub : All (fun b => forall Ξ, subterm_complete Ξ b.(bbody)) brs) :
+    prefix_ready Γ (tCase ci p c brs).
+Proof.
+  destruct ht as [ty use].
+  destruct (annotated_case_parts ty) as [ps [md [id [hd [hp [hc [hs hb]]]]]]].
+  assert (same : p.(psort) = ps) by (destruct hs; assumption). subst ps.
+  pose proof (sorted := case_type_sorting (wfΣ := wfΣ) (p := p) hd hp hs hc).
+  pose proof (tc := type_Case Σ Γ ci p c brs _ _ md id hd hp hc
+    (case_side_conditions_c_of hs) (case_branch_typing_c_of hb) sorted).
+  eexists _, _, _. split; [exact (sq ((tc, sorted), raise_refl Σ Γ _))|].
+  cbn [runtime_fragment] in ok. rw !Bool.andb_true_iff in ok.
+  destruct ok as [[[motive inds] static] ok].
+  refine (graded_case_accepts wfΣ hInj hHeads hNorm hComparison translated conversion instances
+    settings.(direct_complete_instances) Γ ci p c brs md id (check_input Γ)
+    (static_inputs Γ p.(pindices)) (fun Ξ => infer_static settings (trans p.(preturn)) Ξ)
+    (argument Γ c (graded_case_mode ci)) (branch_inputs (graded_case_mode ci) brs)
+    hd hs hp hc hb _ _ (static_indices Γ _ inds) (fragment_static_complete settings hp motive) _ _).
+  all: assert (mode : graded_case_mode ci = result_mode MMany p.(psort))
+    by (apply graded_case_mode_spec; destruct hs; assumption).
+  all: cbn [usage at_grade runtime_usage runtime_usage_in] in use.
+  all: rw (declared_case_parameters wfΣ hd) in use, ok.
+  - intro active. rw active /result_mode in mode.
+    destruct (Sort.is_sprop p.(psort)); [discriminate|].
+    destruct id.(ind_relevance), (constructor_mode id); try discriminate. now split.
+  - destruct (graded_case_mode ci).
+    + destruct hs as [_ pred _ _ _ _ _ typed _ _ _ _].
+      unfold ind_telescope in typed. rw subst_instance_app_ctx /app_context rev_app_distr in typed.
+      destruct (ctx_inst_app_inv typed) as [parameters _].
+      rw context_assumptions_rev context_assumptions_subst_instance
+        (onNpars (on_declared_inductive (wfΣ := wfΣ) hd).1) -(proj1 pred)
+        (firstn_app_left _ _ _ eq_refl) in parameters.
+      pose proof (checked := static_slots Γ _ _ parameters static).
+      now rw rev_subst_instance argument_grades_instance in checked.
+    + unfold result_mode in mode. destruct (Sort.is_sprop p.(psort)); [discriminate|].
+      destruct id.(ind_relevance), (constructor_mode id); try discriminate.
+      rw !Bool.andb_true_iff in use, ok.
+      exact (runtime_slots Γ _ _ pars static (proj1 (proj1 ok)) (proj1 (proj1 use))).
+  - destruct (graded_case_mode ci).
+    + apply Bool.andb_true_iff in ok as [sc _]. exact (static_argument hc sc).
+    + unfold result_mode in mode. destruct (Sort.is_sprop p.(psort)); [discriminate|].
+      destruct id.(ind_relevance), (constructor_mode id); try discriminate.
+      rw !Bool.andb_true_iff in use, ok.
+      exact (retained_argument_complete hc ltac:(unfold retained_domain; now rw Bool.orb_true_r)
+        (prefix_finish (scrut _ (hc, proj2 (proj1 use)) (proj2 (proj1 ok))))).
+  - destruct hb as [_ typed]. refine (case_branches _ _ _ _ _ _ _ _ typed sub _ _).
+    + destruct (graded_case_mode ci).
+      * now apply Bool.andb_true_iff in ok as [_ ok].
+      * destruct id.(ind_relevance), (constructor_mode id); try discriminate.
+        now apply Bool.andb_true_iff in ok as [_ ok].
+    + intro active. rw active /result_mode in mode.
+      destruct (Sort.is_sprop p.(psort)); [discriminate|].
+      destruct id.(ind_relevance), (constructor_mode id); try discriminate.
+      now apply Bool.andb_true_iff in use as [_ use].
+Qed.
+
 Lemma fragment_prefix_complete {Γ t A} (ht : graded_typing Σ Γ MMany t A)
     (ok : runtime_fragment t = true) : prefix_ready Γ t.
 Proof.
@@ -590,6 +715,9 @@ Proof.
     destruct (annotated_typing_boundary (wfΣ := wfΣ) tc) as [s sorted].
     eexists _, _, s. split; [exact (sq ((tc, sorted), raise_refl Σ Γ _))|].
     destruct args; exact run.
+  - refine (prefix_case ht ok _ (ih Γ _) _).
+    + clear -ih. destruct p as [params idx s u ctx ret]. cbn. induction params as [|a l tail]; constructor; [exact (ih Γ a)|exact tail].
+    + clear -ih. induction brs as [|b l tail]; constructor; [intro Ξ; exact (ih Ξ b.(bbody))|exact tail].
   - destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
     apply Bool.andb_true_iff in use as [allowed used].
     exact (prefix_projection ty allowed (ih Γ _) used ok).
