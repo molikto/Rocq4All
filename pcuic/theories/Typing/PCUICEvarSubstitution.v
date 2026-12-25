@@ -202,3 +202,92 @@ Proof.
   exact (resolve_ground _ _ _ _ (resolve_subst _ _ _ 0 ready gt)).
 Qed.
 End Substitution.
+
+Section Assigned.
+Context {positivity_criterion : PositivityCriterion} {positivity_stable : PositivityStable}
+  {cf : checker_flags} {gc : GuardChecker} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+  {Σ : global_env_ext} (wfΣ : wf Σ)
+  {E : evar_signature} {θ : evar_solutions} (ok : valid_solutions Σ E θ).
+
+(** Nested actual arguments may contain other contextual holes. The
+    substitution in the occurrence's type uses their expanded forms. *)
+Lemma expand_assigned {Γ σ i xs ys T u} :
+  Forall2 (expands_under E θ) xs ys ->
+  pending_evar Σ E Γ σ (tEvar i ys) T ->
+  θ i = Some u ->
+  expands_under E θ (tEvar i xs) (subst0 ys u) ×
+    graded_typing Σ Γ σ (subst0 ys u) T.
+Proof.
+  intros args pending assigned. split.
+  2: { exact (assigned_evar wfΣ ok pending assigned). }
+  assert (filled : fill_head E θ (tEvar i ys) = Some (subst0 ys u)).
+  { remember (tEvar i ys) as t eqn:e in pending |- *.
+    destruct pending as [j d zs hd _ _ hs _]. injection e as -> ->.
+    cbn [fill_head]. unfold fill_evar.
+    now rewrite hd, assigned, (subslet_length hs), Nat.eqb_refl. }
+  destruct (ok _ _ assigned) as [d [_ [gu _]]].
+  pose proof (ground_subst E θ ys u (expanded_ground E θ _ _ args) gu) as clean.
+  intro k. split.
+  - destruct (expand_args E θ _ _ args k) as [eq ready].
+    pose proof (fill_head_lift wfΣ ok k 0 filled) as lifted.
+    cbn [lift fill_head] in lifted. cbn [lift instantiate_evars].
+    now rewrite eq, lifted, ready.
+  - exact (proj2 (ground_under E θ _ clean k)).
+Qed.
+
+(** Each entry of a dependent telescope is discharged locally. Local
+    definitions must expand to their prescribed body. *)
+Inductive slot Γ σ : term -> term -> term -> Type :=
+| slot_term t T : ground t = true -> graded_typing Σ Γ σ t T -> slot Γ σ t t T
+| slot_evar i xs ys T u :
+    Forall2 (expands_under E θ) xs ys ->
+    pending_evar Σ E Γ σ (tEvar i ys) T -> θ i = Some u ->
+    slot Γ σ (tEvar i xs) (subst0 ys u) T.
+
+Lemma slot_sound Γ σ x y T :
+  slot Γ σ x y T -> expands_under E θ x y × graded_typing Σ Γ σ y T.
+Proof.
+  intros [t U gt ht|i xs ys U u args pending eq].
+  - exact (ground_under E θ _ gt, ht).
+  - exact (expand_assigned args pending eq).
+Qed.
+
+Inductive hole_spine Γ σ : context -> list term -> list term -> Type :=
+| holes_nil : hole_spine Γ σ [] [] []
+| holes_ass Δ xs ys na s A x y :
+    hole_spine Γ σ Δ xs ys ->
+    slot Γ (mult_mul σ (runtime_grade na s)) x y (subst0 ys A) ->
+    hole_spine Γ σ (Δ ,, vass na s A) (x :: xs) (y :: ys)
+| holes_def Δ xs ys na s A b x :
+    hole_spine Γ σ Δ xs ys ->
+    slot Γ (mult_mul σ (runtime_grade na s)) x (subst0 ys b) (subst0 ys A) ->
+    hole_spine Γ σ (Δ ,, vdef na s b A) (x :: xs) (subst0 ys b :: ys).
+
+Lemma hole_spine_sound Γ σ Δ xs ys :
+  hole_spine Γ σ Δ xs ys ->
+  Forall2 (expands_under E θ) xs ys × subslet Σ Γ ys Δ ×
+    (spine_usage Σ (context_grades Γ) σ (context_grades Δ) ys = true).
+Proof.
+  intro h. induction h as [|Δ xs ys na s A x y _ ih hx|Δ xs ys na s A b x _ ih hx].
+  { split; [constructor|]. split; [constructor|reflexivity]. }
+  all: destruct ih as [args [typed used]];
+    destruct (slot_sound _ _ _ _ _ hx) as [ex [ty use]];
+    split; [now constructor|]; split; [now constructor|];
+    apply Bool.andb_true_iff; now split.
+Qed.
+
+(** No typing premise on the expanded term. The executable check on
+    the raw term prevents a nested argument from hiding a forbidden use. *)
+Theorem resolve_telescope {Γ σ Δ xs ys t T} :
+  wf_local Σ Γ -> hole_spine Γ σ Δ xs ys ->
+  ground t = true -> graded_typing Σ Δ σ t T ->
+  open_usage Σ E (context_grades Γ) σ (subst0 xs t) = true ->
+  (resolve_graded Σ E θ (context_grades Γ) σ (subst0 xs t) = Some (subst0 ys t)) ×
+  graded_typing Σ Γ σ (subst0 ys t) (subst0 ys T).
+Proof.
+  intros local holes clean typed use.
+  destruct (hole_spine_sound _ _ _ _ _ holes) as [args [sub grades]]. split.
+  - unfold resolve_graded. rewrite use. exact (resolve_subst E θ _ _ _ 0 args clean).
+  - exact (graded_parallel wfΣ _ _ _ _ _ _ local sub grades typed).
+Qed.
+End Assigned.
