@@ -86,7 +86,7 @@ From MetaRocq.SafeChecker.SyntacticPositivity Require Import TemplateSyntacticPo
 From MetaRocq.PCUIC.SyntacticPositivity Require Import PCUICSyntacticPositivityCorrect.
 Local Existing Instances syntactic_positivity_criterion syntactic_positivity_stable.
 
-From MetaRocq.PCUIC Require Import PCUICAnnotatedTypingUnique PCUICArityRaise.
+From MetaRocq.PCUIC Require Import PCUICAnnotatedTypingUnique PCUICArityRaise PCUICUsageStrengthening.
 Section Environment.
 Context {cf : checker_flags} {gc : GuardChecker}
   {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
@@ -129,8 +129,7 @@ Definition declaration_fragment ds kn d : Type :=
   match d with
   | ConstantDecl c =>
       (direct_registered_tags retro kn = []) *
-      (constant_fragment (prefix ds, c.(cst_universes)) c = true) *
-      (check_declaration_usage (prefix ds) d = true)
+      (constant_fragment (prefix ds, c.(cst_universes)) c = true)
   | InductiveDecl md =>
       positive_inductive (prefix ds, md.(ind_universes)) kn md *
       (forall raw, trans_minductive_body kn md = Some raw -> graded_block_fields raw = true)
@@ -148,7 +147,7 @@ Proof.
   induction ds as [|[kn d] ds ih]; [apply retroknowledge_wellformed_nil|].
   destruct ok as [head tail].
   apply (retroknowledge_wellformed_cons _ _ _ _ _ (ih tail)).
-  intros tag c reg e. subst d. destruct head as [[no _] _].
+  intros tag c reg e. subst d. destruct head as [no _].
   apply (proj2 (direct_registered_tags_spec _ _ _)) in reg. now rw no in reg.
 Qed.
 
@@ -160,6 +159,9 @@ Lemma direct_graded_step_complete ds decls kn d raw
     (typed : on_global_decls_data (lift_typing typing) univs retro ds kn d)
     (erased : trans_global_decl kn d = Some raw)
     (ok : declaration_fragment ds kn d)
+    (full : global_env)
+    (keep : forall nm x, lookup_env (prefix ds) nm = Some x -> lookup_env full nm = Some x)
+    (used : check_declaration_usage full d = true)
     (hretro : retroknowledge_wellformed_env (prefix ds)) :
   direct_graded_step guard use_sprop univs retro decls kn raw ↦ Some tt.
 Proof.
@@ -168,7 +170,7 @@ Proof.
   unfold direct_graded_step. rw new.
   destruct d as [c|md].
   - cbn in erased. injection erased as <-.
-    destruct ok as [[tags frag] used]. rw tags. cbn [trans_constant_body E.cst_universes].
+    destruct ok as [tags frag]. rw tags. cbn [trans_constant_body E.cst_universes].
     destruct (on_udecl_dec _ _) as [yes|no]; [|exfalso; exact (no levels)].
     pose (Σ := (prefix ds, c.(cst_universes)) : global_env_ext).
     assert (wfΣ : wf Σ) by exact (box hunivs, wfds).
@@ -176,6 +178,7 @@ Proof.
     destruct (direct_inductive_normalization guard resources _ wfΣ) as [hNorm].
     destruct (direct_inductive_comparison guard resources _ wfΣ) as [hCmp].
     pose proof (retroI := retroknowledge_wellformed_of_env Σ hretro).
+    rw (constant_usage_strengthening (Σ := Σ) wfΣ keep kn c valid) in used.
     rw (TemplateConversionEnvironment.template_summary_translated _ _ translated).
     exact (direct_graded_constant_complete (Σ := Σ) wfΣ hInj (comparison_neutral_injectivity hCmp)
       hNorm hCmp decls translated _
@@ -193,21 +196,30 @@ Proof.
       valid positive body (fields _ body)).
 Qed.
 
-Theorem direct_graded_prefix_complete ds decls
+Theorem direct_graded_prefix_complete (full : global_env) ds decls
+    (keep : forall nm x, lookup_env (prefix ds) nm = Some x -> lookup_env full nm = Some x)
+    (used : forall kn d, In (kn,d) ds -> check_declaration_usage full d = true)
     (typed : on_global_decls (lift_typing typing) univs retro ds)
     (translated : trans_global_decls ds = Some decls)
     (ok : declarations_fragment ds) :
   direct_graded_prefix guard use_sprop univs retro decls ↦ Some tt.
 Proof.
-  induction typed as [|ds kn d wfds ih data] in decls, translated, ok |- *.
+  induction typed as [|ds kn d wfds ih data] in decls, translated, ok, keep, used |- *.
   - cbn in translated. injection translated as <-. apply hasdef_ret.
   - change (trans_global_decls ((kn, d) :: ds) = Some decls) in translated.
     unfold trans_global_decls in translated. cbn [map map_option_out fst snd] in translated.
     destruct (trans_global_decl kn d) as [rd|] eqn:head; cbn [option_map] in translated; [|discriminate].
     destruct (map_option_out _) as [rds|] eqn:tail; [|discriminate].
     injection translated as <-. destruct ok as [here rest].
-    eapply direct_bind_some; [exact (ih _ tail rest)|].
-    exact (direct_graded_step_complete ds rds kn d rd wfds tail data head here (fragment_retro _ rest)).
+    assert (ext : extends (prefix ds) (prefix ((kn,d) :: ds))).
+    { destruct (extends_refl (prefix ds)) as [hu _ hr]. split; [exact hu| |exact hr].
+      apply strictly_extends_decls_extends_part. exists [(kn,d)]. reflexivity. }
+    assert (wf : wf (prefix ((kn,d) :: ds))) by (split; [exact (box hunivs)|constructor; assumption]).
+    assert (prior : forall nm x, lookup_env (prefix ds) nm = Some x -> lookup_env full nm = Some x).
+    { intros nm x found. exact (keep nm x (extends_lookup _ _ nm x wf ext found)). }
+    eapply direct_bind_some; [exact (ih _ prior (fun k x hx => used k x (or_intror hx)) tail rest)|].
+    exact (direct_graded_step_complete ds rds kn d rd wfds tail data head here
+      full prior (used kn d (or_introl eq_refl)) (fragment_retro _ rest)).
 Qed.
 End Prefix.
 
@@ -215,16 +227,18 @@ Definition environment_fragment (env : global_env) :=
   declarations_fragment env.(universes) env.(retroknowledge) env.(declarations).
 
 Theorem direct_graded_environment_complete env raw
-    (typed : wf env) (translated : trans_global_env env = Some raw)
+    (typed : graded_wf env) (translated : trans_global_env env = Some raw)
     (ok : environment_fragment env) :
   direct_graded_environment guard use_sprop raw ↦ Some tt.
 Proof.
+  destruct typed as [typed globals].
   unfold trans_global_env in translated.
   destruct (trans_global_decls env.(declarations)) as [ds|] eqn:decls; [|discriminate].
   injection translated as <-. unfold direct_graded_environment.
   cbn [E.universes E.declarations E.retroknowledge].
   destruct (on_global_univs_dec _) as [valid|invalid]; [|exfalso; exact (invalid (unbox typed.1))].
-  exact (direct_graded_prefix_complete _ _ valid _ _ typed.2 decls ok).
+  exact (direct_graded_prefix_complete _ _ valid env _ _ (fun _ _ eq => eq)
+    (fun kn d => check_globals_decl env kn d globals) typed.2 decls ok).
 Qed.
 
 
@@ -237,7 +251,7 @@ Theorem direct_graded_program_complete env raw t A
     ∥ (env, Monomorphic_ctx) ⨾ [] ⊢ T : tSort s ∥ /\ ∥ Raise (env, Monomorphic_ctx) [] T A ∥.
 Proof.
   destruct typed as [[wfenv globals] ht].
-  pose proof (checked := direct_graded_environment_complete _ _ wfenv translated ok).
+  pose proof (checked := direct_graded_environment_complete _ _ (wfenv, globals) translated ok).
   pose (Σ := (env, Monomorphic_ctx) : global_env_ext).
   assert (wfΣ : wf Σ) by exact wfenv.
   destruct (direct_inductive_injectivity guard resources _ wfΣ) as [hInj].
