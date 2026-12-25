@@ -14,7 +14,7 @@ From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
 From MetaRocq.SafeChecker Require Import TemplateConversion TemplateConversionPartial
   TemplateConversionTwoContexts TemplateConversionFoundations TemplateConversionBackend
   TemplateConversionEnvironmentModel TemplateConversionSimulations TemplateDirectConversionModel TemplateDirectCheck TemplateDirectGradedStatic
-  TemplateDirectCheckEliminations TemplateDirectGradedProjection TemplateDirectGradedCase.
+  TemplateDirectCheckEliminations TemplateDirectGradedProjection TemplateDirectGradedCase TemplateDirectGradedFix.
 From Partial Require Import Util Partial.
 From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
@@ -86,10 +86,12 @@ Fixpoint direct_runtime_spine Γ
       direct_runtime_spine Γ rest (direct_runtime_apply Γ a function_type check)
   end.
 
-Local Abbreviation static :=
-  (direct_graded_static declarations universes valid_sort valid_instance).
+Context (guard : bool -> E.context -> TB.mfixpoint T.term -> bool).
 
-Fixpoint template_direct_runtime (raw : T.term) (Γ : E.context) : partial (option T.term) :=
+Local Abbreviation static :=
+  (direct_graded_static_guarded declarations universes valid_sort valid_instance guard).
+
+Fixpoint template_direct_runtime_guarded (raw : T.term) (Γ : E.context) : partial (option T.term) :=
   match raw with
   | T.tRel n =>
     match nth_error Γ n with
@@ -103,43 +105,58 @@ Fixpoint template_direct_runtime (raw : T.term) (Γ : E.context) : partial (opti
   | T.tSort _ | T.tProd _ _ _ => static raw Γ
   | T.tLambda na A b =>
     direct_lambda declarations universes Γ na A (static A Γ)
-      (fun _ => template_direct_runtime b (E.vass na A :: Γ))
+      (fun _ => template_direct_runtime_guarded b (E.vass na A :: Γ))
   | T.tLetIn na b A t =>
     direct_let declarations universes Γ na b A (static A Γ)
-      (direct_mode_check Γ (fun _ => static b Γ) (fun _ => template_direct_runtime b Γ)
+      (direct_mode_check Γ (fun _ => static b Γ) (fun _ => template_direct_runtime_guarded b Γ)
         (direct_grade na))
-      (fun _ => template_direct_runtime t (E.vdef na b A :: Γ))
+      (fun _ => template_direct_runtime_guarded t (E.vdef na b A :: Γ))
   | T.tApp f (a :: args) =>
     if T.isApp f then p_ret None else
     let inputs := map (fun x => (x, direct_mode_check Γ (fun _ => static x Γ)
-      (fun _ => template_direct_runtime x Γ))) (a :: args) in
+      (fun _ => template_direct_runtime_guarded x Γ))) (a :: args) in
     if direct_data_head f then direct_graded_data declarations valid_instance f inputs
-    else direct_runtime_spine Γ inputs (template_direct_runtime f Γ)
+    else direct_runtime_spine Γ inputs (template_direct_runtime_guarded f Γ)
   | T.tInd _ _ | T.tConstruct _ _ _ =>
       direct_graded_data declarations valid_instance raw []
   | T.tCase ci p c branches =>
     direct_graded_case declarations universes valid_instance Γ ci p c
       (map (fun a => (a, direct_mode_check Γ (fun _ => static a Γ)
-        (fun _ => template_direct_runtime a Γ))) p.(T.pparams))
+        (fun _ => template_direct_runtime_guarded a Γ))) p.(T.pparams))
       (match p.(T.pinvert) with
        | Some indices => map (fun a => (a, direct_check declarations universes Γ
            (static a Γ))) indices
        | None => [] end)
       (fun Ξ => static p.(T.preturn) Ξ)
       (direct_mode_check Γ (fun _ => static c Γ)
-        (fun _ => template_direct_runtime c Γ) (graded_case_mode ci))
+        (fun _ => template_direct_runtime_guarded c Γ) (graded_case_mode ci))
       (map (fun b => (b, fun Ξ => direct_mode_check Ξ (fun _ => static b.(T.bbody) Ξ)
-        (fun _ => template_direct_runtime b.(T.bbody) Ξ) (graded_case_mode ci))) branches)
+        (fun _ => template_direct_runtime_guarded b.(T.bbody) Ξ) (graded_case_mode ci))) branches)
   | T.tProj p c =>
     if direct_projection_allowed declarations p then
-      direct_projection declarations universes Γ p c (template_direct_runtime c Γ)
+      direct_projection declarations universes Γ p c (template_direct_runtime_guarded c Γ)
     else p_ret None
   | T.tConst kn u =>
     if direct_runtime_constant declarations kn then direct_constant declarations valid_instance kn u
     else p_ret None
+  | T.tFix ds n =>
+    direct_graded_recursive declarations universes guard Γ false
+      (map (fun d => (d, ((fun _ : unit => static d.(TB.dtype) Γ),
+        (fun Ξ => direct_mode_check Ξ (fun _ => static d.(TB.dbody) Ξ)
+          (fun _ => template_direct_runtime_guarded d.(TB.dbody) Ξ) (direct_grade d.(TB.dname)))))) ds) n
+  | T.tCoFix ds n =>
+    direct_graded_recursive declarations universes guard Γ true
+      (map (fun d => (d, ((fun _ : unit => static d.(TB.dtype) Γ),
+        (fun Ξ => direct_mode_check Ξ (fun _ => static d.(TB.dbody) Ξ)
+          (fun _ => template_direct_runtime_guarded d.(TB.dbody) Ξ) (direct_grade d.(TB.dname)))))) ds) n
   | _ => p_ret None
   end.
 End Algorithm.
+
+Definition template_direct_runtime declarations universes valid_sort valid_instance
+    `{signatures : direct_signature_backend declarations}
+    `{backend : template_split_driver declarations universes} :=
+  template_direct_runtime_guarded declarations universes valid_sort valid_instance (fun _ _ _ => false).
 
 Section Correctness.
 Context {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
@@ -409,26 +426,43 @@ Qed.
 
 
 
+Section Guarded.
+Context (guard : bool -> E.context -> TB.mfixpoint T.term -> bool)
+  (guard_sound : direct_recursive_guard_spec (Σ := Σ) guard).
+
 Local Abbreviation static :=
-  (direct_graded_static declarations universes valid_sort valid_instance).
+  (direct_graded_static_guarded declarations universes valid_sort valid_instance guard).
 Local Abbreviation runtime :=
-  (template_direct_runtime declarations universes valid_sort valid_instance).
+  (template_direct_runtime_guarded declarations universes valid_sort valid_instance guard).
 
 Local Lemma static_correct raw Γ (wfΓ : wf_local Σ Γ) :
   direct_inference_correct (Σ := Σ) Γ raw (static raw (trans_local Γ)).
 Proof.
-  exact (direct_graded_static_correct wfΣ hInj hNorm hComparison translated conversion
-    valid_sort valid_instance valid_sort_spec valid_instance_spec raw Γ wfΓ).
+  exact (direct_graded_static_guarded_correct wfΣ hInj hNorm hComparison translated conversion
+    valid_sort valid_instance valid_sort_spec valid_instance_spec guard guard_sound raw Γ wfΓ).
 Qed.
 
-Theorem template_direct_runtime_correct raw : forall Γ,
+Theorem template_direct_runtime_guarded_correct raw : forall Γ,
     wf_local Σ Γ ->
     direct_runtime_correct (Σ := Σ) Γ raw (runtime raw (trans_local Γ)).
 Proof.
   pose proof (data := direct_graded_data_correct wfΣ translated valid_instance valid_instance_spec).
   revert raw. fix ih 1. intros raw Γ wfΓ. destruct raw;
-    cbn [template_direct_runtime];
-    try solve [exists None; split; [apply hasdef_ret|exact I]].
+    cbn [template_direct_runtime_guarded];
+    try solve [exists None; split; [apply hasdef_ret|exact I]];
+    try solve [
+      match goal with |- direct_runtime_correct _ ?subject (direct_graded_recursive _ _ _ _ ?kind ?inputs _) =>
+        assert (same : subject = (if kind then T.tCoFix (direct_recursive_definitions inputs) idx
+          else T.tFix (direct_recursive_definitions inputs) idx))
+          by (unfold direct_recursive_definitions; now rw map_map map_id);
+        rw {1}same
+      end;
+      apply (direct_graded_recursive_correct wfΣ hInj hNorm hComparison translated conversion
+        valid_sort valid_instance valid_sort_spec valid_instance_spec guard guard_sound);
+        [exact wfΓ
+        |apply All_map; clear same; induction mfix as [|d ds tail]; constructor; [reflexivity|exact tail]
+        |intros Ξ wfΞ; apply All_map; clear same; induction mfix as [|d ds tail]; constructor; [|exact tail];
+         apply direct_mode_check_at_correct; [now apply static_correct|now apply ih]]].
   - rw /trans_local nth_error_map.
     destruct (nth_error Γ n) as [d|] eqn:found; [|exists None; split; [apply hasdef_ret|exact I]].
     cbn [option_map]. rw (direct_local_grade Γ n d wfΓ found).
@@ -437,12 +471,12 @@ Proof.
     apply sq. exists (tRel n), (lift0 (S n) d.(decl_type)).
     split; [split; [eapply graded_rel; [exact wfΓ|exact found|now intros]|reflexivity]|].
     apply trans_lift.
-  - cbn [direct_graded_static_guarded direct_graded_static template_direct_infer]. destruct (valid_sort s) eqn:valid.
+  - cbn [direct_graded_static_guarded template_direct_infer]. destruct (valid_sort s) eqn:valid.
     + exists (Some (T.tSort (Sort.super s))). split; [apply hasdef_ret|].
       apply sq. exists (tSort s), (tSort (Sort.super s)).
       repeat split. apply type_Sort; [exact wfΓ|now apply (proj1 (valid_sort_spec s))].
     + exists None. split; [apply hasdef_ret|exact I].
-  - cbn [direct_graded_static_guarded direct_graded_static]. apply runtime_product_correct; [now apply static_correct|].
+  - cbn [direct_graded_static_guarded]. apply runtime_product_correct; [now apply static_correct|].
     intros sa A typedA erasedA rel.
     rw -erasedA -(trans_local_assumption na sa A Γ).
     apply static_correct. apply All_local_env_snoc; [exact wfΓ|].
@@ -504,6 +538,19 @@ Proof.
     + apply (direct_runtime_projection_correct wfΣ hInj hNorm hComparison translated conversion);
         [exact slot|now apply ih].
     + exists None. split; [apply hasdef_ret|exact I].
+Qed.
+
+End Guarded.
+
+Local Abbreviation runtime :=
+  (template_direct_runtime declarations universes valid_sort valid_instance).
+
+Theorem template_direct_runtime_correct raw : forall Γ,
+    wf_local Σ Γ ->
+    direct_runtime_correct (Σ := Σ) Γ raw (runtime raw (trans_local Γ)).
+Proof.
+  apply template_direct_runtime_guarded_correct.
+  apply direct_reject_recursive_guard_spec.
 Qed.
 
 Corollary template_direct_runtime_total raw Γ (wfΓ : wf_local Σ Γ) :
