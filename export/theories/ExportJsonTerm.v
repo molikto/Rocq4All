@@ -29,7 +29,8 @@
     {"floatLit":{"zero":false},"ie":i}                                  tFloat (+0.0)
     {"ie":i,"unsupported":null}                                          no parser accepts it
 >>
-    [B] is a binder [{"name":n,"relevance":r}]; [relevance] is absent for
+    [B] is a binder [{"name":n,"relevance":r,"mult":"zero"}].
+    Unrestricted binders omit [mult]. The [relevance] field is absent for
     [Relevant] everywhere except in [case], where it is always printed.
     Names, levels, universes and sorts are encoded as in [ExportJsonAtoms]
     (a kername is a name with one [num] component, a binder name is
@@ -260,9 +261,9 @@ Qed.
 
     One record of the [ie] table; the references are ids: [N] for
     expressions, names and levels.  [ebinder] is a binder name id with its
-    relevance. *)
+    relevance and multiplicity. *)
 
-Definition ebinder : Set := N * relevance.
+Definition ebinder : Set := N * (relevance * mult).
 
 Record epred : Set := mk_epred {
   ep_invert : option (list N); ep_names : list ebinder; ep_params : list N;
@@ -297,7 +298,7 @@ Inductive enode : Set :=
 
 (** *** Payload codecs: the inner objects, lenient *)
 
-Definition f_ebinder : lfcodec ebinder := c_lfpair (c_field "name" c_N) f_relevance eq_refl.
+Definition f_ebinder : lfcodec ebinder := c_lfpair (c_field "name" c_N) f_binder_key eq_refl.
 Definition c_ebinder : ljcodec ebinder := c_object f_ebinder.
 Definition c_ids : ljcodec (list N) := c_llist c_N.
 
@@ -835,7 +836,7 @@ Definition ind_of (tb : table) (n idx : N) : option inductive :=
 
 Definition binder_of (tb : table) (b : ebinder) : option aname :=
   obind (name_of tb (fst b))
-    (fun nm => option_map (fun na => {| binder_name := na; binder_relevance := snd b |}) (decode_binder nm)).
+    (fun nm => option_map (fun na => mkBindAnnMult na (fst (snd b)) (snd (snd b))) (decode_binder nm)).
 
 Definition instance_of (tb : table) (us : list N) : option Instance.t :=
   traverse (universe_step (chain_of tb)) us.
@@ -1121,7 +1122,7 @@ Fixpoint emit_ltree (t : ltree) : W N :=
 Definition knW (kn : kername) : W N := emit_name (encode_kn kn).
 
 Definition binderW (na : aname) : W ebinder :=
-  mapW (fun n => (n, binder_relevance na)) (emit_name (encode_binder (binder_name na))).
+  mapW (fun n => (n, binder_key na)) (emit_name (encode_binder (binder_name na))).
 
 Definition universeW (u : Universe.t) : W N := emit_ltree (ltree_of_universe u).
 
@@ -2000,8 +2001,8 @@ Module Examples.
   Definition nat_kn : kername := (MPfile ["Datatypes"; "Init"; "Corelib"], "nat").
   Definition S_kn : kername := (MPfile ["Datatypes"; "Init"; "Corelib"], "S").
   Definition nat_ind : inductive := {| inductive_mind := nat_kn; inductive_ind := 0 |}.
-  Definition named (x : string) : aname := {| binder_name := nNamed x; binder_relevance := Relevant |}.
-  Definition anon_irr : aname := {| binder_name := nAnon; binder_relevance := Irrelevant |}.
+  Definition named (x : string) : aname := {| binder_name := nNamed x; binder_relevance := Relevant; binder_mult := MMany |}.
+  Definition anon_irr : aname := {| binder_name := nAnon; binder_relevance := Irrelevant; binder_mult := MMany |}.
 
   (** Every record kind (no universe, so that [vm_compute] can compare
       the terms). *)
@@ -2118,11 +2119,11 @@ Module Examples.
        "";
        " { ""ie"" : 2 , ""lam"" : {""type"":0,""body"":1,""name"":0,""binderInfo"":""instImplicit"",""x"":[]}}"])
       "{""ie"":3,""letE"":{""body"":2,""name"":0,""nondep"":true,""type"":0,""value"":1}}") =
-    Some (tLetIn {| binder_name := nAnon; binder_relevance := Relevant |}
-            (tProd {| binder_name := nAnon; binder_relevance := Relevant |} (tSort Sort.sProp) (tSort Sort.sProp))
+    Some (tLetIn {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |}
+            (tProd {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |} (tSort Sort.sProp) (tSort Sort.sProp))
             (tSort Sort.sProp)
-            (tLambda {| binder_name := nAnon; binder_relevance := Relevant |} (tSort Sort.sProp)
-               (tProd {| binder_name := nAnon; binder_relevance := Relevant |} (tSort Sort.sProp) (tSort Sort.sProp)))).
+            (tLambda {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |} (tSort Sort.sProp)
+               (tProd {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |} (tSort Sort.sProp) (tSort Sort.sProp)))).
   Proof. vm_compute. reflexivity. Qed.
 
   (** Ids may be sparse but must increase. *)

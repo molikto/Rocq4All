@@ -663,6 +663,18 @@ Definition f_relevance : lfcodec relevance :=
   c_lofield "relevance" c_relevance is_relevant Relevant
     (fun r => match r with Relevant => fun _ => eq_refl | Irrelevant => fun e => False_ind _ (diff_false_true e) end).
 
+(** Missing multiplicities in ordinary Rocq and Lean exports mean ω. *)
+Definition c_mult : ljcodec mult :=
+  c_enum (fun m => match m with MZero => "zero" | MMany => "many" end)
+    (enum_lookup [("zero", MZero); ("many", MMany)])
+    (fun m => match m with MZero | MMany => eq_refl end).
+
+Definition f_mult : lfcodec mult :=
+  c_lofield "mult" c_mult (fun m => match m with MMany => true | MZero => false end) MMany
+    (fun m => match m with MMany => fun _ => eq_refl | MZero => fun e => False_ind _ (diff_false_true e) end).
+
+Definition f_binder_key : lfcodec (relevance * mult) := c_lfpair f_relevance f_mult eq_refl.
+
 (** The kind of a quotient primitive ([cst_quot]); the key ["quot"] of a
     constant, printed only when the constant is a quotient primitive. *)
 Definition quot_kind_string (k : quot_kind) : string :=
@@ -734,17 +746,17 @@ Definition c_nondep : ljcodec unit :=
     [cN], [cU], [cL] or [cK] whose relation says what the parser resolves
     the reference to (e.g. through the table of [ExportJsonTerm]). *)
 
-(** *** Binder annotations: the keys ["name"] and ["relevance"] *)
+(** *** Binder annotations: the keys ["name"], ["relevance"] and ["mult"] *)
 
-Definition aname_rel {BN} (RN : BN -> name -> Prop) (b : BN * relevance) (a : aname) : Prop :=
-  RN (fst b) (binder_name a) /\ snd b = binder_relevance a.
+Definition aname_rel {BN} (RN : BN -> name -> Prop) (b : BN * (relevance * mult)) (a : aname) : Prop :=
+  RN (fst b) (binder_name a) /\ snd b = binder_key a.
 
 Definition f_aname {BN} {RN : BN -> name -> Prop} (cN : jcodec RN) : fcodec (aname_rel RN) :=
   c_fweaken
-    (c_fiso (c_fpair (c_field "name" cN) f_relevance eq_refl) (fun b => b)
-       (fun a => (binder_name a, binder_relevance a))
-       (fun p => {| binder_name := fst p; binder_relevance := snd p |})
-       (fun a => match a with mkBindAnn _ _ => eq_refl end))
+    (c_fiso (c_fpair (c_field "name" cN) f_binder_key eq_refl) (fun b => b)
+       (fun a => (binder_name a, binder_key a))
+       (fun p => mkBindAnnMult (fst p) (fst (snd p)) (snd (snd p)))
+       (fun a => match a with mkBindAnnMult _ _ _ => eq_refl end))
     (fun b a h => h).
 
 Definition c_aname {BN} {RN : BN -> name -> Prop} (cN : jcodec RN) : jcodec (aname_rel RN) :=
@@ -1050,11 +1062,17 @@ Module Examples.
   Definition kns_tb (i : N) : option kername := Some (MPfile ["Prim"], "int").
 
   Example aname :
-    (print (jenc (c_aname (ref names_tb)) (3%N, Relevant)),
-     print (jenc (c_aname (ref names_tb)) (0%N, Irrelevant)),
+    (print (jenc (c_aname (ref names_tb)) (3%N, (Relevant, MMany))),
+     print (jenc (c_aname (ref names_tb)) (0%N, (Irrelevant, MMany))),
      option_map (jdec (c_aname (ref names_tb))) (parse "{""relevance"":""irrelevant"",""name"":3}")) =
     ("{""name"":3}", "{""name"":0,""relevance"":""irrelevant""}",
-     Some (Some {| binder_name := nNamed "u"; binder_relevance := Irrelevant |})).
+     Some (Some (mkBindAnn (nNamed "u") Irrelevant))).
+  Proof. vm_compute. reflexivity. Qed.
+
+  Example zero_aname :
+    let codec := c_aname (ref names_tb) in
+    jdec codec (jenc codec (3%N, (Relevant, MZero))) =
+      Some (mkBindAnnMult (nNamed "u") Relevant MZero).
   Proof. vm_compute. reflexivity. Qed.
 
   Example univdecl :

@@ -304,6 +304,12 @@ by the Rocq parser, Lean files only by the translator.
   `"strictImplicit"`, `"instImplicit"` and any boolean `nondep`, and ignores them. Writers
   write `"default"` and `false`. In `letE`, `type` is the type and `value` the body
   definition, so `tLetIn na value type body`.
+- **Multiplicity.** On the QTT branch every binder, including a branch,
+  predicate or recursive binder, accepts the optional field `"mult"`. Values
+  are `"zero"` and `"many"`. Omission means unrestricted use. Writers omit
+  `"many"`. This permission is independent of `relevance`. Use a grade-aware
+  reader for graded exports. Older readers can ignore unknown inner keys
+  and silently lose the restriction.
 - **Projections.** `idx` is the field index (`proj_arg`) and `struct` the projected term.
   The extra inner keys are `ind`, the index of the inductive in its mutual block, and
   `npars`. **`typeName` names the mutual block** (its kername), not the projected
@@ -411,6 +417,8 @@ CTX = [{"body":e|null,"name":n,"relevance":..,"type":e}..]
   as `h + 1`, abbreviations use positive height one, and opaque/irreducible
   definitions use zero. Bodies remain present and reference comparison remains
   available.
+- **`mult` is optional for constants** and follows the same convention as
+  binder multiplicities. Environment equivalence compares this field.
 - **`abbrev` is optional for constants** and defaults to false. A positive-height
   abbreviation is unfolded before a regular definition regardless of regular
   height; two abbreviations unfold together and skip speculative argument
