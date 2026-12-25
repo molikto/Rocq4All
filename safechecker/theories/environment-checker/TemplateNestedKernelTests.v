@@ -57,7 +57,7 @@ Definition nested_env_run := @run_template_nested_kernel_environment
     include that proof parameter. Acceptance therefore needs typed proof
     irrelevance, not syntactic identity or proof-body reduction. *)
 Definition nested_env_proof_name :=
-  {| binder_name := nNamed "proof"; binder_relevance := Irrelevant |}.
+  {| binder_name := nNamed "proof"; binder_relevance := Irrelevant; binder_mult := MMany |}.
 Definition nested_env_proof_kn := declaration_test_kn "nested_proof".
 Definition nested_env_proof_type := Ast.tInd (mkInd nested_env_proof_kn 0) [].
 Definition nested_env_proof_block := arity_test_block [] 0
