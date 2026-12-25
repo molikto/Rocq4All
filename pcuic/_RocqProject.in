@@ -203,6 +203,7 @@ theories/Conversion/PCUICRuntimeMachine.v
 theories/Conversion/PCUICRuntimeFix.v
 theories/Conversion/PCUICRuntimeSpine.v
 theories/Conversion/PCUICRuntimeObservation.v
+theories/Conversion/PCUICResultClassification.v
 theories/Conversion/PCUICRuntimeCertificate.v
 theories/Conversion/PCUICRuntimeValues.v
 theories/Conversion/PCUICOpenPreservation.v
