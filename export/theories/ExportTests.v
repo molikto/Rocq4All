@@ -54,8 +54,8 @@ Definition file (ls : list string) : string :=
 Definition kn_nat : kername := (MPfile ["Datatypes"; "Init"; "Corelib"], "nat").
 Definition ind_nat := {| inductive_mind := kn_nat; inductive_ind := 0 |}.
 Definition tnat := tInd ind_nat [].
-Definition na (s : ident) : aname := {| binder_name := nNamed s; binder_relevance := Relevant |}.
-Definition anon : aname := {| binder_name := nAnon; binder_relevance := Irrelevant |}.
+Definition na (s : ident) : aname := {| binder_name := nNamed s; binder_relevance := Relevant; binder_mult := MMany |}.
+Definition anon : aname := {| binder_name := nAnon; binder_relevance := Irrelevant; binder_mult := MMany |}.
 
 Definition lvl (s : string) := Universe.of_level (Level.level s).
 Definition u_algebraic : Universe.t :=
@@ -169,7 +169,7 @@ Example dag_parsed :
                          "{""forallE"":{""binderInfo"":""default"",""body"":0,""name"":0,""type"":0},""ie"":2}";
                          "{""app"":{""arg"":0,""fn"":2},""ie"":3}";
                          "{""app"":{""arg"":1,""fn"":3},""ie"":4}"]) =
-  Some (tApp (tProd {| binder_name := nAnon; binder_relevance := Relevant |} (tRel 7) (tRel 7))
+  Some (tApp (tProd {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |} (tRel 7) (tRel 7))
           [tRel 7; tSort Sort.sProp]).
 Proof. vm_compute. reflexivity. Qed.
 
@@ -210,6 +210,7 @@ Proof. vm_compute. reflexivity. Qed.
 MetaRocq Quote Recursively Definition quoted_recursive_aliases := RecursiveAliasExamples.use_aliases.
 MetaRocq Quote Recursively Definition quoted_nat := nat.
 MetaRocq Quote Recursively Definition quoted_add := Nat.add.
+From Stdlib Require Vectors.Vector.
 MetaRocq Quote Recursively Definition quoted_vector := Vector.t.
 MetaRocq Quote Recursively Definition quoted_le_n_S := PeanoNat.Nat.le_trans.
 
@@ -649,7 +650,7 @@ Definition height_example : Env.global_env :=
   {| Env.universes := ContextSet.empty; Env.retroknowledge := Env.retroknowledge Env.empty_global_env;
      Env.declarations := [((MPfile [], "height_example"), Env.ConstantDecl
        {| Env.cst_type := tSort Sort.type1; Env.cst_body := Some (tSort Sort.type0);
-          Env.cst_universes := Monomorphic_ctx; Env.cst_relevance := Relevant;
+          Env.cst_universes := Monomorphic_ctx; Env.cst_relevance := Relevant; Env.cst_mult := MMany;
           Env.cst_quot := None; Env.cst_height := 7; Env.cst_abbrev := false; Env.cst_opaque := false  |})] |}.
 Example nonzero_height_roundtrip : env_roundtrip height_example = true.
 Proof. vm_compute. reflexivity. Qed.
