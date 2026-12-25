@@ -64,6 +64,7 @@ Inductive Raise (Γ : context) : term -> term -> Type :=
 | raise_prod X A na sD sX D X' na' sD' sA D' A' :
     Chain Σ Γ X (tProd na sD sX D X') -> Chain Σ Γ D' D ->
     Chain Σ Γ (tProd na' sD' sA D' A') A ->
+    eq_binder_annot na na' ->
     Raise (Γ ,, vass na' sD' D') X' A' -> Raise Γ X A.
 
 (** The domains of a raise are related by a chain only, so they may sit at
@@ -76,18 +77,18 @@ Proof. apply raise_chain, chain_nil. Qed.
 (** Chains on either side are absorbed. *)
 Lemma raise_chain_left {Γ Y X A} : Chain Σ Γ Y X -> Raise Γ X A -> Raise Γ Y A.
 Proof.
-  intros ch r. destruct r as [X A c|X A a b c c' w l|X A na sD sX D X' na' sD' sA D' A' c cd c' r].
+  intros ch r. destruct r as [X A c|X A a b c c' w l|X A na sD sX D X' na' sD' sA D' A' c cd c' ann r].
   - exact (raise_chain _ _ _ (chain_trans ch c)).
   - exact (raise_sort _ _ _ a b (chain_trans ch c) c' w l).
-  - exact (raise_prod _ _ _ na sD sX D X' na' sD' sA D' A' (chain_trans ch c) cd c' r).
+  - exact (raise_prod _ _ _ na sD sX D X' na' sD' sA D' A' (chain_trans ch c) cd c' ann r).
 Qed.
 
 Lemma raise_chain_right {Γ X A B} : Raise Γ X A -> Chain Σ Γ A B -> Raise Γ X B.
 Proof.
-  intros r ch. destruct r as [X A c|X A a b c c' w l|X A na sD sX D X' na' sD' sA D' A' c cd c' r].
+  intros r ch. destruct r as [X A c|X A a b c c' w l|X A na sD sX D X' na' sD' sA D' A' c cd c' ann r].
   - exact (raise_chain _ _ _ (chain_trans c ch)).
   - exact (raise_sort _ _ _ a b c (chain_trans c' ch) w l).
-  - exact (raise_prod _ _ _ na sD sX D X' na' sD' sA D' A' c cd (chain_trans c' ch) r).
+  - exact (raise_prod _ _ _ na sD sX D X' na' sD' sA D' A' c cd (chain_trans c' ch) ann r).
 Qed.
 
 (** A raised sort keeps its relevance. *)
@@ -175,7 +176,7 @@ Theorem raise_elaboration {Γ X A} : Raise Σ Γ X A ->
   forall t0 s, Σ ⨾ Γ ⊢ t0 : X -> Σ ⨾ Γ ⊢ A : tSort s ->
   ∑ t', eta_up t0 t' × Σ ⨾ Γ ⊢ t' : A.
 Proof.
-  induction 1 as [Γ X A ch|Γ X A a b ch ch' w l|Γ X A na sD sX D X' na' sD' sA D' A' ch cd ch' r IH];
+  induction 1 as [Γ X A ch|Γ X A a b ch ch' w l|Γ X A na sD sX D X' na' sD' sA D' A' ch cd ch' ann r IH];
     intros t0 s ht hA.
   - exists t0. split; [apply eta_up_refl|exact (chain_retype wfΣ ch ht)].
   - destruct (sort_elaboration ht ch w l) as [t' [e h]].
@@ -218,7 +219,7 @@ Lemma raise_substitution {Γ Γ' Δ s X A} :
   Raise Σ (Γ ,,, subst_context s 0 Δ) (subst s #|Δ| X) (subst s #|Δ| A).
 Proof.
   intros hs r. remember (Γ ,,, Γ' ,,, Δ) as G eqn:eG. revert Δ eG.
-  induction r as [G X A c|G X A a b c c' w l|G X A na sD sX D X' na' sD' sA D' A' c cd c' r IH];
+  induction r as [G X A c|G X A a b c c' w l|G X A na sD sX D X' na' sD' sA D' A' c cd c' ann r IH];
     intros Δ eG; subst G.
   - exact (raise_chain _ _ _ _ (chain_substitution hs c)).
   - pose proof (chain_substitution hs c) as c1. pose proof (chain_substitution hs c') as c2.
@@ -229,7 +230,7 @@ Proof.
     change (Δ ,, vass na' sD' D') with (vass na' sD' D' :: Δ) in r'.
     rewrite subst_context_snoc in r'. cbn [length subst_decl map_decl decl_type vass] in r'.
     rewrite Nat.add_0_r in r'.
-    exact (raise_prod _ _ _ _ _ _ _ _ _ _ _ _ _ _ c1 c2 c3 r').
+    exact (raise_prod _ _ _ _ _ _ _ _ _ _ _ _ _ _ c1 c2 c3 ann r').
 Qed.
 
 Lemma raise_substitution0 {Γ na sA A a X B} :
@@ -250,13 +251,13 @@ Lemma raise_weakening {Γ Γ' Γ'' X A} :
     (lift #|Γ''| #|Γ'| X) (lift #|Γ''| #|Γ'| A).
 Proof.
   intros hw r. remember (Γ ,,, Γ') as G eqn:eG. revert Γ' eG.
-  induction r as [G X A c|G X A a b c c' w l|G X A na sD sX D X' na' sD' sA D' A' c cd c' r IH];
+  induction r as [G X A c|G X A a b c c' w l|G X A na sD sX D X' na' sD' sA D' A' c cd c' ann r IH];
     intros Γ' ->.
   - apply raise_chain. exact (chain_weakening wfΣ hw c).
   - exact (raise_sort _ _ _ _ a b (chain_weakening wfΣ hw c) (chain_weakening wfΣ hw c') w l).
   - eapply raise_prod;
       [exact (chain_weakening wfΣ hw c)|exact (chain_weakening wfΣ hw cd)
-      |exact (chain_weakening wfΣ hw c')|].
+      |exact (chain_weakening wfΣ hw c')|exact ann|].
     specialize (IH (Γ' ,, vass na' sD' D') eq_refl).
     rewrite lift_context_snoc in IH. cbn in IH. rewrite Nat.add_0_r in IH. exact IH.
 Qed.
@@ -305,7 +306,7 @@ Lemma raise_to_sort {Γ X s} : wf_local Σ Γ -> wf_sort Σ s ->
   ∑ a, Chain Σ Γ X (tSort a) × leq_sort (global_ext_constraints Σ) a s.
 Proof.
   intros wΓ ws r. remember (tSort s) as S eqn:eS.
-  destruct r as [X A c|X A a b c c' w l|X A na sD sX D X' na' sD' sA D' A' c cd c' r];
+  destruct r as [X A c|X A a b c c' w l|X A na sD sX D X' na' sD' sA D' A' c cd c' ann r];
     subst A.
   - exists s. split; [exact c|reflexivity].
   - exists a. split; [exact c|].
@@ -330,13 +331,42 @@ Lemma raise_from_sort {Γ a A} : wf_local Σ Γ -> wf_sort Σ a ->
   ∑ c, Chain Σ Γ (tSort c) A × wf_sort Σ c × leq_sort (global_ext_constraints Σ) a c.
 Proof.
   intros wΓ wa r. remember (tSort a) as S eqn:eS.
-  destruct r as [X A c|X A a0 b c c' w l|X A na sD sX D X' na' sD' sA D' A' c cd c' r];
+  destruct r as [X A c|X A a0 b c c' w l|X A na sD sX D X' na' sD' sA D' A' c cd c' ann r];
     subst X.
   - exists a. split; [exact c|split; [exact wa|reflexivity]].
   - exists b. split; [exact c'|split; [exact w|]].
     pose proof (chain_sorts wΓ wa c) as e.
     etransitivity; [|exact l]. now apply eq_leq_sort.
   - exfalso. exact (chain_prod_sort_absurd wΓ wa (chain_sym c)).
+Qed.
+
+(** Raising a universe cannot change the permission to use an argument.
+    The chains at either end also preserve the entire binder key. *)
+Lemma chain_prod_annot {Γ na sD sX D X na' sD' sA D' A s} :
+  Σ ⨾ Γ ⊢ tProd na sD sX D X : tSort s ->
+  Chain Σ Γ (tProd na sD sX D X) (tProd na' sD' sA D' A) ->
+  eq_binder_annot na na'.
+Proof.
+  intros h c.
+  pose proof (chain_lagree wfΣ hNorm hInj h
+    ltac:(apply dn_whnf_prod) ltac:(apply dn_whnf_prod) c) as la.
+  depelim la; [assumption|discriminate|discriminate].
+Qed.
+
+Lemma raise_prod_annot {Γ na sD sX D X na' sD' sA D' A s s'} :
+  Σ ⨾ Γ ⊢ tProd na sD sX D X : tSort s ->
+  Σ ⨾ Γ ⊢ tProd na' sD' sA D' A : tSort s' ->
+  Raise Σ Γ (tProd na sD sX D X) (tProd na' sD' sA D' A) ->
+  eq_binder_annot na na'.
+Proof.
+  intros h h' r.
+  remember (tProd na sD sX D X) as P0 eqn:eP. remember (tProd na' sD' sA D' A) as Q0 eqn:eQ.
+  destruct r as [P Q c|P Q a b c c' w l|P Q nb sE sY E Y nb' sE' sB E' B c cd c' ann r];
+    subst P Q.
+  - exact (chain_prod_annot h c).
+  - exfalso. exact (chain_prod_sort_absurd (typing_wf_local h) w (chain_sym c')).
+  - exact (eq_trans (chain_prod_annot h c)
+      (eq_trans ann (eq_sym (chain_prod_annot h' (chain_sym c'))))).
 Qed.
 
 (** A raise between products: the domains are related by a chain, and the
@@ -350,7 +380,7 @@ Lemma raise_prod_inv {Γ na sD sX D X na' sD' sA D' A s s'} :
 Proof.
   intros h h' r.
   remember (tProd na sD sX D X) as P0 eqn:eP. remember (tProd na' sD' sA D' A) as Q0 eqn:eQ.
-  destruct r as [P Q c|P Q a b c c' w l|P Q nb sE sY E Y nb' sE' sB E' B c cd c' r];
+  destruct r as [P Q c|P Q a b c c' w l|P Q nb sE sY E Y nb' sE' sB E' B c cd c' ann r];
     subst P Q.
   - pose proof (chain_lagree wfΣ hNorm hInj h
       ltac:(apply dn_whnf_prod) ltac:(apply dn_whnf_prod) c) as la.
@@ -407,7 +437,7 @@ Lemma raise_prod_target {Γ H na sa sb A B s} :
   ∑ na' sa' sb' A' B', H = tProd na' sa' sb' A' B'.
 Proof.
   intros h hw r. remember (tProd na sa sb A B) as Q eqn:eQ.
-  destruct r as [P Q c|P Q a b c c' w l|P Q nb sE sY E Y nb' sE' sB E' B' c cd c' r]; subst Q.
+  destruct r as [P Q c|P Q a b c c' w l|P Q nb sE sY E Y nb' sE' sB E' B' c cd c' ann r]; subst Q.
   - pose proof (chain_lagree wfΣ hNorm hInj h hw ltac:(apply dn_whnf_prod) c) as la.
     depelim la; [now repeat eexists|cbn in *; discriminate..].
   - exfalso. exact (chain_prod_sort_absurd wfΣ hNorm hInj (typing_wf_local h) w (chain_sym c')).
@@ -437,7 +467,7 @@ Lemma raise_prod_source {Γ H na sa sb A B s s0} :
   ∑ na' sa' sb' A' B', H = tProd na' sa' sb' A' B'.
 Proof.
   intros hp h hw r. remember (tProd na sa sb A B) as Q eqn:eQ.
-  destruct r as [P Q c|P Q a b c c' w l|P Q nb sE sY E Y nb' sE' sB E' B' c cd c' r]; subst P.
+  destruct r as [P Q c|P Q a b c c' w l|P Q nb sE sY E Y nb' sE' sB E' B' c cd c' ann r]; subst P.
   - pose proof (chain_lagree wfΣ hNorm hInj h hw ltac:(apply dn_whnf_prod) (chain_sym c)) as la.
     depelim la; [now repeat eexists|cbn in *; discriminate..].
   - exfalso. pose proof (chain_lagree wfΣ hNorm hInj hp ltac:(apply dn_whnf_prod)
@@ -453,7 +483,7 @@ Lemma raise_ind_chain {Γ X i u l s} :
   Raise Σ Γ X (tInd i u l) -> Chain Σ Γ X (tInd i u l).
 Proof.
   intros h r. remember (tInd i u l) as Q eqn:eQ.
-  destruct r as [P Q c|P Q a b c c' w l'|P Q nb sE sY E Y nb' sE' sB E' B' c cd c' r]; subst Q.
+  destruct r as [P Q c|P Q a b c c' w l'|P Q nb sE sY E Y nb' sE' sB E' B' c cd c' ann r]; subst Q.
   - exact c.
   - exfalso.
     pose proof (chain_lagree wfΣ hNorm hInj (type_Sort Σ Γ b (typing_wf_local h) w)

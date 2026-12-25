@@ -42,12 +42,12 @@ Proof.
   enough (H : forall Ξ X A, Raise Σ Ξ X A -> forall Θ, Ξ = Γ ,,, Θ -> Raise Σ (Δ ,,, Θ) X A)
     by (intro r; exact (H _ _ _ r Θ eq_refl)).
   clear X A Θ. intros Ξ X A r.
-  induction r as [Ξ X A c|Ξ X A a b c c' w l|Ξ X A na sD sX D X' na' sD' sA D' A' c cd c' r IH];
+  induction r as [Ξ X A c|Ξ X A a b c c' w l|Ξ X A na sD sX D X' na' sD' sA D' A' c cd c' ann r IH];
     intros Θ ->.
   - apply raise_chain. exact (chain_transport tr Θ c).
   - exact (raise_sort _ _ _ _ a b (chain_transport tr Θ c) (chain_transport tr Θ c') w l).
   - exact (raise_prod _ _ _ _ _ _ _ _ _ _ _ _ _ _ (chain_transport tr Θ c)
-      (chain_transport tr Θ cd) (chain_transport tr Θ c') (IH (Θ ,, vass na' sD' D') eq_refl)).
+      (chain_transport tr Θ cd) (chain_transport tr Θ c') ann (IH (Θ ,, vass na' sD' D') eq_refl)).
 Qed.
 
 (** A raise moves to an assumption chained to the original one. *)
@@ -134,7 +134,7 @@ Lemma raise_core_chain {Γ H s A} :
   Raise Σ Γ H A -> Chain Σ Γ H A.
 Proof.
   intros h hw nu cls r.
-  destruct r as [X A c|X A a b c c' w l|X A na sD sX D X' na' sD' sA D' A' c cd c' r].
+  destruct r as [X A c|X A a b c c' w l|X A na sD sX D X' na' sD' sA D' A' c cd c' ann r].
   - exact c.
   - rw (chain_to_sort_head h hw nu c) in cls. discriminate.
   - destruct (raise_prod_target wfΣ hNorm hInj h hw (raise_chain _ _ _ _ c))
@@ -222,7 +222,7 @@ Lemma raise_join_prods {Γ na sD sX D X nb sE sY E Y nA sa sb DA BA s1 s2 s0} :
   Σ ⨾ Γ ⊢ tProd nA sa sb DA BA : tSort s0 ->
   Raise Σ Γ (tProd na sD sX D X) (tProd nA sa sb DA BA) ->
   Raise Σ Γ (tProd nb sE sY E Y) (tProd nA sa sb DA BA) ->
-  Chain Σ Γ D E × (na.(binder_relevance) = nb.(binder_relevance)) × Chain Σ Γ DA D ×
+  Chain Σ Γ D E × eq_binder_annot na nb × Chain Σ Γ DA D ×
   Raise Σ (Γ ,, vass na sD D) X BA × Raise Σ (Γ ,, vass na sD D) Y BA.
 Proof.
   intros hX hY hA rX rY.
@@ -231,7 +231,9 @@ Proof.
   destruct (raise_prod_codomain wfΣ hNorm hInj hX hA wD rX) as [cD rX'].
   destruct (raise_prod_codomain wfΣ hNorm hInj hY hA wE rY) as [cE rY'].
   pose proof (chain_trans (chain_sym cD) cE) as cDE.
-  split; [exact cDE|split; [exact (prod_chain_relevance hX hY cDE)|split; [exact cD|split]]].
+  split; [exact cDE|split; [|split; [exact cD|split]]].
+  - exact (eq_trans (raise_prod_annot wfΣ hNorm hInj hX hA rX)
+      (eq_sym (raise_prod_annot wfΣ hNorm hInj hY hA rY))).
   - exact rX'.
   - exact (raise_move_vass wfΣ wD cDE rY').
 Qed.
@@ -242,6 +244,7 @@ Lemma raise_join_prod_build {Γ X Y A na sD sX D X' nb sE sY E Y' nA sa sb DA BA
   Σ ⨾ Γ ⊢ tProd nA sa sb DA BA : tSort s0 ->
   Chain Σ Γ X (tProd na sD sX D X') -> Chain Σ Γ Y (tProd nb sE sY E Y') ->
   Chain Σ Γ (tProd nA sa sb DA BA) A ->
+  eq_binder_annot na nb -> eq_binder_annot na nA ->
   Chain Σ Γ D E -> Chain Σ Γ DA D ->
   Σ ⨾ Γ ,, vass na sD D ⊢ P' : tSort sP ->
   Raise Σ (Γ ,, vass na sD D) X' P' -> Raise Σ (Γ ,, vass na sD D) Y' P' ->
@@ -250,12 +253,12 @@ Lemma raise_join_prod_build {Γ X Y A na sD sX D X' nb sE sY E Y' nA sa sb DA BA
   Raise Σ Γ X (tProd na sD sP D P') × Raise Σ Γ Y (tProd na sD sP D P') ×
   Raise Σ Γ (tProd na sD sP D P') A.
 Proof.
-  intros hX hA cX cY cA cDE cAD hP rX rY rP.
+  intros hX hA cX cY cA annXY annXA cDE cAD hP rX rY rP.
   pose proof (typing_wf_local (inversion_tProd hA).2) as wA.
   split; [exact (type_Prod Σ Γ na D P' sD sP (inversion_tProd hX).1 hP)|split; [|split]].
-  - exact (raise_prod Σ Γ X _ na sD sX D X' na sD sP D P' cX (chain_nil _ _ _) (chain_nil _ _ _) rX).
-  - exact (raise_prod Σ Γ Y _ nb sE sY E Y' na sD sP D P' cY cDE (chain_nil _ _ _) rY).
-  - exact (raise_prod Σ Γ _ A na sD sP D P' nA sa sb DA BA (chain_nil _ _ _) cAD cA
+  - exact (raise_prod Σ Γ X _ na sD sX D X' na sD sP D P' cX (chain_nil _ _ _) (chain_nil _ _ _) eq_refl rX).
+  - exact (raise_prod Σ Γ Y _ nb sE sY E Y' na sD sP D P' cY cDE (chain_nil _ _ _) (eq_sym annXY) rY).
+  - exact (raise_prod Σ Γ _ A na sD sP D P' nA sa sb DA BA (chain_nil _ _ _) cAD cA annXA
       (raise_move_vass wfΣ wA cAD rP)).
 Qed.
 
