@@ -310,4 +310,65 @@ Proof.
   - exists None. split; [now apply direct_bind_none|exact I].
 Qed.
 
+(** Product exposure supplies the binder grade and dependent codomain
+    together. The type used for the next argument substitutes the raw
+    argument even when the current slot is erased. *)
+Lemma runtime_apply_correct Γ rawf rawa function_type argument
+    (function_correct : direct_runtime_correct Γ rawf function_type)
+    (argument_correct : direct_mode_contract Γ rawa argument) :
+  direct_runtime_correct Γ (T.mkApps rawf [rawa])
+    (direct_runtime_apply declarations universes (trans_local Γ) rawa function_type argument).
+Proof.
+  unfold direct_runtime_correct, direct_runtime_apply.
+  destruct function_correct as [[F|] [computed sound]].
+  2: { exists None. split; [now apply direct_bind_none|exact I]. }
+  destruct sound as [[f [X [[[typed used] erased] type_erased]]]]. subst F rawf.
+  destruct (annotated_typing_boundary (wfΣ := wfΣ) typed) as [sx sortedX].
+  destruct (direct_product_view_total wfΣ hInj hNorm hComparison translated conversion _ _ _ sortedX)
+    as [H [exposed [[typedH converted]]]].
+  destruct (trans H) eqn:shape;
+    try solve [exists None; split; [eapply direct_bind_some; [exact computed|];
+      eapply direct_bind_some; [exact exposed|apply hasdef_ret]|exact I]].
+  destruct (template_trans_product_inv _ _ _ _ shape)
+    as [sa [sb [A [B [[shapeH erasedA] erasedB]]]]].
+  assert (typedf : typing Σ Γ f (tProd na sa sb A B)).
+  { rw -shapeH. eapply (typing_source_surface_core wfΣ hInj hNorm); [|exact typedH].
+    eapply type_Conv; [exact typed|exact typedH|exact converted]. }
+  destruct (source_surface_core_typing_sort wfΣ hInj hNorm typedH) as [sc typedC].
+  rw shapeH in typedC.
+  destruct (inversion_tProd typedC) as [domain sortedB].
+  destruct (argument_correct (direct_grade na) A sa (vass_s_sorted domain))
+    as [[[]|] [checked sounda]].
+  - destruct sounda as [[a [[typeda useda] eraseda]]].
+    exists (Some (T.subst0 [rawa] (trans B))). split.
+    + eapply direct_bind_some; [exact computed|].
+      eapply direct_bind_some; [exact exposed|]. rw -erasedA -erasedB.
+      eapply direct_bind_some; [exact checked|apply hasdef_ret].
+    + apply sq. exists (tApp na sa sb A B f a), (subst0 [a] B).
+      split; [split|].
+      * rw (direct_grade_spec na sa (vass_s_rel domain)) in useda.
+        apply graded_app; [exact domain|exact sortedB| |];
+          unfold result_mode; destruct (Sort.is_sprop sb);
+          [now apply graded_static|now split|now apply graded_static|now split].
+      * cbn [trans]. now rw eraseda.
+      * rw trans_subst. cbn. now rw eraseda.
+  - exists None. split; [|exact I].
+    eapply direct_bind_some; [exact computed|].
+    eapply direct_bind_some; [exact exposed|]. rw -erasedA.
+    now apply direct_bind_none.
+Qed.
+
+Lemma runtime_spine_correct Γ rawf arguments function_type
+    (function_correct : direct_runtime_correct Γ rawf function_type)
+    (arguments_correct : All (fun a => direct_mode_contract Γ a.1 a.2) arguments) :
+  direct_runtime_correct Γ (T.mkApps rawf (map fst arguments))
+    (direct_runtime_spine declarations universes (trans_local Γ) arguments function_type).
+Proof.
+  induction arguments as [|[a inferred] rest ih] in rawf, function_type,
+      function_correct, arguments_correct |- *.
+  - exact function_correct.
+  - depelim arguments_correct. cbn [direct_runtime_spine map fst snd] in *.
+    rw -(AstUtils.mkApps_app rawf [a] (map fst rest)).
+    apply ih; [now apply runtime_apply_correct|assumption].
+Qed.
 End Correctness.
