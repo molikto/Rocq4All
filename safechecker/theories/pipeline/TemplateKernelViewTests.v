@@ -18,7 +18,7 @@ Definition nat_env : global_env := fst ExportTests.quoted_nat.
 Definition nat_kn : kername := (MPfile ["Datatypes"; "Init"; "Corelib"], "nat").
 Definition nat_ind : inductive := {| inductive_mind := nat_kn; inductive_ind := 0 |}.
 Definition tnat : term := tInd nat_ind [].
-Definition anon : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition anon : aname := {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |}.
 
 (** [nat] is plain: the view leaves its types unchanged. *)
 Example nat_plain : types_plain nat_env = true.
@@ -30,7 +30,7 @@ Definition cast_env : global_env :=
   {| universes := nat_env.(universes); retroknowledge := nat_env.(retroknowledge);
      declarations := ((MPfile ["Tests"], "zero"), ConstantDecl
        {| cst_type := tCast tnat Cast (tSort Sort.type0); cst_body := Some (tConstruct nat_ind 0 []);
-          cst_universes := Monomorphic_ctx; cst_relevance := Relevant; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}) :: nat_env.(declarations) |}.
+          cst_universes := Monomorphic_ctx; cst_relevance := Relevant; cst_mult := MMany; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}) :: nat_env.(declarations) |}.
 
 Example cast_not_plain : types_plain cast_env = false.
 Proof. vm_compute. reflexivity. Qed.
