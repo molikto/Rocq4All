@@ -274,6 +274,7 @@ theories/template-typechecker/TemplateDirectGradedFix.v
 theories/template-typechecker/TemplateDirectGradedInductive.v
 theories/template-typechecker/TemplateDirectGradedProof.v
 theories/template-typechecker/TemplateDirectGraded.v
+theories/template-typechecker/TemplateDirectGradedLeaves.v
 theories/template-typechecker/TemplateDirectGradedBlock.v
 theories/template-typechecker/TemplateDirectGradedEnv.v
 theories/template-typechecker/TemplateDirectUsageTests.v
