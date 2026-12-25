@@ -24,10 +24,11 @@ Definition declaration_test_univs : ContextSet.t := (LevelSet.empty, UnivConstra
 Definition declaration_test_name := mkBindAnn nAnon Relevant.
 Definition declaration_test_type := Ast.tSort Sort.type0.
 Definition declaration_test_kn name : kername := (MPfile [], name).
-Definition declaration_test_constant ty body : Ast.Env.constant_body :=
+Definition declaration_test_graded_constant mlt ty body : Ast.Env.constant_body :=
   {| Ast.Env.cst_type := ty; Ast.Env.cst_body := body;
-     Ast.Env.cst_universes := Monomorphic_ctx; Ast.Env.cst_relevance := Relevant;
+     Ast.Env.cst_universes := Monomorphic_ctx; Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := mlt;
      Ast.Env.cst_quot := None ; Ast.Env.cst_height := 0; Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false  |}.
+Definition declaration_test_constant := declaration_test_graded_constant MMany.
 Definition declaration_test_context : Ast.Env.context :=
   [Ast.Env.vass declaration_test_name (Ast.tRel 0);
    Ast.Env.vass declaration_test_name declaration_test_type].
@@ -260,7 +261,7 @@ Ltac environment_test_exec :=
     MetaRocq.Common.Environment.Retroknowledge.empty MetaRocq.Common.Environment.Retroknowledge.retro_int63
     MetaRocq.Common.Environment.Retroknowledge.retro_float64 MetaRocq.Common.Environment.Retroknowledge.retro_string
     MetaRocq.Common.Environment.Retroknowledge.retro_array
-    declaration_test_prefix declaration_test_constant
+    declaration_test_prefix declaration_test_constant declaration_test_graded_constant
     declaration_test_type Ast.Env.cst_type Ast.Env.cst_body Ast.Env.cst_relevance Ast.Env.cst_quot fst snd]; declaration_graph.
 
 Example environment_checks_prefix_before_reference :
@@ -307,6 +308,14 @@ Example environment_checks_cast_before_adapting_constant :
     (Ast.Env.ConstantDecl (declaration_test_constant
       (Ast.tCast declaration_test_type Cast (Ast.tSort (Sort.super Sort.type0))) None)) ↦
   Some (Ast.Env.ConstantDecl (declaration_test_constant declaration_test_type None)).
+Proof. environment_test_exec. Qed.
+
+Example environment_preserves_zero_grade_across_cast :
+  direct_global_declaration false declaration_test_guard direct_reject_inductive
+    declaration_test_univs MetaRocq.Common.Environment.Retroknowledge.empty [] (declaration_test_kn "cast")
+    (Ast.Env.ConstantDecl (declaration_test_graded_constant MZero
+      (Ast.tCast declaration_test_type Cast (Ast.tSort (Sort.super Sort.type0))) None)) ↦
+  Some (Ast.Env.ConstantDecl (declaration_test_graded_constant MZero declaration_test_type None)).
 Proof. environment_test_exec. Qed.
 
 Example environment_rejects_invalid_cast_in_constant :
