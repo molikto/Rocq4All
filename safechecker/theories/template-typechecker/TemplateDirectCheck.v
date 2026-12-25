@@ -269,11 +269,13 @@ Definition direct_check_lambda declarations universes
     (fallback : T.term -> partial (option unit)) (A : T.term) : partial (option unit) :=
   let* H := direct_head declarations universes Γ A in
   match H with
-  | T.tProd _ E B =>
-      let* s := direct_sort declarations universes Γ domain in
-      if eqb (relevance_of_sort s) na.(binder_relevance) then
-        let* same := infer_template_backend_conversion declarations universes Γ D E in
-        if same then body (T.Env.vass na D :: Γ) B else p_ret None
+  | T.tProd nb E B =>
+      if eqb (binder_key na) (binder_key nb) then
+        let* s := direct_sort declarations universes Γ domain in
+        if eqb (relevance_of_sort s) na.(binder_relevance) then
+          let* same := infer_template_backend_conversion declarations universes Γ D E in
+          if same then body (T.Env.vass na D :: Γ) B else p_ret None
+        else p_ret None
       else p_ret None
   | _ => fallback A
   end.
@@ -458,6 +460,20 @@ Lemma direct_bind_some {X Y} (p : partial (option X)) k x (y : option Y) :
   p ↦ Some x -> k x ↦ y -> direct_bind p k ↦ y.
 Proof. intros hp hk. exact (hasdef_bind _ _ _ _ _ _ hp hk). Qed.
 
+(** Grade disagreement is decisive, even if the body or fallback diverges. *)
+Lemma direct_check_lambda_grade_mismatch declarations universes
+    `{backend : template_split_driver declarations universes}
+    Γ na D domain body fallback A nb E B :
+  direct_head declarations universes Γ A ↦ Some (T.tProd nb E B) ->
+  na.(binder_mult) <> nb.(binder_mult) ->
+  direct_check_lambda declarations universes Γ na D domain body fallback A ↦ None.
+Proof.
+  intros head different. unfold direct_check_lambda.
+  eapply direct_bind_some; [exact head|]. cbv beta iota.
+  destruct (eqb (binder_key na) (binder_key nb)) eqn:keys; [|apply hasdef_ret].
+  exfalso. apply different. apply eq_binder_mult. now apply eqb_eq.
+Qed.
+
 Lemma direct_bind_none {X Y} (p : partial (option X)) (k : X -> partial (option Y)) :
   p ↦ None -> direct_bind p k ↦ None.
 Proof. intro hp. unfold direct_bind. eapply hasdef_bind; [exact hp|apply hasdef_ret]. Qed.
@@ -613,6 +629,9 @@ Proof using wfΣ hInj hNorm hComparison translated signatures backend conversion
       exists r; split; [eapply direct_bind_some; [exact exposed|exact run]|exact spec]].
   destruct (template_trans_product_inv _ _ _ _ shape) as [sa [sb [Dp [Bp [[shapeH erasedE] erasedB]]]]].
   subst t1 t2.
+  destruct (eqb (binder_key na) (binder_key na0)) eqn:keys.
+  2: { exists None. split; [|exact I]. eapply direct_bind_some; [exact exposed|].
+       cbv beta iota. rw keys. apply hasdef_ret. }
   pose proof (cA := chain_trans (chain_cons (s; convH) (chain_nil Σ Γ H))
     (direct_chain_surface_core Γ H s typedH)).
   rw shapeH in cA.
@@ -620,17 +639,17 @@ Proof using wfΣ hInj hNorm hComparison translated signatures backend conversion
   destruct (inversion_tProd typedP) as [domainP sortedBp].
   pose proof (typedDp := unlift_TypUniv domainP).
   destruct (direct_sort_correct _ _ _ domain_correct) as [[s0|] [sortedD soundD]].
-  2: { exists None. split; [|exact I]. eapply direct_bind_some; [exact exposed|].
+  2: { exists None. split; [|exact I]. eapply direct_bind_some; [exact exposed|]. cbv beta iota. rw keys.
        now apply direct_bind_none. }
   destruct soundD as [[D [typedD erasedD]]]. subst rawD.
   destruct (eqb (relevance_of_sort s0) na.(binder_relevance)) eqn:relevant.
-  2: { exists None. split; [|exact I]. eapply direct_bind_some; [exact exposed|].
+  2: { exists None. split; [|exact I]. eapply direct_bind_some; [exact exposed|]. cbv beta iota. rw keys.
        eapply direct_bind_some; [exact sortedD|]. rw relevant. apply hasdef_ret. }
   pose proof (rel := eqb_eq _ _ relevant).
   destruct (@direct_model_types_total cf gc pc pst Σ declarations backend conversion _ _ _ _ _
     typedD typedDp) as [answer [compared agrees]].
   destruct answer.
-  2: { exists None. split; [|exact I]. eapply direct_bind_some; [exact exposed|].
+  2: { exists None. split; [|exact I]. eapply direct_bind_some; [exact exposed|]. cbv beta iota. rw keys.
        eapply direct_bind_some; [exact sortedD|]. rw relevant.
        eapply direct_bind_some; [exact compared|]. apply hasdef_ret. }
   destruct (proj1 agrees eq_refl) as [chD].
@@ -644,12 +663,12 @@ Proof using wfΣ hInj hNorm hComparison translated signatures backend conversion
     (PCUICSafeConversionElChains.ctx_moves_refl wfΓ) wfD wfDp chD).
   pose proof (sortedB := PCUICSafeConversionElChains.ctx_moves_typing wfΣ moves sortedBp).
   destruct (body_correct s0 D typedD eq_refl rel _ _ sortedB) as [[[]|] [checked soundb]].
-  2: { exists None. split; [|exact I]. eapply direct_bind_some; [exact exposed|].
+  2: { exists None. split; [|exact I]. eapply direct_bind_some; [exact exposed|]. cbv beta iota. rw keys.
        eapply direct_bind_some; [exact sortedD|]. rw relevant.
        eapply direct_bind_some; [exact compared|]. exact checked. }
   destruct soundb as [[bt [typedb erasedb]]].
   exists (Some tt). split.
-  { eapply direct_bind_some; [exact exposed|].
+  { eapply direct_bind_some; [exact exposed|]. cbv beta iota. rw keys.
     eapply direct_bind_some; [exact sortedD|]. rw relevant.
     eapply direct_bind_some; [exact compared|]. exact checked. }
   assert (lamD : lift_typing typing Σ Γ (j_vass_s na D s0)).
@@ -658,7 +677,7 @@ Proof using wfΣ hInj hNorm hComparison translated signatures backend conversion
   pose proof (typedL := type_Lambda _ _ _ _ _ _ _ _ lamD sortedB typedb).
   pose proof (typedPD := type_Prod _ _ _ _ _ _ _ lamD sortedB).
   pose proof (chP := PCUICSafeConversionElChains.product_chain_lifted wfΣ hNorm hInj hComparison
-    typedPD typedP (PCUICRaiseJoin.prod_chain_relevance wfΣ hNorm hInj typedPD typedP chD)
+    typedPD typedP (eqb_eq _ _ keys)
     chD sortedB (chain_nil _ _ _)).
   apply sq. exists (tLambda na s0 sb D Bp bt). split.
   - exact (PCUICChainCollapse.chain_retype wfΣ (chain_trans chP (chain_sym cA)) typedL).
