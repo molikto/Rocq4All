@@ -196,6 +196,7 @@ theories/Conversion/PCUICGradedProgress.v
 theories/Conversion/PCUICGradedSafety.v
 theories/Conversion/PCUICGradedEval.v
 theories/Conversion/PCUICGradedSafetyTests.v
+theories/Conversion/PCUICRuntimeErasure.v
 theories/Conversion/PCUICComputationalReductionTyping.v
 theories/Conversion/PCUICComputationalNormalComparison.v
 theories/Conversion/PCUICAlphaCase.v
