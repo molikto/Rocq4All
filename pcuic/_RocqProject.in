@@ -199,6 +199,7 @@ theories/Conversion/PCUICGradedSafetyTests.v
 theories/Conversion/PCUICRuntimeErasure.v
 theories/Conversion/PCUICRuntimeGlobals.v
 theories/Conversion/PCUICRuntimeCases.v
+theories/Conversion/PCUICRuntimeMachine.v
 theories/Conversion/PCUICRuntimeSimulation.v
 theories/Conversion/PCUICRuntimeSoundness.v
 theories/Conversion/PCUICRuntimeFix.v

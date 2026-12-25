@@ -10,45 +10,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCases PCUICCumulati
   PCUICGradedSafety PCUICGradedEval PCUICRuntimeErasure PCUICRuntimeGlobals PCUICRuntimeCases.
 Import ComputationalSoundness.
 
-Fixpoint code_step (E : runtime_env) (t : term) : option term :=
-  match t with
-  | tLetIn _ _ b _ body _ => Some (body{0 := b})
-  | tConst kn _ => constant_code E kn
-  | tApp na sa sb A B f a =>
-      match code_step E f with
-      | Some g => Some (tApp na sa sb A B g a)
-      | None =>
-          match f with
-          | tLambda _ _ _ _ _ b => Some (b{0 := a})
-          | _ => None
-          end
-      end
-  | tCase ci p c brs =>
-      match code_step E c with
-      | Some c' => Some (tCase ci p c' brs)
-      | None =>
-          match c with
-          | tConstruct _ k _ args => code_iota E ci k p.(pparams) args brs
-          | _ => None
-          end
-      end
-  | tProj p u pars s c =>
-      match code_step E c with
-      | Some c' => Some (tProj p u pars s c')
-      | None =>
-          match c with
-          | tConstruct _ 0 _ args => nth_error args (p.(proj_npars) + p.(proj_arg))
-          | _ => None
-          end
-      end
-  | _ => None
-  end.
-
-Fixpoint run_code (E : runtime_env) (fuel : nat) (t : term) : term :=
-  match fuel with
-  | 0 => t
-  | S n => match code_step E t with Some u => run_code E n u | None => t end
-  end.
+From MetaRocq.PCUIC Require Export PCUICRuntimeMachine.
 
 Lemma erase_value Σ t : head_value t = true -> head_value (erase_runtime Σ t) = true.
 Proof.
