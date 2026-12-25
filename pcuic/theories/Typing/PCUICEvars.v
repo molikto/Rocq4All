@@ -405,6 +405,13 @@ Qed.
 
 (** Resolution preserves the check throughout the term, including occurrences
     under binders and inside another occurrence's substitution. *)
+Lemma retained_slot_instantiate i T :
+  retained_slot i T = true -> retained_slot i (instantiate_evars E θ T) = true.
+Proof.
+  induction i in T |- *; destruct T; try discriminate;
+    cbn [instantiate_evars retained_slot]; auto.
+Qed.
+
 Lemma grades_map_context f ctx :
   context_grades (map_context f ctx) = context_grades ctx.
 Proof.
@@ -474,6 +481,30 @@ Proof.
   - intros hg. apply Bool.andb_true_iff in hg as [_ gc'].
     rewrite !Bool.andb_true_iff. intros [hp hc]. split; [exact hp|].
     now apply IH.
+  - rewrite rec_grades_map, !Bool.andb_true_iff.
+    intros hg [[guards sel] bodies]. split.
+    + split; [|exact sel]. apply rec_guards_map; [apply retained_slot_instantiate|exact guards].
+    + clear guards sel.
+      set (Δ := List.rev (rec_grades mfix) ++ γ) in *. clearbody Δ.
+      induction mfix as [|d m ih]; [reflexivity|].
+      cbn [map forallb] in hg, bodies |- *.
+      apply Bool.andb_true_iff in hg as [gd gm].
+      apply Bool.andb_true_iff in gd as [_ gb].
+      apply Bool.andb_true_iff in bodies as [hd hm].
+      apply Bool.andb_true_iff. split; [|now apply ih].
+      unfold rec_grade in *. cbn [map_def dname dsort dbody] in *.
+      destruct (runtime_grade (dname d) (dsort d)); [reflexivity|now apply IH].
+  - rewrite rec_grades_map, !Bool.andb_true_iff.
+    intros hg [sel bodies]. split; [exact sel|]. clear sel.
+      set (Δ := List.rev (rec_grades mfix) ++ γ) in *. clearbody Δ.
+      induction mfix as [|d m ih]; [reflexivity|].
+      cbn [map forallb] in hg, bodies |- *.
+      apply Bool.andb_true_iff in hg as [gd gm].
+      apply Bool.andb_true_iff in gd as [_ gb].
+      apply Bool.andb_true_iff in bodies as [hd hm].
+      apply Bool.andb_true_iff. split; [|now apply ih].
+      unfold rec_grade in *. cbn [map_def dname dsort dbody] in *.
+      destruct (runtime_grade (dname d) (dsort d)); [reflexivity|now apply IH].
 Qed.
 
 Theorem resolve_graded_usage γ σ t u :

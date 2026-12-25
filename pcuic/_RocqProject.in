@@ -189,6 +189,9 @@ theories/Conversion/PCUICComputationalNormalSound.v
 theories/Conversion/PCUICUsageReduction.v
 theories/Conversion/PCUICUsageIota.v
 theories/Conversion/PCUICUsageIotaTests.v
+theories/Conversion/PCUICUsageFix.v
+theories/Conversion/PCUICGradedReduction.v
+theories/Conversion/PCUICGradedReductionTests.v
 theories/Conversion/PCUICComputationalReductionTyping.v
 theories/Conversion/PCUICComputationalNormalComparison.v
 theories/Conversion/PCUICAlphaCase.v

@@ -72,6 +72,18 @@ Proof.
     destruct (runtime_constructor Σ p.(proj_ind) 0) as [grades|] eqn:e; [|discriminate].
     rewrite (runtime_constructor_extends _ _ _ e), !Bool.andb_true_iff.
     intros [hp hc]. split; [exact hp|now apply IH].
+  - rewrite !Bool.andb_true_iff. intros [check bodies]. split; [exact check|].
+    set (Δ := List.rev (rec_grades mfix) ++ γ) in *. clear check. clearbody Δ.
+    induction mfix as [|d m ih]; [reflexivity|].
+    cbn [forallb] in bodies |- *. apply Bool.andb_true_iff in bodies as [hd hm].
+    apply Bool.andb_true_iff. split; [|now apply ih].
+    destruct (rec_grade d); [reflexivity|now apply IH].
+  - rewrite !Bool.andb_true_iff. intros [check bodies]. split; [exact check|].
+    set (Δ := List.rev (rec_grades mfix) ++ γ) in *. clear check. clearbody Δ.
+    induction mfix as [|d m ih]; [reflexivity|].
+    cbn [forallb] in bodies |- *. apply Bool.andb_true_iff in bodies as [hd hm].
+    apply Bool.andb_true_iff. split; [|now apply ih].
+    destruct (rec_grade d); [reflexivity|now apply IH].
 Qed.
 
 Lemma usage_extends γ σ t :

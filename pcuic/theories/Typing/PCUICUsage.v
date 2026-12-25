@@ -63,6 +63,53 @@ Definition runtime_definition (d : constant_body) :=
   | _, _, _ => false
   end.
 
+(** Definitions are listed in source order. The last one is at de
+    Bruijn index zero inside a mutual block. *)
+Definition rec_grade (d : def sort term) := runtime_grade d.(dname) d.(dsort).
+Definition rec_grades (m : mfixpoint) := map rec_grade m.
+
+(** Structural recursion inspects its decreasing argument. Require that
+    slot to be retained in the declared product telescope. A type that
+    needs conversion to expose the product is conservatively rejected. *)
+Fixpoint retained_slot (i : nat) (T : term) : bool :=
+  match T with
+  | tProd na s _ _ B =>
+      match i with
+      | 0 => match runtime_grade na s with MMany => true | MZero => false end
+      | S j => retained_slot j B
+      end
+  | _ => false
+  end.
+
+Definition rec_guards (m : mfixpoint) :=
+  forallb (fun d => at_grade (rec_grade d) (retained_slot d.(rarg) d.(dtype))) m.
+
+Lemma rec_grades_map f g m :
+  rec_grades (map (map_def f g) m) = rec_grades m.
+Proof. unfold rec_grades. induction m; cbn; [reflexivity|now rewrite IHm]. Qed.
+
+Lemma rec_guards_map f g m :
+  (forall i T, retained_slot i T = true -> retained_slot i (f T) = true) ->
+  rec_guards m = true -> rec_guards (map (map_def f g) m) = true.
+Proof.
+  intro keep. unfold rec_guards. induction m as [|d m ih]; [reflexivity|].
+  cbn [map forallb]. rewrite !Bool.andb_true_iff. intros [hd hm]. split; [|now apply ih].
+  change (at_grade (rec_grade d) (retained_slot d.(rarg) (f d.(dtype))) = true).
+  destruct (rec_grade d); [reflexivity|now apply keep].
+Qed.
+
+Lemma retained_slot_lift n i T k :
+  retained_slot i T = true -> retained_slot i (lift n k T) = true.
+Proof.
+  induction i in T, k |- *; destruct T; try discriminate; cbn [lift retained_slot]; auto.
+Qed.
+
+Lemma retained_slot_subst s i T k :
+  retained_slot i T = true -> retained_slot i (subst s k T) = true.
+Proof.
+  induction i in T, k |- *; destruct T; try discriminate; cbn [subst retained_slot]; auto.
+Qed.
+
 Section GlobalUsage.
 Variable Σ : global_env.
 
@@ -141,6 +188,14 @@ Fixpoint runtime_usage_in (t : term) (γ : list mult) : bool :=
           forallb (fun br => runtime_usage_in br.(bbody) (context_grades br.(bcontext) ++ γ)) brs
       | None => false
       end
+  | tFix m i =>
+      rec_guards m && available (rec_grades m) i &&
+      forallb (fun d => at_grade (rec_grade d)
+        (runtime_usage_in d.(dbody) (List.rev (rec_grades m) ++ γ))) m
+  | tCoFix m i =>
+      available (rec_grades m) i &&
+      forallb (fun d => at_grade (rec_grade d)
+        (runtime_usage_in d.(dbody) (List.rev (rec_grades m) ++ γ))) m
   | tProj p _ _ _ c => runtime_projection p && runtime_usage_in c γ
   | tLambda na sA sB _ _ b =>
       if Sort.is_sprop sB then true
@@ -225,6 +280,34 @@ Proof.
       unfold context_grades in *. rewrite List.length_map in step. now apply step.
   - rewrite !Bool.andb_true_iff. intros [hp hc]. split; [exact hp|].
     now apply IH.
+  - rewrite rec_grades_map, !Bool.andb_true_iff.
+    intros [[guards sel] bodies]. split.
+    + split; [|exact sel]. apply rec_guards_map; [intros; now apply retained_slot_lift|exact guards].
+    + clear guards sel.
+      set (Δ := List.rev (rec_grades mfix)) in *.
+      assert (len : #|mfix| = #|Δ|) by
+        (unfold Δ, rec_grades; now rewrite List.length_rev, List.length_map).
+      rewrite len. clear len. clearbody Δ.
+      induction mfix as [|d m ih]; [reflexivity|].
+      cbn [map forallb] in bodies |- *. apply Bool.andb_true_iff in bodies as [hd hm].
+      apply Bool.andb_true_iff. split; [|now apply ih].
+      unfold rec_grade in *. cbn [map_def dname dsort dbody].
+      destruct (runtime_grade (dname d) (dsort d)); [reflexivity|].
+      pose proof (IH d.(dbody) (Δ ++ pre) γ δ) as step.
+      rewrite List.length_app, <- !List.app_assoc in step. now apply step.
+  - rewrite rec_grades_map, !Bool.andb_true_iff.
+    intros [sel bodies]. split; [exact sel|]. clear sel.
+      set (Δ := List.rev (rec_grades mfix)) in *.
+      assert (len : #|mfix| = #|Δ|) by
+        (unfold Δ, rec_grades; now rewrite List.length_rev, List.length_map).
+      rewrite len. clear len. clearbody Δ.
+      induction mfix as [|d m ih]; [reflexivity|].
+      cbn [map forallb] in bodies |- *. apply Bool.andb_true_iff in bodies as [hd hm].
+      apply Bool.andb_true_iff. split; [|now apply ih].
+      unfold rec_grade in *. cbn [map_def dname dsort dbody].
+      destruct (runtime_grade (dname d) (dsort d)); [reflexivity|].
+      pose proof (IH d.(dbody) (Δ ++ pre) γ δ) as step.
+      rewrite List.length_app, <- !List.app_assoc in step. now apply step.
 Qed.
 
 Lemma available_subst_in i pre γ ρ u :
@@ -294,6 +377,34 @@ Proof.
       unfold context_grades in *. rewrite List.length_map in step. now apply step.
   - rewrite !Bool.andb_true_iff. intros [hp hc]. split; [exact hp|].
     now apply (IH _ pre γ ρ arg hu).
+  - rewrite rec_grades_map, !Bool.andb_true_iff.
+    intros [[guards sel] bodies]. split.
+    + split; [|exact sel]. apply rec_guards_map; [intros; now apply retained_slot_subst|exact guards].
+    + clear guards sel.
+      set (Δ := List.rev (rec_grades mfix)) in *.
+      assert (len : #|mfix| = #|Δ|) by
+        (unfold Δ, rec_grades; now rewrite List.length_rev, List.length_map).
+      rewrite len. clear len. clearbody Δ.
+      induction mfix as [|d m ih]; [reflexivity|].
+      cbn [map forallb] in bodies |- *. apply Bool.andb_true_iff in bodies as [hd hm].
+      apply Bool.andb_true_iff. split; [|now apply ih].
+      unfold rec_grade in *. cbn [map_def dname dsort dbody].
+      destruct (runtime_grade (dname d) (dsort d)); [reflexivity|].
+      pose proof (IH d.(dbody) (Δ ++ pre) γ ρ arg hu) as step.
+      rewrite List.length_app, <- !List.app_assoc in step. now apply step.
+  - rewrite rec_grades_map, !Bool.andb_true_iff.
+    intros [sel bodies]. split; [exact sel|]. clear sel.
+      set (Δ := List.rev (rec_grades mfix)) in *.
+      assert (len : #|mfix| = #|Δ|) by
+        (unfold Δ, rec_grades; now rewrite List.length_rev, List.length_map).
+      rewrite len. clear len. clearbody Δ.
+      induction mfix as [|d m ih]; [reflexivity|].
+      cbn [map forallb] in bodies |- *. apply Bool.andb_true_iff in bodies as [hd hm].
+      apply Bool.andb_true_iff. split; [|now apply ih].
+      unfold rec_grade in *. cbn [map_def dname dsort dbody].
+      destruct (runtime_grade (dname d) (dsort d)); [reflexivity|].
+      pose proof (IH d.(dbody) (Δ ++ pre) γ ρ arg hu) as step.
+      rewrite List.length_app, <- !List.app_assoc in step. now apply step.
 Qed.
 
 End StructuralUsage.

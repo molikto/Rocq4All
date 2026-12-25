@@ -30,10 +30,68 @@ two obligations in a monomorphic ambient universe context.
 
 The proof reuse is visible in the diff. Of 213 original PCUIC theory files,
 174 are unchanged. The other 39 have 172 added and 148 removed lines against
-the base. Thirteen new PCUIC files contain the checks, proofs and tests. These
+the base. Sixteen new PCUIC files contain the checks, proofs and tests. These
 counts exclude changes to shared definitions, the guard checker, the set
 model and build metadata. The first commit after the base isolates five
 Rocq 9.4 compatibility changes.
+
+## Graded weak-head preservation
+
+[PCUICGradedReduction.v](../pcuic/theories/Conversion/PCUICGradedReduction.v)
+proves **`graded_whred`** for any finite trace of the upstream
+[weak-head reduction relation](../pcuic/theories/Conversion/PCUICDeepNormal.v)
+accepted by `runtime_path`. Given a graded source at type `T` and mode
+`σ`, the theorem derives both a graded target at the same type and mode
+and PCUIC conversion between source and target at `T`. There are no
+typing or usage premises for intermediate terms or the final term.
+`graded_whred1` is the single-step result. `graded_program_whred`
+specializes preservation to closed runtime programs.
+
+The theorem assumes ordinary global well-formedness, `check_globals`,
+`check_lets` for the local context, the upstream guard and positivity
+interfaces, `DeepNormalizationIn` and `DeepTypeCtorInjStatement`.
+The closed corollary gets the environment checks from `graded_program`
+and discharges the local check on the empty context.
+
+| Trace rule | Scope of the proof |
+| --- | --- |
+| Beta, zeta, unfolding variables and constants | Beta requires a non-SProp codomain. Local definitions are checked in the context in which they were declared. |
+| Case and projection | Relevant iota with a non-SProp result, constructor projection and unfolding a cofixpoint under projection. |
+| Fixpoint | Unfolding and reducing the decreasing argument require a retained argument on the application node. |
+| Congruence and composition | Reduction in function position, case and projection scrutinees, reflexivity and finite chains. Applications and cases require non-SProp results. |
+
+The trace check examines rule tags and annotations. It does not run the
+usage checker on the reduct. It excludes irrelevant iota, quotient, lift
+and literal steps. The theorem proves preservation for accepted traces.
+It leaves open progress, termination, the existence of an accepted trace
+to weak-head normal form, and simulation after erasure.
+
+## Recursion and corecursion
+
+[PCUICUsageFix.v](../pcuic/theories/Conversion/PCUICUsageFix.v) checks a
+mutual block in de Bruijn order. The selected definition must be retained.
+Each retained body is checked under the grades of all its siblings, so it
+cannot use a static sibling at runtime. A retained fixpoint must expose a
+product telescope through its decreasing argument, and the argument must
+be retained. A type requiring conversion to expose that product is
+conservatively rejected. Cofixpoints have no decreasing argument.
+PCUIC's existing guard and typing premises remain in force.
+
+`graded_unfold_fix` and `graded_unfold_cofix` prove preservation under
+substitution of the whole block, including any application spine, without
+normalization or injectivity assumptions. These lemmas do not authorize
+a reduction by themselves. The operational proof uses the upstream
+reduction guard and checks the actual decreasing slot as well as the
+declared slot. Agreement of those slots for every possible converted
+application is not established here.
+
+The [20 examples](../pcuic/theories/Conversion/PCUICGradedReductionTests.v)
+include a closed, typed zeta-then-beta trace and an application of the
+combined theorem under its stated hypotheses. The block fixtures test
+the executable usage and trace checks separately from termination and
+productivity. They cover mutual substitution order, an erased sibling,
+the declared and applied decreasing argument, and a metavariable inside
+a recursive definition.
 
 ## Global declarations and inductives
 
@@ -163,6 +221,8 @@ annotation and rejection of static-to-runtime promotion.
 | [Reduction](../pcuic/theories/Conversion/PCUICUsageReduction.v) | `conv_product_mult` projects grade agreement from upstream constructor injectivity. `beta_binders` derives agreement even when lambda and application have different annotations. `graded_beta` preserves the assigned type at the effective result mode. `graded_zeta` preserves the ambient mode. |
 | [Global reduction](../pcuic/theories/Conversion/PCUICUsageReduction.v) | `graded_delta` preserves type and mode when unfolding a definition. `graded_program_delta` also derives the body's existence. `graded_proj` recovers the selected argument's type and mode from a typed redex, its field index and successful universe-instance comparison. |
 | [Case typing and reduction](../pcuic/theories/Conversion/PCUICUsageIota.v) | `graded_case` and `graded_case_branch` connect branch usage to PCUIC typing. `graded_iota` preserves the assigned type at the effective result mode for relevant inductives. `graded_runtime_iota` preserves runtime use for computational results. |
+| [Mutual blocks](../pcuic/theories/Conversion/PCUICUsageFix.v) | Graded introduction and unfolding for fixpoints and cofixpoints, and preservation for cofixpoint projection. |
+| [Weak-head preservation](../pcuic/theories/Conversion/PCUICGradedReduction.v) | `graded_whred` composes the supported rules on PCUIC traces, preserving type, mode and conversion. |
 | [Set model](../setmodel/theories/Consistency.v) | `graded_consistency_gen` and `graded_empty_inductive_gen` follow from the original model by projecting the typing derivation. They keep the model, environment, support and axiom assumptions of the original results. |
 
 **The injectivity result is conditional.** In particular,
@@ -182,9 +242,9 @@ The set-model consistency corollaries do not need these comparison hypotheses.
 
 * The computational fragment checks variables, lambdas, applications,
   lets, defined runtime constants, constructor spines, projections and
-  relevant matches. Type codes and annotations are static. Recursion,
-  primitives and arity lifts still fail in computational positions. Static mode
-  permits any term with a PCUIC typing derivation.
+  relevant matches, fixpoints and cofixpoints. Type codes and annotations
+  are static. Primitives and arity lifts still fail in computational
+  positions. Static mode permits any term with a PCUIC typing derivation.
 * Only `SProp` triggers automatic proof erasure here. PCUIC distinguishes
   `SProp` by relevance, while `Prop` and `Type` can have the same relevance.
   The previous branch dropped both propositional sorts. The current proof
@@ -193,10 +253,10 @@ The set-model consistency corollaries do not need these comparison hypotheses.
 * A local context supplied by a caller can contain definitions. Unfolding
   them requires usage evidence for their values. The global telescope
   checks provide such evidence for constructor and branch substitution.
-  Recursive argument selection still needs a graded rule.
-* Beta, zeta, delta, projection and iota cover individual steps. There is
-  no general graded subject reduction, runtime erasure simulation, extracted checker or
-  end-to-end checker equivalence yet. The original annotation erasure used
+  Weak-head preservation requires the corresponding local check.
+* Preservation is restricted to the traces described above. General
+  subject reduction, runtime erasure simulation, an extracted checker and
+  end-to-end checker equivalence remain open. The original annotation erasure used
   by conversion has a different purpose from erasing zero arguments.
 * Other packages still contain binder and constant literals that lack
   the new multiplicity fields. Only the guard-checking and set-model
@@ -289,12 +349,32 @@ Print Assumptions Predecessor.predecessor_runtime.
 Print Assumptions Predecessor.cannot_read_erased.
 Print Assumptions Predecessor.no_forged_branch.
 Print Assumptions CaseParameters.parameter_source.
+From MetaRocq.PCUIC Require Import PCUICUsageFix PCUICGradedReduction PCUICGradedReductionTests.
+Check graded_unfold_fix.
+Check graded_whred.
+Check graded_program_whred.
+Print Assumptions graded_fix.
+Print Assumptions graded_cofix.
+Print Assumptions fix_decreasing_retained.
+Print Assumptions unfold_fix_usage.
+Print Assumptions unfold_cofix_usage.
+Print Assumptions graded_unfold_fix.
+Print Assumptions graded_unfold_cofix.
+Print Assumptions graded_cofix_proj.
+Print Assumptions checked_local_body.
+Print Assumptions runtime_elementary.
+Print Assumptions runtime_preservation.
+Print Assumptions graded_whred1.
+Print Assumptions graded_whred.
+Print Assumptions graded_program_whred.
+Print Assumptions GradedTraceTests.source_typed.
+Print Assumptions GradedTraceTests.trace_preserves.
 ```
 
-On this build the 47 assumption queries above reported only Rocq's
+On this build the 63 assumption queries above reported only Rocq's
 primitive integer, string and float modules and their specifications.
 The type signatures still contain the explicit hypotheses described above.
-An additional kernel recheck of the thirteen new modules can be run from
+An additional kernel recheck of the sixteen new modules can be run from
 `pcuic/` after the build. The `-norec` options use already compiled
 dependencies without recursively rechecking them.
 
@@ -312,5 +392,8 @@ rocq check -silent $(grep '^-R' _RocqProject) \
   -norec MetaRocq.PCUIC.Typing.PCUICGlobalTypingTests \
   -norec MetaRocq.PCUIC.Conversion.PCUICUsageIota \
   -norec MetaRocq.PCUIC.Conversion.PCUICUsageIotaTests \
+  -norec MetaRocq.PCUIC.Conversion.PCUICUsageFix \
+  -norec MetaRocq.PCUIC.Conversion.PCUICGradedReduction \
+  -norec MetaRocq.PCUIC.Conversion.PCUICGradedReductionTests \
   -norec MetaRocq.PCUIC.Conversion.PCUICUsageReduction
 ```

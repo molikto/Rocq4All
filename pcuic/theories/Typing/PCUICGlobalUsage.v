@@ -84,6 +84,33 @@ Proof.
   cbn. f_equal; [now rewrite grade_instance|exact ih].
 Qed.
 
+Lemma rec_grade_instance u d :
+  rec_grade (map_def_su (subst_instance_sort u) (subst_instance_constr u)
+    (subst_instance_constr u) d) = rec_grade d.
+Proof. apply grade_instance. Qed.
+
+Lemma rec_grades_instance u m :
+  rec_grades (map (map_def_su (subst_instance_sort u) (subst_instance_constr u)
+    (subst_instance_constr u)) m) = rec_grades m.
+Proof.
+  unfold rec_grades. induction m; cbn [map]; [reflexivity|now rewrite rec_grade_instance, IHm].
+Qed.
+
+Lemma retained_slot_instance u i T :
+  retained_slot i T@[u] = retained_slot i T.
+Proof.
+  induction i in T |- *; destruct T; cbn [subst_instance subst_instance_constr retained_slot];
+    try reflexivity; [now rewrite grade_instance|apply IHi].
+Qed.
+
+Lemma rec_guards_instance u m :
+  rec_guards (map (map_def_su (subst_instance_sort u) (subst_instance_constr u)
+    (subst_instance_constr u)) m) = rec_guards m.
+Proof.
+  unfold rec_guards. induction m; cbn [map forallb]; [reflexivity|].
+  rewrite rec_grade_instance, IHm. f_equal. f_equal. apply retained_slot_instance.
+Qed.
+
 Lemma runtime_usage_instance Σ u : forall t γ,
   runtime_usage Σ t@[u] γ = runtime_usage Σ t γ.
 Proof.
@@ -109,6 +136,16 @@ Proof.
     + induction brs as [|[ctx' body] brs ih]; [reflexivity|].
       cbn [map forallb map_branch bbody bcontext id]. now rewrite IH, ih.
   - now rewrite IH.
+  - rewrite rec_guards_instance, rec_grades_instance. f_equal.
+    generalize (List.rev (rec_grades mfix) ++ γ). intro Δ.
+    induction mfix as [|d m ih]; [reflexivity|].
+    cbn [map forallb]. rewrite rec_grade_instance, ih.
+    cbn [dbody map_def_su]. now rewrite IH.
+  - rewrite rec_grades_instance. f_equal.
+    generalize (List.rev (rec_grades mfix) ++ γ). intro Δ.
+    induction mfix as [|d m ih]; [reflexivity|].
+    cbn [map forallb]. rewrite rec_grade_instance, ih.
+    cbn [dbody map_def_su]. now rewrite IH.
 Qed.
 
 Lemma usage_instance Σ γ σ t u : usage Σ γ σ t@[u] = usage Σ γ σ t.
