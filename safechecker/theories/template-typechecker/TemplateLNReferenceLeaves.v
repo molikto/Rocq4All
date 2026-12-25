@@ -512,12 +512,12 @@ Proof.
   intros earlier lower movedL movedR left right shortcut measured.
   pose proof (distinct := distinct_quoted target _ _ shortcut).
   unfold C.dispatch_residuals. rewrite distinct.
-  change (orec_returns worker (if ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) then
+  change (orec_returns worker (if ReflectEq.eqb (binder_key na) (binder_key nb) then
     C.lift_sorted_children (C.and_then (compare (locals target) (quote target A) (quote target P))
       (fun _ => C.under_binder (locals target) na (K.syntax (quote target A))
         (K.syntax (K.read_at (length target) 1 (trans B))) (K.syntax (K.read_at (length target) 1 (trans Q)))))
     else o_ret (Some false)) (Some answer)).
-  destruct (ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance)) eqn:relevance.
+  destruct (ReflectEq.eqb (binder_key na) (binder_key nb)) eqn:relevance.
   2: { cbn [trans C.counted_split_guard_heads] in measured. rewrite relevance in measured.
        depelim measured. constructor. }
   destruct (C.counted_split_product_work declarations universes _ _ na nb _ _ _ _ answer cost relevance measured)
@@ -542,7 +542,7 @@ Proof.
     (C.split_comparison_context_assumption wfΣ _ _ _ _ _ _ _ _ movedL local_target
       (typing_wf_local codL) (chain_nil Σ target A) eq_refl)
     (C.split_comparison_context_assumption wfΣ _ _ _ _ _ _ _ _ movedR local_target
-      (typing_wf_local codR) joined relevance) codL codR body).
+      (typing_wf_local codR) joined (eq_binder_relevance relevance)) codL codR body).
   assert (context_read : locals (target ,, vass na sa A) =
       TemplateBasicAst.mkdecl na None (quote target A) :: locals target).
   { change (K.read_context (Ast.Env.vass na (trans A) :: trans_local target) =

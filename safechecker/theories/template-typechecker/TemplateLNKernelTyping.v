@@ -5758,7 +5758,7 @@ Proof.
       as [T [sT [[[sortedT raisedT]] runT]]].
     exists (tProd na sa sT A T), (Sort.sort_of_product sa sT). split.
     + constructor. split; [now apply type_Prod|].
-      eapply raise_prod; try apply chain_nil. exact raisedT.
+      eapply raise_prod; try apply chain_nil; [reflexivity|exact raisedT].
     + eapply (infer_at_lambda_accepts_from_subterms wellformed injectivity normalization certificates); try eassumption.
       exact (typing_wf_sort wfΣ hA).
   - intros Σ wfΣ Γ hw na v A t B sa sb ready hdecl [[u [hu domain]] values] hB codomain hb bodies
