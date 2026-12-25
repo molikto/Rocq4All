@@ -24,7 +24,7 @@ From MetaRocq.SafeChecker Require Import TemplateDirectGradedProof TemplateDirec
   TemplateDirectGradedAgreement TemplateDirectGradedLeaves TemplateCheckCompleteness TemplateRecovery.
 From Stdlib Require Import Lia.
 From MetaRocq.PCUIC Require Import PCUICSubstitution PCUICFixArgumentRelevance PCUICCtxInst PCUICInduction.
-From MetaRocq.SafeChecker Require Import TemplateDirectGradedSort TemplateDirectGradedDataComplete TemplateDirectGradedProjection.
+From MetaRocq.SafeChecker Require Import TemplateDirectGradedDomains TemplateDirectGradedSort TemplateDirectGradedDataComplete TemplateDirectGradedProjection.
 From MetaRocq.PCUIC Require Import PCUICGlobalEnv.
 Import ComputationalSoundness.
 
@@ -52,9 +52,6 @@ Definition infer_runtime :=
 
 Local Abbreviation supported t := (in_fragment settings (trans t)).
 
-(** Inductive targets cannot acquire a genuine arity raise. *)
-Definition data_type A :=
-  match A with tInd _ _ _ => true | _ => false end.
 
 (** A reference or sort has a principal inferred type even if its
     assigned type is a variable, product or sort. *)
@@ -71,7 +68,7 @@ Definition field_input t :=
   match t with tConstruct _ _ _ _ => true | _ => principal_input t || code_input t end.
 
 Definition retained_domain A a :=
-  field_input a || data_type A || match A with tSort _ => true | _ => false end.
+  field_input a || returns_data A || match A with tSort _ => true | _ => false end.
 
 Fixpoint runtime_fragment (t : term) : bool :=
   match t with
@@ -240,7 +237,7 @@ Proof.
         eexists. exact (type_Ind Σ Γ _ _ _ _ _ hw decl inst spine). }
     destruct sorted as [s hs]. exact (sort_argument hs accepted Y r ty sy). }
   assert (cases : (principal_input a = true) +
-    (∑ D, (Σ ⨾ Γ ⊢ a : D) × (data_type D = true))).
+    (∑ D, (Σ ⨾ Γ ⊢ a : D) × (returns_data D = true))).
   { destruct (field_input a) eqn:shape.
     - destruct a; try discriminate; try solve [left; reflexivity].
       destruct (inversion_tConstruct (wfΣ := wfΣ) ha) as [md [id [cd [hw [decl [inst spine]]]]]].
@@ -260,7 +257,7 @@ Proof.
   destruct (annotated_typing_boundary (wfΣ := wfΣ) hd) as [u sa].
   assert (ch : Chain Σ Γ B D).
   { pose proof (raise_chain_right Σ raised (typing_unique wfΣ _ _ _ _ tx hd)) as lift.
-    destruct D; try discriminate. exact (raise_ind_chain wfΣ hNorm hInj sa lift). }
+    exact (raise_data_chain wfΣ hNorm hInj hComparison sb sa data lift). }
   pose proof (by' := chain_trans ch (typing_unique wfΣ _ _ _ _ hd ty)).
   destruct (@direct_model_types_total cf gc pc pst Σ declarations backend conversion
     Γ B Y s r sb sy) as [answer [compared same]].
