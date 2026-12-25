@@ -86,23 +86,36 @@ Context {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
   (translated : direct_environment_contract Σ declarations signatures)
   (conversion : direct_conversion_contract Σ declarations backend).
 
-Lemma direct_projection_allowed_sound p :
-  direct_projection_allowed declarations p = true -> runtime_projection Σ p = true.
+Lemma direct_projection_allowed_eq p md id cd
+    (ctor : declared_constructor Σ (p.(proj_ind), 0) md id cd) :
+  direct_projection_allowed declarations p = runtime_projection Σ p.
 Proof.
+  destruct (template_view_constructor _ _
+    (@direct_environment_view cf Σ declarations signatures translated) _ _ _ _ _ ctor)
+    as [rmd [rid [[block body] lookup]]].
   unfold direct_projection_allowed, runtime_projection.
-  destruct (template_inductive declarations p.(proj_ind)) as [[rmd rid]|] eqn:lookup;
-    [|discriminate].
-  destruct (direct_inductive_lookup translated _ _ _ lookup) as [md [id [[declared block] body]]].
-  rw (template_translated_inductive_constructors _ _ _ _ _ _ body) nth_error_map.
-  destruct (nth_error id.(ind_ctors) 0) as [cd|] eqn:chosen; [|discriminate].
-  assert (ctor : declared_constructor Σ (p.(proj_ind), 0) md id cd) by now split.
+  rw lookup (template_translated_inductive_constructors _ _ _ _ _ _ body)
+    nth_error_map (proj2 ctor).
   pose proof (wfΔ := conv_boundary_cstr_telescope_decl (wfΣ := wfΣ) ctor).
   rw (declared_runtime_constructor wfΣ ctor) (template_translated_sort _ _ _ _ _ _ body).
   assert (params : rmd.(E.ind_params) = trans_local md.(ind_params)).
   { unfold trans_minductive_body in block. destruct (map_option_out _); inversion block. reflexivity. }
   cbn [option_map trans_constructor_body E.cstr_args]. rw direct_slots_abstract params.
   unfold constructor_grades. rw -(direct_slots_trans _ _ wfΔ).
-  unfold trans_local, app_context. rw List.map_app direct_slots_append. trivial.
+  unfold trans_local, app_context. rw List.map_app direct_slots_append. reflexivity.
+Qed.
+
+Lemma direct_projection_allowed_sound p :
+  direct_projection_allowed declarations p = true -> runtime_projection Σ p = true.
+Proof.
+  intro ok. pose proof ok as accepted. unfold direct_projection_allowed in ok.
+  destruct (template_inductive declarations p.(proj_ind)) as [[rmd rid]|] eqn:lookup;
+    [|discriminate].
+  destruct (direct_inductive_lookup translated _ _ _ lookup) as [md [id [[declared block] body]]].
+  rw (template_translated_inductive_constructors _ _ _ _ _ _ body) nth_error_map in ok.
+  destruct (nth_error id.(ind_ctors) 0) as [cd|] eqn:chosen; [|discriminate].
+  assert (ctor : declared_constructor Σ (p.(proj_ind), 0) md id cd) by now split.
+  now rw -(direct_projection_allowed_eq p _ _ _ ctor).
 Qed.
 
 (** Keep the very same scrutinee throughout head exposure and projection.
