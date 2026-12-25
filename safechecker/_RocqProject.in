@@ -96,6 +96,7 @@ theories/template-cumulativity-checker/TemplateConversionCumulSound.v
 theories/template-cumulativity-checker/TemplateConversionDirectTests.v
 theories/template-cumulativity-checker/TemplateConversionEnvironmentModel.v
 theories/template-cumulativity-checker/TemplateConversionFoundations.v
+theories/template-cumulativity-checker/TemplateConversionGradeTests.v
 theories/template-cumulativity-checker/TemplateConversionHeadRanks.v
 theories/template-cumulativity-checker/TemplateConversionOrigins.v
 theories/template-cumulativity-checker/TemplateBetaSpine.v

@@ -413,8 +413,8 @@ Proof.
 Qed.
 
 Lemma template_backend_telescope_assum Γ Δ values values' d e tel tel' x xs y ys answer result
- (relevance : eqb d.(TemplateBasicAst.decl_name).(binder_relevance)
-   e.(TemplateBasicAst.decl_name).(binder_relevance) = true)
+ (relevance : eqb (binder_key d.(TemplateBasicAst.decl_name))
+   (binder_key e.(TemplateBasicAst.decl_name)) = true)
  (left : d.(TemplateBasicAst.decl_body) = None) (right : e.(TemplateBasicAst.decl_body) = None)
  (argument : graph body (split_compare Γ (Ast.subst0 values d.(TemplateBasicAst.decl_type))
    (template_relevance_sort d.(TemplateBasicAst.decl_name).(binder_relevance))
@@ -430,8 +430,8 @@ Proof.
 Qed.
 
 Lemma template_backend_telescope_def Γ Δ values values' d e tel tel' xs ys b b' result
- (relevance : eqb d.(TemplateBasicAst.decl_name).(binder_relevance)
-   e.(TemplateBasicAst.decl_name).(binder_relevance) = true)
+ (relevance : eqb (binder_key d.(TemplateBasicAst.decl_name))
+   (binder_key e.(TemplateBasicAst.decl_name)) = true)
  (left : d.(TemplateBasicAst.decl_body) = Some b) (right : e.(TemplateBasicAst.decl_body) = Some b')
  (rest : exec (TemplateSplit.telescope Γ Δ (Ast.subst0 values b :: values)
    (Ast.subst0 values' b' :: values') tel tel' xs ys) result) :
@@ -446,7 +446,7 @@ Lemma template_backend_function_eta Γ Δ A B s r t u f g na dom cod nb dom' cod
  (binary : template_native_disjoint t u = false)
  (left : graph body (split_local (request_whnf Γ A)) (Some (Ast.tProd na dom cod)))
  (right : graph body (split_local (request_whnf Δ B)) (Some (Ast.tProd nb dom' cod')))
- (names : eqb na.(binder_relevance) nb.(binder_relevance) = true)
+ (names : eqb (binder_key na) (binder_key nb) = true)
  (left_term : graph body (split_local (request_whnf Γ t)) (Some f))
  (right_term : graph body (split_local (request_whnf Δ u)) (Some g))
  (continued : graph body (split_compare (Ast.Env.vass na dom :: Γ) cod s
@@ -479,7 +479,7 @@ Qed.
 Lemma template_backend_compare_products Γ Δ na A B nb D E result
  (shortcut : template_partial_shortcut (Ast.tProd na A B) (Ast.tProd nb D E) = false)
  (continued : exec
-   (if eqb na.(binder_relevance) nb.(binder_relevance) then
+   (if eqb (binder_key na) (binder_key nb) then
      TemplateSplit.and_then (TemplateSplit.types Γ Δ A D)
        (fun _ => TemplateSplit.types (Ast.Env.vass na A :: Γ) (Ast.Env.vass nb D :: Δ) B E)
     else TemplateSplit.pure (Some false)) result) :
