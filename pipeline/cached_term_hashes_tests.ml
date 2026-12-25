@@ -5,7 +5,7 @@ let checks=ref 0
 let check name condition=incr checks;if not condition then failwith name
 let rec nat n=if n=0 then O else S(nat(n-1))
 let eq=TemplateSyntaxEquality.eqb_template_term
-let na={BasicAst.binder_name=BasicAst.Rocq_nAnon;binder_relevance=BasicAst.Relevant}
+let na={BasicAst.binder_name=BasicAst.Rocq_nAnon;binder_relevance=BasicAst.Relevant; binder_mult=BasicAst.MMany}
 let sort=Ast.cached_Rocq_tSort Universes.Sort.type1
 let rel n=Ast.cached_Rocq_tRel(nat n)
 let ()=

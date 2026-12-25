@@ -35,7 +35,7 @@ let scan file action =
    let expected=match file,!depth,d.Typedtree.typ_name.txt with
     | "Ast",1,"predicate" -> Some ["puinst";"pparams";"pcontext";"preturn";"pinvert"]
     | "Ast",1,"branch" -> Some ["bcontext";"bbody"]
-    | "BasicAst",1,"binder_annot" -> Some ["binder_name";"binder_relevance"]
+    | "BasicAst",1,"binder_annot" -> Some ["binder_name";"binder_relevance";"binder_mult"]
     | "TemplateBasicAst",1,"context_decl" -> Some ["decl_name";"decl_body";"decl_type"]
     | "TemplateBasicAst",1,"def" -> Some ["dname";"dtype";"dbody";"rarg"]
     | _ -> None in

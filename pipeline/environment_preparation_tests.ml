@@ -10,7 +10,7 @@ let key i = MPfile [Byte_string.of_string "PreparationTests"], Byte_string.of_st
 let declaration i = Env.ConstantDecl {
   Env.cst_type = Rocq_tVar (Byte_string.of_string ("type" ^ string_of_int i));
   Env.cst_body = None; Env.cst_universes = Universes.Monomorphic_ctx;
-  Env.cst_relevance = BasicAst.Relevant;
+  Env.cst_relevance = BasicAst.Relevant; cst_mult = BasicAst.MMany;
   Env.cst_quot = (if i mod 17 = 0 then Some Environment.QuotType else None);
   Env.cst_height = Datatypes.O; Env.cst_abbrev = false; Env.cst_opaque = false }
 let body name = { Env.ind_name = Byte_string.of_string name;

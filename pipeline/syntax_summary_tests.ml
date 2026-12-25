@@ -3,7 +3,7 @@ open Ast
 let checks=ref 0
 let require message b = incr checks; if not b then failwith message
 let rec nat n=if n=0 then Datatypes.O else Datatypes.S(nat(n-1))
-let na={BasicAst.binder_name=BasicAst.Rocq_nAnon;binder_relevance=BasicAst.Relevant}
+let na={BasicAst.binder_name=BasicAst.Rocq_nAnon;binder_relevance=BasicAst.Relevant; binder_mult=BasicAst.MMany}
 let sort=Rocq_tSort Universes.Sort.type1
 let rel n=Rocq_tRel(nat n)
 let key=(Kernames.MPfile [],Byte_string.of_string "SummaryTests")

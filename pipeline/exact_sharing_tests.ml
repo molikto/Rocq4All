@@ -5,9 +5,10 @@ open Ast
 let checks=ref 0
 let require message condition = incr checks; if not condition then failwith message
 let rec nat n=if n=0 then O else S(nat(n-1))
-let na={BasicAst.binder_name=BasicAst.Rocq_nAnon;binder_relevance=BasicAst.Relevant}
+let na={BasicAst.binder_name=BasicAst.Rocq_nAnon;binder_relevance=BasicAst.Relevant; binder_mult=BasicAst.MMany}
 let named={na with BasicAst.binder_name=BasicAst.Rocq_nNamed(Byte_string.of_string "x")}
 let irrelevant={na with BasicAst.binder_relevance=BasicAst.Irrelevant}
+let erased={na with BasicAst.binder_mult=BasicAst.MZero}
 let sort=cached_Rocq_tSort Universes.Sort.type1
 let rel n=cached_Rocq_tRel(nat n)
 let key=(Kernames.MPfile [],Byte_string.of_string "ExactSharingTests")
@@ -42,6 +43,7 @@ let metadata_controls ()=
  let a=all_shapes() and b=all_shapes() in
  Stdlib.List.iter2(fun x y->require "exact constructor sharing"(x==y))a b;
  distinct (cached_Rocq_tLambda na sort (rel 0)) (cached_Rocq_tLambda named sort (rel 0));
+ distinct (cached_Rocq_tLambda na sort (rel 0)) (cached_Rocq_tLambda erased sort (rel 0));
  distinct (cached_Rocq_tLambda na sort (rel 0)) (cached_Rocq_tLambda irrelevant sort (rel 0));
  let p=pred() in let make ci p c bs=cached_Rocq_tCase ci p c bs in
  let original=make ci p (rel 1) [branch()] in
@@ -49,6 +51,7 @@ let metadata_controls ()=
   make {ci with BasicAst.ci_npar=S O} p (rel 1) [branch()];
   make {ci with BasicAst.ci_relevance=BasicAst.Irrelevant} p (rel 1) [branch()];
   make ci {p with pparams=[rel 2]} (rel 1) [branch()];
+  make ci {p with pcontext=[erased]} (rel 1) [branch()];
   make ci {p with pcontext=[named]} (rel 1) [branch()];
   make ci {p with preturn=rel 3} (rel 1) [branch()];
   make ci {p with pinvert=Some []} (rel 1) [branch()];
@@ -65,6 +68,7 @@ let metadata_controls ()=
    (make ci {p with pinvert=Some []} (rel 1) [branch()] == inverted);
  let d=def() in let original=cached_Rocq_tFix [d] O in
  Stdlib.List.iter(distinct original)[cached_Rocq_tCoFix [d] O;
+  cached_Rocq_tFix [{d with TemplateBasicAst.dname=erased}] O;
   cached_Rocq_tFix [{d with TemplateBasicAst.dname=named}] O;
   cached_Rocq_tFix [{d with TemplateBasicAst.dtype=rel 0}] O;
   cached_Rocq_tFix [{d with TemplateBasicAst.dbody=rel 1}] O;

@@ -146,7 +146,7 @@ let () = assert (direct_context 1 0 0 0 0 0 0 0 [] = 4);
         with tempfile.TemporaryDirectory(prefix='rocq4all-binder-schema-') as directory:
             directory = Path(directory)
             source = directory / 'BasicAst.ml'
-            original = "type 'a binder_annot = {binder_name:'a;binder_relevance:int;extra:bool}\n"
+            original = "type 'a binder_annot = {binder_name:'a;binder_relevance:int;binder_mult:int;extra:bool}\n"
             source.write_text(original)
             subprocess.run(['ocamlc', '-bin-annot', '-c', source.name], cwd=directory, check=True)
             result = subprocess.run([str(PIPELINE / 'cache_term_hashes.exe'),

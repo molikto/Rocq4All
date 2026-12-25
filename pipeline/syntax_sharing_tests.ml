@@ -8,7 +8,7 @@ let rec nat n=if n=0 then Datatypes.O else Datatypes.S(nat(n-1))
 let name i=Byte_string.of_string ("v"^string_of_int i)
 let key i=(MPfile [Byte_string.of_string "SharingTests"],name i)
 let ind={inductive_mind=key 0;inductive_ind=Datatypes.O}
-let binder={BasicAst.binder_name=BasicAst.Rocq_nAnon;BasicAst.binder_relevance=BasicAst.Relevant}
+let binder={BasicAst.binder_name=BasicAst.Rocq_nAnon;BasicAst.binder_relevance=BasicAst.Relevant; binder_mult=BasicAst.MMany}
 let sort=Rocq_tSort Universes.Sort.type1
 let universe=match Universes.Sort.type1 with Universes.Sort.Rocq_sType u->u|_->assert false
 let rel i=Rocq_tRel(nat i)
