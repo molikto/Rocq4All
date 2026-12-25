@@ -1,0 +1,213 @@
+(* Distributed under the terms of the MIT license. *)
+(** Lockstep simulation of closed graded core programs. The target
+    machine sees only the erased term and compiled environment. *)
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import config BasicAst Universes.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCases PCUICCumulativitySpec
+  PCUICAnnotatedSpine PCUICAnnotatedProjection PCUICDeepNormal PCUICNormalInjectivity
+  PCUICComputationalNormalSound PCUICUsage PCUICUsageTyping PCUICGlobalUsage
+  PCUICGlobalTyping PCUICUsageReduction PCUICGradedReduction PCUICGradedProgress
+  PCUICGradedSafety PCUICGradedEval PCUICRuntimeErasure PCUICRuntimeGlobals PCUICRuntimeCases.
+Import ComputationalSoundness.
+
+Fixpoint code_step (E : runtime_env) (t : term) : option term :=
+  match t with
+  | tLetIn _ _ b _ body _ => Some (body{0 := b})
+  | tConst kn _ => constant_code E kn
+  | tApp na sa sb A B f a =>
+      match code_step E f with
+      | Some g => Some (tApp na sa sb A B g a)
+      | None =>
+          match f with
+          | tLambda _ _ _ _ _ b => Some (b{0 := a})
+          | _ => None
+          end
+      end
+  | tCase ci p c brs =>
+      match code_step E c with
+      | Some c' => Some (tCase ci p c' brs)
+      | None =>
+          match c with
+          | tConstruct _ k _ args => code_iota E ci k p.(pparams) args brs
+          | _ => None
+          end
+      end
+  | tProj p u pars s c =>
+      match code_step E c with
+      | Some c' => Some (tProj p u pars s c')
+      | None =>
+          match c with
+          | tConstruct _ 0 _ args => nth_error args (p.(proj_npars) + p.(proj_arg))
+          | _ => None
+          end
+      end
+  | _ => None
+  end.
+
+Fixpoint run_code (E : runtime_env) (fuel : nat) (t : term) : term :=
+  match fuel with
+  | 0 => t
+  | S n => match code_step E t with Some u => run_code E n u | None => t end
+  end.
+
+Lemma erase_value Σ t : head_value t = true -> head_value (erase_runtime Σ t) = true.
+Proof.
+  destruct t; try discriminate; cbn [erase_runtime]; try reflexivity.
+  - destruct (Sort.is_sprop sB); reflexivity.
+  - destruct (runtime_constructor Σ ind n); reflexivity.
+Qed.
+
+Lemma code_done E t : head_value t = true -> code_step E t = None.
+Proof. destruct t; try discriminate; reflexivity. Qed.
+
+Section Simulation.
+Context {positivity_criterion : PositivityCriterion} {positivity_stable : PositivityStable}
+  {cf : checker_flags} {gc : GuardChecker} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+  {Σ : global_env_ext} (wfΣ : wf Σ)
+  (hNorm : Cert.DeepNormalizationIn Σ) (hInj : DeepTypeCtorInjStatement Σ)
+  (globals : check_globals Σ = true).
+
+Definition simulated j : Prop :=
+  match j with
+  | nj_step Γ t u => Γ = [] -> core_term t = true -> forall T,
+      graded_typing Σ [] MMany t T ->
+      code_step (compile_globals Σ) (erase_runtime Σ t) = Some (erase_runtime Σ u)
+  | _ => True
+  end.
+
+Lemma simulate_runtime j (h : normal_derivation Σ j) :
+  runtime_path h = true -> simulated j.
+Proof.
+  induction h; cbn [runtime_path simulated] in *;
+    try discriminate; try solve [intros; exact I]; intros path -> core Ty [ht use].
+  - apply Bool.negb_true_iff in path.
+    destruct (beta_binders wfΣ hNorm hInj ht) as [_ [grade sort]].
+    cbn [usage at_grade runtime_usage runtime_usage_in] in use.
+    cbn [erase_runtime]. rewrite <- sort, path in use |- *.
+    apply Bool.andb_true_iff in use as [body _]. cbn [code_step].
+    rewrite grade. f_equal. symmetry. exact (erase_one Σ _ _ _ [] body).
+  - apply Bool.andb_true_iff in use as [_ body]. cbn [erase_runtime code_step].
+    f_equal. symmetry. exact (erase_one Σ _ _ _ [] body).
+  - destruct i; discriminate.
+  - cbn [erase_runtime code_step]. rewrite erase_instance.
+    eapply (compiled_constant wfΣ); eassumption.
+  - apply Bool.negb_true_iff in path.
+    match goal with hb : nth_error brs k = Some br |- _ =>
+      destruct (erase_iota wfΣ globals hb path (ht, use)) as [pars [fields [hp [hf sim]]]] end.
+    cbn [erase_runtime]. rewrite path, hp, hf. exact sim.
+  - cbn [core_term] in core. apply core_mkApps in core. discriminate.
+  - destruct (erase_projection (Σ := Σ) (p := p) (u := u) (pars := pars) (s := s)
+      (args := args) (v := u') (γ := []) use e) as [δ [hc eq]].
+    cbn [erase_runtime]. rewrite hc. exact eq.
+  - apply core_mkApps in core. discriminate.
+  - apply core_mkApps in core. discriminate.
+  - apply Bool.andb_true_iff in path as [ns sub]. apply Bool.negb_true_iff in ns.
+    cbn [usage at_grade runtime_usage runtime_usage_in] in use. rewrite ns in use.
+    apply Bool.andb_true_iff in use as [uf _].
+    cbn [core_term] in core. rewrite !Bool.andb_true_iff in core. destruct core as [[_ cf'] _].
+    cbn [erase_runtime]. rewrite ns. cbn [code_step].
+    now rewrite (IHh sub eq_refl cf' _ (annotated_app_head ht, uf)).
+  - apply Bool.andb_true_iff in path as [ns sub]. apply Bool.negb_true_iff in ns.
+    destruct (annotated_case_parts ht) as [ps [md [id [hd [_ [hc _]]]]]].
+    cbn [usage at_grade runtime_usage runtime_usage_in] in use. rewrite ns in use.
+    cbn [erase_runtime]. rewrite ns.
+    destruct (runtime_case_parameters Σ (ci_ind ci)); [|discriminate].
+    rewrite !Bool.andb_true_iff in use. destruct use as [[_ uc] _].
+    cbn [core_term] in core. rewrite !Bool.andb_true_iff in core. destruct core as [[[_ cc] _] _].
+    cbn [code_step]. now rewrite (IHh sub eq_refl cc _ (hc, uc)).
+  - destruct (annotated_projection_inversion ht) as [md [id [cd [pd [hd [cu [hc _]]]]]]].
+    apply Bool.andb_true_iff in use as [_ uc].
+    cbn [erase_runtime code_step]. now rewrite (IHh path eq_refl core _ (hc, uc)).
+Qed.
+
+(** Any step in the upstream relation suffices. *)
+Theorem erase_whred1 {t u T} :
+  core_term t = true -> graded_typing Σ [] MMany t T -> whred1 Σ [] t u ->
+  code_step (compile_globals Σ) (erase_runtime Σ t) = Some (erase_runtime Σ u).
+Proof.
+  intros core typed step.
+  destruct (core_next wfΣ hNorm hInj core typed step) as [h ok].
+  exact (simulate_runtime _ h ok eq_refl core T typed).
+Qed.
+
+Context (env : core_globals Σ = true).
+
+(** Equality of options also rules out extra target steps. *)
+Theorem code_step_exact {t T} :
+  core_term t = true -> graded_typing Σ [] MMany t T ->
+  code_step (compile_globals Σ) (erase_runtime Σ t) =
+    option_map (erase_runtime Σ) (head_step Σ t).
+Proof.
+  intros core typed.
+  destruct (head_step_spec wfΣ env hNorm hInj globals core typed)
+    as [[val done]|[u [e [step _]]]].
+  - rewrite done. apply code_done. now apply erase_value.
+  - rewrite e. exact (erase_whred1 core typed step).
+Qed.
+
+Theorem reflect_code_step {t T v} :
+  core_term t = true -> graded_typing Σ [] MMany t T ->
+  code_step (compile_globals Σ) (erase_runtime Σ t) = Some v ->
+  ∑ u, whred1 Σ [] t u × (core_term u = true) × graded_typing Σ [] MMany u T ×
+       (v = erase_runtime Σ u).
+Proof.
+  intros core typed. rewrite (code_step_exact core typed).
+  destruct (head_step_spec wfΣ env hNorm hInj globals core typed)
+    as [[_ done]|[u [e [step [cu tu]]]]].
+  - rewrite done. discriminate.
+  - rewrite e. intro eq. inversion eq. exists u. exact (step, (cu, (tu, eq_refl))).
+Qed.
+
+Theorem code_stops {t T} :
+  core_term t = true -> graded_typing Σ [] MMany t T ->
+  (code_step (compile_globals Σ) (erase_runtime Σ t) = None <-> head_value t = true).
+Proof.
+  intros core typed. split; [|intro val; apply code_done; now apply erase_value].
+  destruct (head_step_spec wfΣ env hNorm hInj globals core typed)
+    as [[val _]|[u [_ [step _]]]]; [trivial|].
+  rewrite (erase_whred1 core typed step). discriminate.
+Qed.
+
+(** No fuel offset or catch-up steps are needed. *)
+Theorem run_code_exact fuel {t T} :
+  core_term t = true -> graded_typing Σ [] MMany t T ->
+  run_code (compile_globals Σ) fuel (erase_runtime Σ t) =
+    erase_runtime Σ (run_head Σ fuel t).
+Proof.
+  induction fuel as [|n ih] in t |- *; intros core typed; [reflexivity|].
+  cbn [run_code run_head]. rewrite (code_step_exact core typed).
+  destruct (head_step_spec wfΣ env hNorm hInj globals core typed)
+    as [[_ done]|[u [e [_ [cu tu]]]]].
+  - now rewrite done.
+  - rewrite e. exact (ih _ cu tu).
+Qed.
+
+Definition simulates_trace j : Type :=
+  match j with
+  | nj_red Γ t u => Γ = [] -> core_term t = true -> forall T,
+      graded_typing Σ [] MMany t T ->
+      ∑ fuel, (run_head Σ fuel t = u) ×
+        (run_code (compile_globals Σ) fuel (erase_runtime Σ t) = erase_runtime Σ u)
+  | _ => unit
+  end.
+
+Theorem simulate_trace j (h : normal_derivation Σ j) : simulates_trace j.
+Proof.
+  induction h; cbn [simulates_trace] in *; try exact tt.
+  - intros. exists 0. split; reflexivity.
+  - intros -> core Ty typed.
+    destruct (core_next wfΣ hNorm hInj core typed h1) as [step ok].
+    pose proof (core_step wfΣ env _ step ok typed.2 core) as cu.
+    pose proof (graded_whred1 wfΣ hNorm hInj globals step ok eq_refl typed).1 as tu.
+    destruct (IHh2 eq_refl cu Ty tu) as [n [source target]].
+    exists (S n). cbn [run_head run_code].
+    rewrite (computes_runtime wfΣ _ step ok eq_refl core), (erase_whred1 core typed step).
+    exact (source, target).
+Qed.
+
+Corollary erase_whred {t u T} :
+  core_term t = true -> graded_typing Σ [] MMany t T -> whred Σ [] t u ->
+  ∑ fuel, (run_head Σ fuel t = u) ×
+    (run_code (compile_globals Σ) fuel (erase_runtime Σ t) = erase_runtime Σ u).
+Proof. intros core typed trace. exact (simulate_trace _ trace eq_refl core T typed). Qed.
+End Simulation.
