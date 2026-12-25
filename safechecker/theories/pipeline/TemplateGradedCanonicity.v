@@ -16,6 +16,7 @@ From MetaRocq.SafeChecker Require Import TemplateConversion TemplateConversionFo
   TemplateConversionSimulations TemplateDirectCheck TemplateDirectConversionModel
   TemplateDirectEnvCheck TemplateDirectInductiveCorrectness TemplateDirectGraded
   TemplateDirectGradedEnv TemplateExportPipeline TemplateGradedExportPipeline.
+From MetaRocq.SafeChecker Require Import TemplateDirectInductive.
 From MetaRocq.Export Require ExportJsonEnv ImportUnified.
 Import ImportUnified(hasdef_ret_inv, hasdef_bind_inv, hasdef_fun).
 Import TemplateConversionTranslation TemplateConversionSimulation.
@@ -24,12 +25,12 @@ Local Open Scope type_scope.
 Set Default Goal Selector "!".
 
 Section Kernel.
-Context {cf : checker_flags} {gc : GuardChecker}
+Context (guard : direct_staged_guard) {cf : checker_flags} {gc : GuardChecker}
   {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
-  (assumptions : direct_kernel_assumptions).
+  (assumptions : direct_inductive_resources guard).
 
 Lemma graded_kernel_entry source out raw kn cb :
-  run_graded_main use_sprop source ↦ CheckAccepted out ->
+  run_graded_main guard use_sprop source ↦ CheckAccepted out ->
   ExportJsonEnv.parse_env source = Some raw ->
   graded_entry raw = Some (Ast.tConst kn []) ->
   template_lookup raw.(E.declarations) kn = Some (E.ConstantDecl cb) ->
@@ -44,7 +45,7 @@ Proof.
   unfold direct_graded_program, direct_bind in run.
   destruct (hasdef_bind_inv _ _ _ run) as [[[]|] [checked inferred]].
   2: { apply hasdef_ret_inv in inferred. discriminate. }
-  destruct (direct_graded_environment_correct assumptions raw) as [r [computed sound]].
+  destruct (direct_graded_environment_correct guard assumptions raw) as [r [computed sound]].
   pose proof (same := hasdef_fun _ _ _ computed checked). subst r.
   destruct sound as [[env [[graded erased] _]]].
   pose (Σ := (env, Monomorphic_ctx) : global_env_ext).
@@ -53,7 +54,7 @@ Proof.
   destruct (trans_global_decls env.(PCUICEnvironment.declarations)) as [ds|] eqn:decls;
     [|discriminate]. injection erased as <-.
   cbn [E.declarations] in found.
-  cbn [E.declarations E.universes E.retroknowledge template_direct_runtime] in inferred.
+  cbn [E.declarations E.universes E.retroknowledge template_direct_runtime_guarded] in inferred.
   destruct (direct_runtime_constant ds kn) eqn:allowed.
   2: { apply hasdef_ret_inv in inferred. discriminate. }
   unfold direct_constant in inferred. rw found in inferred.
@@ -74,7 +75,7 @@ Qed.
     The source constructor and the machine result agree on their tag and
     on every retained field, for every sufficiently large fuel budget. *)
 Theorem graded_kernel_canonicity source out raw kn cb ind u rawargs rmd rid :
-  run_graded_main use_sprop source ↦ CheckAccepted out ->
+  run_graded_main guard use_sprop source ↦ CheckAccepted out ->
   ExportJsonEnv.parse_env source = Some raw ->
   graded_entry raw = Some (Ast.tConst kn []) ->
   template_lookup raw.(E.declarations) kn = Some (E.ConstantDecl cb) ->
@@ -97,8 +98,8 @@ Proof.
     as [[env [T [[[graded [typed used]] erased] result]]]].
   pose (Σ := (env, Monomorphic_ctx) : global_env_ext).
   assert (wfΣ : wf Σ) by exact graded.1.
-  destruct (assumptions.(kernel_injectivity) Σ wfΣ) as [inj].
-  destruct (assumptions.(kernel_normalization) Σ wfΣ) as [norm].
+  destruct (direct_inductive_injectivity guard assumptions Σ wfΣ) as [inj].
+  destruct (direct_inductive_normalization guard assumptions Σ wfΣ) as [norm].
   destruct (annotated_typing_boundary (wfΣ := wfΣ) typed) as [s sorted].
   rw -result in shape.
   destruct (template_trans_inductive_inv wfΣ inj norm sorted shape)
