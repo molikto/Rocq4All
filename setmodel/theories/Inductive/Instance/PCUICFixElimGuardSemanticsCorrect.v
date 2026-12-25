@@ -1085,7 +1085,7 @@ Proof.
   rw !nth_error_map at_def in selected.
   destruct (nth_error canonical i) as [canonical_def|] eqn:canonical_at;
     [|discriminate].
-  injection selected as name_eq type_eq body_eq rarg_eq.
+  injection selected as relevance_eq grade_eq type_eq body_eq rarg_eq.
   exists canonical_def.
   exact (eq_refl, (rarg_eq, (type_eq, body_eq))).
 Qed.
