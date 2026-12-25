@@ -22,15 +22,7 @@ Set Default Goal Selector "!".
 Local Open Scope type_scope.
 Arguments existT {A P}.
 
-Definition direct_grade (na : aname) : mult :=
-  match na.(binder_relevance) with
-  | Irrelevant => MZero
-  | Relevant => na.(binder_mult)
-  end.
-
-Lemma direct_grade_spec na s :
-  isSortRel s na.(binder_relevance) -> direct_grade na = runtime_grade na s.
-Proof. intro rel. unfold direct_grade, runtime_grade. rw -rel. destruct s; reflexivity. Qed.
+From MetaRocq.SafeChecker Require Export TemplateDirectGradedArguments.
 
 Lemma direct_local_grade {cf : checker_flags} {gc : GuardChecker} {Σ : global_env_ext}
     Γ n d (wfΓ : wf_local Σ Γ) (found : nth_error Γ n = Some d) :
@@ -154,25 +146,10 @@ Proof.
   - cbn [trans_global_decl] in erased. destruct (trans_minductive_body kn md); discriminate.
 Qed.
 
-Definition direct_runtime_correct Γ raw (inferred : partial (option T.term)) : Prop :=
-  exists result, inferred ↦ result /\
-    match result with
-    | None => True
-    | Some A => ∥ ∑ t T, graded_typing Σ Γ MMany t T * (trans t = raw) * (trans T = A) ∥
-    end.
-
-Definition direct_mode_contract Γ raw (check : mult -> T.term -> partial (option unit)) : Prop :=
-  forall ρ A s, Σ ⨾ Γ ⊢ A : tSort s ->
-  exists result, check ρ (trans A) ↦ result /\
-    match result with
-    | None => True
-    | Some _ => ∥ ∑ t, graded_typing Σ Γ ρ t A * (trans t = raw) ∥
-    end.
-
 Lemma direct_mode_check_correct Γ raw static runtime
     (hs : direct_inference_correct (Σ := Σ) Γ raw (static tt))
-    (hr : direct_runtime_correct Γ raw (runtime tt)) :
-  direct_mode_contract Γ raw
+    (hr : direct_runtime_correct (Σ := Σ) Γ raw (runtime tt)) :
+  direct_mode_contract (Σ := Σ) Γ raw
     (direct_mode_check declarations universes (trans_local Γ) static runtime).
 Proof.
   intros [|] A s sorted.
@@ -201,7 +178,7 @@ Lemma runtime_product_correct Γ na rawA rawB domain codomain
       Σ ⨾ Γ ⊢ A : tSort sa -> trans A = rawA ->
       isSortRel sa na.(binder_relevance) ->
       direct_inference_correct (Σ := Σ) (Γ ,, vass na sa A) rawB (codomain tt)) :
-  direct_runtime_correct Γ (T.tProd na rawA rawB)
+  direct_runtime_correct (Σ := Σ) Γ (T.tProd na rawA rawB)
     (direct_product declarations universes (trans_local Γ) na rawA domain codomain).
 Proof.
   destruct (direct_sort_correct wfΣ hInj hNorm hComparison translated conversion _ _ _ domain_correct) as [[sa|] [sortedA soundA]].
@@ -238,8 +215,8 @@ Lemma runtime_lambda_correct Γ na rawA rawb domain body
     (body_correct : forall sa A,
       Σ ⨾ Γ ⊢ A : tSort sa -> trans A = rawA ->
       isSortRel sa na.(binder_relevance) ->
-      direct_runtime_correct (Γ ,, vass na sa A) rawb (body tt)) :
-  direct_runtime_correct Γ (T.tLambda na rawA rawb)
+      direct_runtime_correct (Σ := Σ) (Γ ,, vass na sa A) rawb (body tt)) :
+  direct_runtime_correct (Σ := Σ) Γ (T.tLambda na rawA rawb)
     (direct_lambda declarations universes (trans_local Γ) na rawA domain body).
 Proof.
   destruct (direct_sort_correct wfΣ hInj hNorm hComparison translated conversion _ _ _ domain_correct) as [[sa|] [sortedA soundA]].
@@ -269,12 +246,12 @@ Qed.
 
 Lemma runtime_let_correct Γ na rawb rawA rawt declared_type bound body
     (type_correct : direct_inference_correct (Σ := Σ) Γ rawA declared_type)
-    (bound_correct : direct_mode_contract Γ rawb bound)
+    (bound_correct : direct_mode_contract (Σ := Σ) Γ rawb bound)
     (body_correct : forall s b A,
       Σ ⨾ Γ ⊢ A : tSort s -> Σ ⨾ Γ ⊢ b : A ->
       trans A = rawA -> trans b = rawb -> isSortRel s na.(binder_relevance) ->
-      direct_runtime_correct (Γ ,, vdef na s b A) rawt (body tt)) :
-  direct_runtime_correct Γ (T.tLetIn na rawb rawA rawt)
+      direct_runtime_correct (Σ := Σ) (Γ ,, vdef na s b A) rawt (body tt)) :
+  direct_runtime_correct (Σ := Σ) Γ (T.tLetIn na rawb rawA rawt)
     (direct_let declarations universes (trans_local Γ) na rawb rawA declared_type (bound (direct_grade na)) body).
 Proof.
   destruct (direct_sort_correct wfΣ hInj hNorm hComparison translated conversion _ _ _ type_correct) as [[s|] [sortedA soundA]].
@@ -315,9 +292,9 @@ Qed.
     together. The type used for the next argument substitutes the raw
     argument even when the current slot is erased. *)
 Lemma runtime_apply_correct Γ rawf rawa function_type argument
-    (function_correct : direct_runtime_correct Γ rawf function_type)
-    (argument_correct : direct_mode_contract Γ rawa argument) :
-  direct_runtime_correct Γ (T.mkApps rawf [rawa])
+    (function_correct : direct_runtime_correct (Σ := Σ) Γ rawf function_type)
+    (argument_correct : direct_mode_contract (Σ := Σ) Γ rawa argument) :
+  direct_runtime_correct (Σ := Σ) Γ (T.mkApps rawf [rawa])
     (direct_runtime_apply declarations universes (trans_local Γ) rawa function_type argument).
 Proof.
   unfold direct_runtime_correct, direct_runtime_apply.
@@ -360,9 +337,9 @@ Proof.
 Qed.
 
 Lemma runtime_spine_correct Γ rawf arguments function_type
-    (function_correct : direct_runtime_correct Γ rawf function_type)
-    (arguments_correct : All (fun a => direct_mode_contract Γ a.1 a.2) arguments) :
-  direct_runtime_correct Γ (T.mkApps rawf (map fst arguments))
+    (function_correct : direct_runtime_correct (Σ := Σ) Γ rawf function_type)
+    (arguments_correct : All (fun a => direct_mode_contract (Σ := Σ) Γ a.1 a.2) arguments) :
+  direct_runtime_correct (Σ := Σ) Γ (T.mkApps rawf (map fst arguments))
     (direct_runtime_spine declarations universes (trans_local Γ) arguments function_type).
 Proof.
   induction arguments as [|[a inferred] rest ih] in rawf, function_type,
@@ -379,7 +356,7 @@ Context (valid_sort : sort -> bool) (valid_instance : universes_decl -> Instance
 
 Lemma runtime_constant_correct Γ kn inst (wfΓ : wf_local Σ Γ)
     (ok : direct_runtime_constant declarations kn = true) :
-  direct_runtime_correct Γ (T.tConst kn inst)
+  direct_runtime_correct (Σ := Σ) Γ (T.tConst kn inst)
     (direct_constant declarations valid_instance kn inst).
 Proof.
   unfold direct_constant.
@@ -419,7 +396,7 @@ Qed.
 
 Theorem template_direct_runtime_correct raw : forall Γ,
     wf_local Σ Γ ->
-    direct_runtime_correct Γ raw (runtime raw (trans_local Γ)).
+    direct_runtime_correct (Σ := Σ) Γ raw (runtime raw (trans_local Γ)).
 Proof.
   revert raw. fix ih 1. intros raw Γ wfΓ. destruct raw;
     cbn [template_direct_runtime];
@@ -456,7 +433,7 @@ Proof.
       constructor; split; [reflexivity|exact rel].
   - destruct args as [|a args]; [exists None; split; [apply hasdef_ret|exact I]|].
     destruct (T.isApp raw) eqn:canonical; [exists None; split; [apply hasdef_ret|exact I]|].
-    assert (arguments_correct : All (fun a => direct_mode_contract Γ a.1 a.2)
+    assert (arguments_correct : All (fun a => direct_mode_contract (Σ := Σ) Γ a.1 a.2)
       (map (fun x => (x, direct_mode_check declarations universes (trans_local Γ)
         (fun _ => static x (trans_local Γ))
         (fun _ => runtime x (trans_local Γ)))) (a :: args))).
