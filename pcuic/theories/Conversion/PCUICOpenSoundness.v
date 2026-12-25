@@ -135,3 +135,55 @@ Proof.
   now rewrite (erase_open_normal wfΣ hNorm hInj nf obs tu).
 Qed.
 End Traces.
+
+Section Compare.
+Context {positivity_criterion : PositivityCriterion} {positivity_stable : PositivityStable}
+  {cf : checker_flags} {gc : GuardChecker} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+  {Σ Σ' : global_env_ext} (wfΣ : wf Σ)
+  (norm : Cert.DeepNormalizationIn Σ) (inj : DeepTypeCtorInjStatement Σ)
+  (globals : check_globals Σ = true)
+  (wfΣ' : wf Σ') (norm' : Cert.DeepNormalizationIn Σ') (inj' : DeepTypeCtorInjStatement Σ')
+  (globals' : check_globals Σ' = true)
+  (env : compile_globals Σ = compile_globals Σ')
+  {Γ Δ : context} (local : check_lets Σ Γ = true) (local' : check_lets Σ' Δ = true)
+  (locals : compile_locals Σ Γ = compile_locals Σ' Δ)
+  {t t' T T' : term}
+  (obs : observable (Σ := Σ) Γ T) (typed : graded_typing Σ Γ MMany t T)
+  (obs' : observable (Σ := Σ') Δ T') (typed' : graded_typing Σ' Δ MMany t' T')
+  (code : erase_runtime Σ t = erase_runtime Σ' t').
+
+(** Each source prefix has a matching prefix in the other source
+    environment. Only compiled code needs to agree. *)
+Theorem match_open_trace {u} (h : whred Σ Γ t u) :
+  ∑ v, ∑ h' : whred Σ' Δ t' v, (trace_length h = trace_length h') ×
+    graded_typing Σ' Δ MMany v T' × (Σ' ⨾ Δ ⊢ t' ≡ v : T') ×
+    (erase_runtime Σ u = erase_runtime Σ' v) × (Cert.whnf Σ Γ u -> Cert.whnf Σ' Δ v).
+Proof.
+  pose proof (count_steps wfΣ norm inj globals _ h local T obs typed) as steps.
+  rewrite env, locals, code in steps.
+  destruct (reflect_open_steps wfΣ' norm' inj' globals' _ local' obs' typed' steps)
+    as [v [h' [len [tv [conv eq]]]]].
+  exists v, h'. refine (eq_sym len, (tv, (conv, (eq, _)))).
+  intro nf. apply (reflect_open_stop wfΣ' norm' inj' globals' local' obs' tv).
+  rewrite <- env, <- locals, <- eq.
+  exact (erase_open_normal wfΣ norm inj nf obs
+    (open_preservation wfΣ norm inj globals h local obs typed).1).
+Qed.
+
+(** An independently chosen pair of terminating executions agrees on
+    both the number of weak-head transitions and the final code. *)
+Theorem open_noninterference {u v} (h : whred Σ Γ t u) (h' : whred Σ' Δ t' v) :
+  Cert.whnf Σ Γ u -> Cert.whnf Σ' Δ v ->
+  trace_length h = trace_length h' /\ erase_runtime Σ u = erase_runtime Σ' v.
+Proof.
+  intros nu nv.
+  pose proof (count_steps wfΣ norm inj globals _ h local T obs typed) as steps.
+  pose proof (erase_open_normal wfΣ norm inj nu obs
+    (open_preservation wfΣ norm inj globals h local obs typed).1) as stop.
+  rewrite env, locals in steps, stop. rewrite code in steps.
+  exact (advance_length _ _ _ _ _ _ _ steps stop
+    (count_steps wfΣ' norm' inj' globals' _ h' local' T' obs' typed')
+    (erase_open_normal wfΣ' norm' inj' nv obs'
+      (open_preservation wfΣ' norm' inj' globals' h' local' obs' typed').1)).
+Qed.
+End Compare.
