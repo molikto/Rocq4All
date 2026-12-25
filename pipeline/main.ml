@@ -1,7 +1,10 @@
 (* The trusted shell around the extracted pipeline:
      checker.exe [--sprop | --prop] [--rocq | --lean] [--bisect] [--explain]
-                 [--back FILE] [--reprint] [--incremental [--ln] | --template-first] INPUT [OUTPUT]
-   reads INPUT, an environment file of the rocq4all dialect of the
+                 [--back FILE] [--reprint] [--incremental [--ln] | --template-first | --runtime] INPUT [OUTPUT]
+   With --runtime, check ordinary constants in dependency order, then
+   check the last constant as a runtime entry with an empty universe
+   instance. See TemplateGradedExportPipeline.run_graded_main_sound.
+   Otherwise the checker reads INPUT, an environment file of the rocq4all dialect of the
    lean4export NDJSON format (export/FORMAT.md) or a Lean export of
    lean4export 3.1 (the dialect is detected from the meta line; --rocq or
    --lean insists on one: a file of the other dialect is DECLINED), runs
@@ -53,7 +56,7 @@ open TemplateExportPipeline
 let execute computation = computation.Partial.value (Obj.repr ())
 
 let usage () =
-  prerr_endline "usage: checker.exe [--sprop | --prop] [--rocq | --lean] [--bisect] [--explain] [--back FILE] [--reprint] [--incremental [--ln] | --template-first] INPUT [OUTPUT]\n\
+  prerr_endline "usage: checker.exe [--sprop | --prop] [--rocq | --lean] [--bisect] [--explain] [--back FILE] [--reprint] [--incremental [--ln] | --template-first | --runtime] INPUT [OUTPUT]\n\
     \  INPUT is a rocq4all NDJSON file (export/FORMAT.md) or a Lean export\n\
     \  of lean4export 3.1; the dialect is detected from the meta line\n\
     \  --sprop    check with SProp and no Prop (the default)\n\
@@ -67,6 +70,7 @@ let usage () =
     \  --incremental  kernel-check completed Rocq/Lean declarations while reading\n\
     \  --ln       with --incremental and no OUTPUT: check each Lean declaration\n\
     \             with the fuel-free locally nameless checker\n\
+    \  --runtime   check graded Rocq constants and use the last as entry (no OUTPUT)\n\
     \  --template-first  prepare a Lean or Rocq export, then check it with LN (no OUTPUT)\n\
     \  OUTPUT     where the checked environment (rocq4all) is written\n\
     exit codes: 0 ACCEPT, 1 REJECT, 2 DECLINED or PARSE ERROR, 3 usage";
@@ -81,12 +85,13 @@ type options = {
   mutable incremental : bool;
   mutable ln : bool;
   mutable template_first : bool;
+  mutable runtime : bool;
   mutable back : string option;
   mutable files : string list;
 }
 
 let parse_args () =
-  let o = { prop = None; dialect = None; bisect = false; explain = false; reprint = false; incremental = false; ln = false; template_first = false;
+  let o = { prop = None; dialect = None; bisect = false; explain = false; reprint = false; incremental = false; ln = false; template_first = false; runtime = false;
             back = None; files = [] } in
   let expect_back = ref false in
   let set_prop b = if o.prop = None then o.prop <- Some b else usage () in
@@ -106,6 +111,7 @@ let parse_args () =
         | "--reprint" -> o.reprint <- true
         | "--incremental" -> o.incremental <- true
         | "--ln" -> o.ln <- true
+        | "--runtime" -> o.runtime <- true
         | "--template-first" -> o.template_first <- true
         | _ when Stdlib.String.length a > 1 && a.[0] = '-' -> usage ()
         | _ -> o.files <- o.files @ [a])
@@ -115,8 +121,11 @@ let parse_args () =
   if o.incremental && (o.bisect || o.explain || o.back <> None || o.reprint) then usage ();
   if o.template_first &&
      (o.incremental || o.bisect || o.explain || o.back <> None || o.reprint) then usage ();
+  if o.runtime &&
+     (o.incremental || o.template_first || o.bisect || o.explain || o.back <> None ||
+      o.reprint || o.dialect = Some ImportUnified.DLean) then usage ();
   match o.files with
-  | [_; _] when o.template_first -> usage ()
+  | [_; _] when o.template_first || o.runtime -> usage ()
   | [input] -> o, input, None
   | [input; output] -> o, input, Some output
   | _ -> usage ()
@@ -151,6 +160,16 @@ let run o input output =
     | None -> verdict "PARSE ERROR" 2
   end;
   let sprop = o.prop <> Some true in
+  if o.runtime then begin
+    if source = Some ImportUnified.DLean then declined "runtime checking requires a rocq4all export";
+    match execute (TemplateGradedExportPipeline.run_graded_main sprop s) with
+    | CheckAccepted _ -> verdict "ACCEPT" 0
+    | CheckRejected ->
+      prerr_endline "runtime check failed (ordinary constants and the direct term fragment only)";
+      verdict "REJECT" 1
+    | CheckParseError -> verdict "PARSE ERROR" 2
+    | CheckDeclined msg | CheckImportRejected msg -> declined (Shell.of_bytestring msg)
+  end;
   let tgc = Driver.executable_guard_for source in
   (* A requested output retains the original printing pipeline. *)
   let main =
