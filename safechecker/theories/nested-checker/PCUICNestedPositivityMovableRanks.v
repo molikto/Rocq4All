@@ -81,7 +81,7 @@ Proof.
  pose proof (PCUICTowerNormal.tower_prod_whnf _ _ _ _ _ _ _ reducing2 coreW) as same.
  subst A'. depelim normal2. depelim normal3; try contradiction.
  all: try nested_movable_refute_prim.
- exists sB, C', (binder_relevance na0), nA0, nB, nf.
+ exists sB, C', (binder_key na0), nA0, nB, nf.
  repeat split; try reflexivity; try assumption.
  now rw codW.
 Qed.

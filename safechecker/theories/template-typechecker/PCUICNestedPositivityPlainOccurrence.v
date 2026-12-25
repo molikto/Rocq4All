@@ -25,7 +25,7 @@ Fixpoint plain_view (t : term) : term :=
   | tProd na _ _ A B => tProd na Sort.type0 Sort.type0 (plain_view A) (plain_view B)
   | tLambda na _ _ A _ b => tLambda na Sort.type0 Sort.type0 (plain_view A) (tSort Sort.type0) (plain_view b)
   | tLetIn na _ b A t _ => tLetIn na Sort.type0 (plain_view b) (plain_view A) (plain_view t) (tSort Sort.type0)
-  | tApp _ _ _ _ _ f a => tApp {| binder_name := nAnon; binder_relevance := Relevant |} Sort.type0 Sort.type0 (tSort Sort.type0) (tSort Sort.type0) (plain_view f) (plain_view a)
+  | tApp _ _ _ _ _ f a => tApp {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |} Sort.type0 Sort.type0 (tSort Sort.type0) (tSort Sort.type0) (plain_view f) (plain_view a)
   | tConst c u => tConst c u
   | tInd ind u args => tInd ind u (map plain_view args)
   | tConstruct ind k u args => tConstruct ind k u (map plain_view args)
@@ -151,7 +151,7 @@ Proof.
 Qed.
 
 Definition plain_annot (a : app_annot) : app_annot :=
-  mk_app_annot {| binder_name := nAnon; binder_relevance := Relevant |} Sort.type0 Sort.type0
+  mk_app_annot {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |} Sort.type0 Sort.type0
     (tSort Sort.type0) (tSort Sort.type0) (plain_view a.(aa_arg)).
 
 Lemma plain_view_mkApps f args :

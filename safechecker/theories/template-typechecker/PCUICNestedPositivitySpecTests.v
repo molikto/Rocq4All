@@ -27,7 +27,7 @@ From Equations.Prop Require DepElim.
 Definition test_kn : kername := (MPfile ["Positivity"], "blk").
 
 Definition test_anon : aname :=
-  {| binder_name := nAnon; binder_relevance := Relevant |}.
+  {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |}.
 
 Definition test_body : one_inductive_body :=
   {| ind_name := "blk";
@@ -62,7 +62,7 @@ Definition test_type_function (body : term) : constant_body :=
      cst_body := Some (tLambda test_anon Sort.type1 Sort.type1
        (tSort Sort.type0) (tSort Sort.type0) body);
      cst_universes := Monomorphic_ctx;
-     cst_relevance := Relevant;
+     cst_relevance := Relevant; cst_mult := MMany;
      cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}.
 
 (** [c ty], for one of the two constants. *)
@@ -74,7 +74,7 @@ Definition test_apply (c : kername) (ty : term) : term :=
     exposes the block, as in conversion only when its recursive argument is
     relevant, which the binder of its declared type says. *)
 Definition test_binder (r : relevance) : aname :=
-  {| binder_name := nAnon; binder_relevance := r |}.
+  {| binder_name := nAnon; binder_relevance := r; binder_mult := MMany |}.
 
 Definition test_fix (r : relevance) : mfixpoint :=
   [{| dname := test_anon;
@@ -141,7 +141,7 @@ Derive Signature for positive_cstr_arg.
 Module LetCodomain.
 Definition level1 := Sort.super Sort.type0.
 Definition kn : kername := (MPfile ["PositivityRecovery"], "I").
-Definition na : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition na : aname := {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |}.
 Definition body : one_inductive_body :=
   {| ind_name := "I"; ind_indices := []; ind_sort := level1;
      ind_type := tSort level1; ind_type_sort := (Sort.super level1);
