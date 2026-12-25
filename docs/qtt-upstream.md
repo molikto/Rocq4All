@@ -91,6 +91,15 @@ defaults to ω. The plugin refuses to silently discard a zero binder
 when unquoting into Rocq. The [quotation tests](../template/theories/QuoteTests.v)
 cover these boundaries.
 
+[Template JSON](../export/FORMAT.md) carries binder and constant grades
+in an optional `mult` field. Old input defaults to ω. Use the graded
+reader for files with zero annotations, since older readers may ignore
+the field. The [term](../export/theories/ExportJsonTerm.v) and
+[environment](../export/theories/ExportJsonEnv.v) round-trip theorems
+cover this representation. The test `graded_environment_roundtrip`
+distinguishes changing a constant permission from changing the permission
+on an internal lambda. Translation from ungraded Lean uses ω.
+
 * [Template cumulativity](../safechecker/theories/template-cumulativity-checker/TemplateConversionCumulSound.v)
   proves soundness of accepted plans for translated, sorted types.
   [Certified completeness and totality](../safechecker/theories/template-cumulativity-checker/TemplateConversionSplitInferred.v)
@@ -109,6 +118,21 @@ cover these boundaries.
   cast removal. [Guarded completeness](../safechecker/theories/template-typechecker/TemplateDirectCheckCompleteness.v)
   starts with a PCUIC typing, runs on its translation and returns the
   translation of a sorted type that raises to the assigned type.
+* [Environment soundness](../safechecker/theories/template-typechecker/TemplateDirectEnvCheck.v)
+  gives a well-formed PCUIC environment whose translation is the checked
+  environment, together with an adaptation of the raw input. Adaptation
+  preserves constant grades, including during cast removal and primitive
+  reconstruction. [Environment completeness](../safechecker/theories/template-typechecker/TemplateDirectEnvCheckCompleteness.v)
+  accepts the translation of a well-formed environment unchanged, assuming
+  well-formed retroknowledge and complete recursive and inductive checks.
+  Both theorems use `direct_environment_resources`, including normalization
+  and injectivity for well-formed environment extensions.
+* The [public kernel environment check](../safechecker/theories/environment-checker/TemplateDirectKernelEnvironment.v)
+  derives well-formedness under the uniform comparison positivity criterion.
+  [Its completeness proof](../safechecker/theories/environment-checker/TemplateDirectKernelCompleteness.v)
+  requires ordinary positivity, the direct kernel assumptions and guard
+  correspondence. The [sealed variant](../safechecker/theories/environment-checker/TemplateSealedKernel.v)
+  keeps a constant's grade when dropping its opaque body.
 
 These theorems retain the upstream certificates, including well-formedness,
 normalization, injectivity, universe checks and the corresponding backend
@@ -499,11 +523,22 @@ make -C common -j6
 make -C pcuic -j7
 export OCAMLPATH="$PWD/template:${OCAMLPATH:-}"
 make -C template -j5
+make -C export Makefile.rocq
+make -C export -f Makefile.rocq -j4 theories/ExportJsonEnv.vo \
+  theories/LeanListElimination.vo theories/ImportUnified.vo theories/TemplateContract.vo
 make -C safechecker -j5 pcuic-typechecker
+make -C safechecker -j5 template-cumulativity-checker
+make -C safechecker -j5 almost-untyped-template-checker
 make -C safechecker -f Makefile.safechecker -j5 \
   theories/template-cumulativity-checker/TemplateConversionGradeTests.vo \
   theories/template-typechecker/TemplateDirectCheckCompleteness.vo \
   theories/template-typechecker/TemplateDirectCheckTests.vo \
+  theories/template-typechecker/TemplateDirectEnvCheckCompleteness.vo \
+  theories/template-typechecker/TemplateDirectDeclarationTests.vo \
+  theories/template-typechecker/TemplateLNComplete.vo \
+  theories/template-typechecker/TemplateLNAlpha.vo \
+  theories/environment-checker/TemplateDirectKernelCompleteness.vo \
+  theories/environment-checker/TemplateIncrementalSealedKernel.vo \
   theories/template-cumulativity-checker/PCUICRaiseConversion.vo \
   theories/template-typechecker/PCUICNestedPositivitySyntax.vo \
   theories/template-typechecker/GuardChecker/PCUICStructuralGuardCorrect.vo
@@ -752,7 +787,8 @@ rocq check -silent $(grep '^-R' _RocqProject) \
 ```
 
 For Template I also checked the comparison, split comparison, direct
-inference and direct declaration proofs with `rocq check -norec`.
+inference, declaration, direct environment and public kernel environment
+proofs with `rocq check -norec`.
 The following queries additionally report
 `ProofIrrelevance.proof_irrelevance`. The existing
 [partial computations](../utils/partial/Partial.v) and
@@ -762,7 +798,8 @@ proofs of definedness. This is a metatheoretic assumption in Rocq.
 ```coq
 From MetaRocq.SafeChecker Require Import TemplateConversionCumulSound
   TemplateConversionSplitInferred TemplateDirectCheck
-  TemplateDirectCheckEliminations TemplateDirectCheckCompleteness.
+  TemplateDirectCheckEliminations TemplateDirectCheckCompleteness
+  TemplateDirectEnvCheck TemplateDirectEnvCheckCompleteness.
 Print Assumptions template_cumul_sound.
 Print Assumptions template_cumul_policy_sound.
 Print Assumptions template_cumul_certified_complete.
@@ -771,4 +808,6 @@ Print Assumptions direct_check_lambda_grade_mismatch.
 Print Assumptions infer_template_direct_sound.
 Print Assumptions infer_template_direct_guarded_sound.
 Print Assumptions infer_template_direct_guarded_complete.
+Print Assumptions check_template_direct_environment_sound.
+Print Assumptions check_template_direct_environment_complete.
 ```
