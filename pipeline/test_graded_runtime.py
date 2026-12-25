@@ -54,6 +54,22 @@ def example(grade, *, use=True, global_grade=None, follow=None,
     return rows
 
 
+def field_example(fixtures, field_grade, parameter_grade):
+    """The constructor argument is the lambda parameter. Its declared
+    field and the corresponding product must have the same grade."""
+    rows = [json.loads(line) for line in
+            (fixtures / "erased_field.ndjson").read_text().splitlines()]
+    by_id = {row["ie"]: row for row in rows if "ie" in row}
+    block = next(row["rinductive"] for row in rows if "rinductive" in row)
+    ctor = block["bodies"][0]["ctors"][1]
+    ctor["args"][0]["mult"] = field_grade
+    by_id[ctor["type"]]["forallE"]["mult"] = field_grade
+    entry = rows[-1]["rconst"]
+    by_id[entry["type"]]["forallE"]["mult"] = parameter_grade
+    by_id[entry["body"]]["lam"]["mult"] = parameter_grade
+    return rows
+
+
 def main(checker):
     with tempfile.TemporaryDirectory(prefix="graded-") as work:
         path = Path(work) / "input.ndjson"
@@ -79,6 +95,47 @@ def main(checker):
             rows = [json.loads(line) for line in data.splitlines()]
             check(rows, "ACCEPT")
             check(rows, expected, "--runtime")
+        for field in ("zero", "many"):
+            for parameter in ("zero", "many"):
+                data = field_example(fixtures, field, parameter)
+                check(data, "ACCEPT")
+                forbidden = field == "many" and parameter == "zero"
+                check(data, "REJECT" if forbidden else "ACCEPT", "--runtime")
+
+        data = field_example(fixtures, "zero", "zero")
+        # An ordinary nullary constructor does not need the erased variable.
+        ctor = next(row["construct"] for row in data if "construct" in row)
+        ctor["cidx"] = 0
+        lam = next(row["lam"] for row in data if "lam" in row)
+        lam["body"] = next(row["ie"] for row in data if "construct" in row)
+        check(data, "ACCEPT", "--runtime")
+        ctor["cidx"] = 1
+        check(data, "REJECT", "--runtime")  # missing field
+        ctor["cidx"] = 2
+        check(data, "REJECT", "--runtime")  # unknown constructor
+        ctor["cidx"] = 0
+        lam["body"] = next(row["ie"] for row in data if "app" in row)
+        check(data, "REJECT", "--runtime")  # extra field
+
+        data = field_example(fixtures, "zero", "zero")
+        block = next(row["rinductive"] for row in data if "rinductive" in row)
+        block["bodies"][0]["ctors"][1]["args"][0]["mult"] = "many"
+        check(data, "REJECT", "--runtime")  # field and constructor type disagree
+
+        # pack : (0 A : Type) -> A -> Box A. The second argument's
+        # type depends on the first even though the first is erased.
+        data = [json.loads(line) for line in
+                (fixtures / "dependent_box.ndjson").read_text().splitlines()]
+        check(data, "ACCEPT")
+        check(data, "ACCEPT", "--runtime")
+        block = next(row["rinductive"] for row in data if "rinductive" in row)
+        member = block["bodies"][0]
+        by_id = {row["ie"]: row for row in data if "ie" in row}
+        block["params"][0]["mult"] = "many"
+        for index in (member["type"], member["ctors"][0]["type"]):
+            by_id[index]["forallE"]["mult"] = "many"
+        check(data, "ACCEPT")
+        check(data, "REJECT", "--runtime")
         check(example("zero", follow="independent"), "REJECT", "--runtime")
         check(example("zero", global_grade="zero"), "REJECT", "--runtime")
         check(example("zero", global_grade="zero", follow="independent"), "ACCEPT", "--runtime")

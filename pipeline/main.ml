@@ -1,7 +1,7 @@
 (* The trusted shell around the extracted pipeline:
      checker.exe [--sprop | --prop] [--rocq | --lean] [--bisect] [--explain]
                  [--back FILE] [--reprint] [--incremental [--ln] | --template-first | --runtime] INPUT [OUTPUT]
-   With --runtime, check ordinary constants in dependency order, then
+   With --runtime, check constants and inductive blocks in dependency order, then
    check the last constant as a runtime entry with an empty universe
    instance. See TemplateGradedExportPipeline.run_graded_main_sound.
    Otherwise the checker reads INPUT, an environment file of the rocq4all dialect of the
@@ -70,7 +70,7 @@ let usage () =
     \  --incremental  kernel-check completed Rocq/Lean declarations while reading\n\
     \  --ln       with --incremental and no OUTPUT: check each Lean declaration\n\
     \             with the fuel-free locally nameless checker\n\
-    \  --runtime   check graded Rocq constants and use the last as entry (no OUTPUT)\n\
+    \  --runtime   check graded Rocq exports with a final constant entry (no OUTPUT)\n\
     \  --template-first  prepare a Lean or Rocq export, then check it with LN (no OUTPUT)\n\
     \  OUTPUT     where the checked environment (rocq4all) is written\n\
     exit codes: 0 ACCEPT, 1 REJECT, 2 DECLINED or PARSE ERROR, 3 usage";
@@ -165,7 +165,7 @@ let run o input output =
     match execute (TemplateGradedExportPipeline.run_graded_main sprop s) with
     | CheckAccepted _ -> verdict "ACCEPT" 0
     | CheckRejected ->
-      prerr_endline "runtime check failed (ordinary constants and the direct term fragment only)";
+      prerr_endline "runtime check failed (unsupported declaration, term or usage violation)";
       verdict "REJECT" 1
     | CheckParseError -> verdict "PARSE ERROR" 2
     | CheckDeclined msg | CheckImportRejected msg -> declined (Shell.of_bytestring msg)
