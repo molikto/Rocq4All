@@ -111,6 +111,24 @@ Qed.
 
 (** In the other direction, every source trace can be followed by the
     machine. The continuation permits an arbitrary extra fuel budget. *)
+Theorem machine_exact_convergence {t T} :
+  observable (Σ := Σ) [] T -> graded_typing Σ [] MMany t T ->
+  ∑ u, ∑ trace : whred Σ [] t u, graded_typing Σ [] MMany u T ×
+    (Σ ⨾ [] ⊢ t ≡ u : T) × runtime_value u × runtime_value (erase_runtime Σ u) ×
+    (forall more, execute Σ (trace_length trace + more) t = erase_runtime Σ u).
+Proof.
+  intros obs typed.
+  destruct (observed_convergence wfΣ hNorm hInj globals obs typed)
+    as [u [trace [val [tu conv]]]].
+  pose proof (simulate_open_trace wfΣ hNorm hInj globals trace eq_refl obs typed) as follow.
+  pose proof (erased_result obs tu val) as v.
+  exists u, trace. repeat first [exact tu|exact conv|exact val|exact v|split].
+  intro more. specialize (follow more).
+  change (execute Σ (trace_length trace + more) t = execute Σ more u) in follow. rewrite follow.
+  unfold execute. destruct more; [reflexivity|].
+  rewrite run_code_S. now rewrite (runtime_value_stops _ _ v).
+Qed.
+
 Theorem machine_convergence {t T} :
   observable (Σ := Σ) [] T -> graded_typing Σ [] MMany t T ->
   ∑ u n, whred Σ [] t u × graded_typing Σ [] MMany u T ×
@@ -118,15 +136,8 @@ Theorem machine_convergence {t T} :
     (forall more, execute Σ (n + more) t = erase_runtime Σ u).
 Proof.
   intros obs typed.
-  destruct (observed_convergence wfΣ hNorm hInj globals obs typed)
-    as [u [trace [val [tu conv]]]].
-  pose proof (simulate_open_trace wfΣ hNorm hInj globals trace eq_refl obs typed) as follow.
-  pose proof (erased_result obs tu val) as v.
-  exists u, (trace_length trace). repeat first [exact trace|exact tu|exact conv|exact val|exact v|split].
-  intro more. specialize (follow more).
-  change (execute Σ (trace_length trace + more) t = execute Σ more u) in follow. rewrite follow.
-  unfold execute. destruct more; [reflexivity|].
-  rewrite run_code_S. now rewrite (runtime_value_stops _ _ v).
+  destruct (machine_exact_convergence obs typed) as [u [h result]].
+  exists u, (trace_length h). exact (h, result).
 Qed.
 
 (** The constructor tag and all retained parameters and fields match.

@@ -213,6 +213,7 @@ theories/Conversion/PCUICOpenNormal.v
 theories/Conversion/PCUICOpenSoundness.v
 theories/Conversion/PCUICRuntimeSoundness.v
 theories/Conversion/PCUICRecursiveSoundness.v
+theories/Conversion/PCUICResultSafety.v
 theories/Conversion/PCUICRuntimeNoninterference.v
 theories/Conversion/PCUICRuntimeTests.v
 theories/Conversion/PCUICComputationalReductionTyping.v
