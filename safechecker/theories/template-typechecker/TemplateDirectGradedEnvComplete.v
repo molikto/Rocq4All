@@ -86,6 +86,7 @@ From MetaRocq.SafeChecker.SyntacticPositivity Require Import TemplateSyntacticPo
 From MetaRocq.PCUIC.SyntacticPositivity Require Import PCUICSyntacticPositivityCorrect.
 Local Existing Instances syntactic_positivity_criterion syntactic_positivity_stable.
 
+From MetaRocq.PCUIC Require Import PCUICAnnotatedTypingUnique PCUICArityRaise.
 Section Environment.
 Context {cf : checker_flags} {gc : GuardChecker}
   {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
@@ -224,5 +225,53 @@ Proof.
   cbn [E.universes E.declarations E.retroknowledge].
   destruct (on_global_univs_dec _) as [valid|invalid]; [|exfalso; exact (invalid (unbox typed.1))].
   exact (direct_graded_prefix_complete _ _ valid _ _ typed.2 decls ok).
+Qed.
+
+
+Theorem direct_graded_program_complete env raw t A
+    (typed : graded_program env t A) (translated : trans_global_env env = Some raw)
+    (ok : environment_fragment env)
+    (entry : runtime_fragment (Σ := (env, Monomorphic_ctx)) t = true) :
+  exists T s,
+    direct_graded_program guard use_sprop raw (trans t) ↦ Some (trans T) /\
+    ∥ (env, Monomorphic_ctx) ⨾ [] ⊢ T : tSort s ∥ /\ ∥ Raise (env, Monomorphic_ctx) [] T A ∥.
+Proof.
+  destruct typed as [[wfenv globals] ht].
+  pose proof (checked := direct_graded_environment_complete _ _ wfenv translated ok).
+  pose (Σ := (env, Monomorphic_ctx) : global_env_ext).
+  assert (wfΣ : wf Σ) by exact wfenv.
+  destruct (direct_inductive_injectivity guard resources _ wfΣ) as [hInj].
+  destruct (direct_inductive_normalization guard resources _ wfΣ) as [hNorm].
+  destruct (direct_inductive_comparison guard resources _ wfΣ) as [hCmp].
+  pose proof (retroI := retroknowledge_wellformed_of_env Σ
+    (fragment_retro env.(universes) env.(retroknowledge) env.(declarations) ok)).
+  unfold trans_global_env in translated.
+  destruct (trans_global_decls env.(declarations)) as [ds|] eqn:decls; [|discriminate].
+  injection translated as <-.
+  pose (settings := graded_settings (Σ := Σ) wfΣ hInj (comparison_neutral_injectivity hCmp)
+    hNorm hCmp decls (direct_sortb use_sprop (global_ext_levels Σ)) (direct_sortb_spec Σ) _
+    (direct_inductive_guard guard resources Σ _ wfΣ (staged_translation_completed _ _ decls))
+    (complete Σ _ wfΣ (staged_translation_completed _ _ decls))).
+  destruct (runtime_fragment_complete settings ht entry) as [X [T [s [spec run]]]].
+  exists T, s. split.
+  - unfold direct_graded_program. eapply direct_bind_some; [exact checked|].
+    cbn [E.universes E.declarations E.retroknowledge].
+    rw (TemplateConversionEnvironment.template_summary_translated _ _ decls). exact run.
+  - destruct spec as [[[tx sorted] raised]]. split; [exact (sq sorted)|].
+    exact (sq (raise_chain_right Σ raised (typing_unique wfΣ _ _ _ _ tx ht.1))).
+Qed.
+
+Theorem check_template_graded_program_complete env raw t A certificate
+    (typed : graded_program env t A) (translated : trans_global_env env = Some raw)
+    (ok : environment_fragment env)
+    (entry : runtime_fragment (Σ := (env, Monomorphic_ctx)) t = true) :
+  exists T s,
+    check_template_graded_program guard use_sprop raw (trans t) certificate = Some (trans T) /\
+    ∥ (env, Monomorphic_ctx) ⨾ [] ⊢ T : tSort s ∥ /\ ∥ Raise (env, Monomorphic_ctx) [] T A ∥.
+Proof.
+  destruct (direct_graded_program_complete _ _ _ _ typed translated ok entry)
+    as [T [s [run spec]]].
+  exists T, s. split; [|exact spec].
+  exact (proj1 (hasdef_equiv _ _ _) run).
 Qed.
 End Environment.
