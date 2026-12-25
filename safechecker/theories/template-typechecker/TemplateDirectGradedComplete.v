@@ -24,7 +24,7 @@ From MetaRocq.SafeChecker Require Import TemplateDirectGradedProof TemplateDirec
   TemplateDirectGradedAgreement TemplateDirectGradedLeaves TemplateCheckCompleteness TemplateRecovery.
 From Stdlib Require Import Lia.
 From MetaRocq.PCUIC Require Import PCUICSubstitution PCUICFixArgumentRelevance PCUICCtxInst PCUICInduction.
-From MetaRocq.SafeChecker Require Import TemplateDirectGradedDataComplete TemplateDirectGradedProjection.
+From MetaRocq.SafeChecker Require Import TemplateDirectGradedSort TemplateDirectGradedDataComplete TemplateDirectGradedProjection.
 From MetaRocq.PCUIC Require Import PCUICGlobalEnv.
 Import ComputationalSoundness.
 
@@ -61,10 +61,17 @@ Definition data_type A :=
 Definition principal_input t :=
   match t with tRel _ | tConst _ _ | tSort _ => true | _ => false end.
 
-Definition field_input t :=
-  match t with tConstruct _ _ _ _ => true | _ => principal_input t end.
+Definition code_input t :=
+  match t with
+  | tUp _ _ _ | tInd _ _ _ | tProd _ _ _ _ _ => true
+  | _ => false
+  end.
 
-Definition retained_domain A a := field_input a || data_type A.
+Definition field_input t :=
+  match t with tConstruct _ _ _ _ => true | _ => principal_input t || code_input t end.
+
+Definition retained_domain A a :=
+  field_input a || data_type A || match A with tSort _ => true | _ => false end.
 
 Fixpoint runtime_fragment (t : term) : bool :=
   match t with
@@ -192,15 +199,50 @@ Proof.
       * pose proof (direct_hasdef_unique _ _ _ run (hasdef_ret _ _)); discriminate.
 Qed.
 
+(** A type code can be passed to a retained argument even if the
+    inferred and expected universes differ. *)
+Lemma sort_argument {Γ a s} (ha : Σ ⨾ Γ ⊢ a : tSort s) (accepted : ready Γ a) :
+  direct_check_accepted Σ Γ a (argument Γ a MMany).
+Proof.
+  intros Y r ty sy.
+  destruct accepted as [X [B [u [spec run]]]].
+  assert (acc : direct_inference_accepts Σ Γ a (p_ret (Some (trans B)))).
+  { exists X, B, u. split; [exact spec|apply hasdef_ret]. }
+  destruct spec as [[[_ sb] _]].
+  destruct (@direct_model_types_total cf gc pc pst Σ declarations backend conversion
+    Γ B Y u r sb sy) as [answer [compared _]].
+  unfold argument. cbn [direct_mode_check].
+  eapply direct_bind_some; [exact run|].
+  eapply direct_bind_some; [exact compared|]. destruct answer; [apply hasdef_ret|].
+  destruct (direct_sort_accepts wfΣ hInj hHeads hNorm hComparison translated conversion
+    Γ a s _ ha acc) as [v [read [le wv]]].
+  unfold check_runtime_sort. eapply direct_bind_some; [exact read|].
+  exact (direct_check_raise_accepts wfΣ hInj hHeads hNorm hComparison translated conversion
+    Γ (tSort v) Y _ r _ (type_Sort Σ Γ v (typing_wf_local ha) wv) sy
+    (raise_sort Σ Γ _ _ v s (chain_nil _ _ _) (typing_unique wfΣ _ _ _ _ ha ty)
+      (typing_wf_sort wfΣ ha) le) (hasdef_ret _ _)).
+Qed.
+
 Lemma retained_argument_complete {Γ a A} :
   Σ ⨾ Γ ⊢ a : A -> retained_domain A a = true -> ready Γ a ->
   direct_check_accepted Σ Γ a (argument Γ a MMany).
 Proof.
   intros ha data accepted Y r ty sy.
+  unfold retained_domain in data. apply Bool.orb_true_iff in data as [data|dom].
+  2: { destruct A; try discriminate. exact (sort_argument ha accepted Y r ty sy). }
+  destruct (code_input a) eqn:code.
+  { assert (sorted : ∑ s, Σ ⨾ Γ ⊢ a : tSort s).
+    { destruct a; try discriminate.
+      - destruct (inversion_tUp ha) as [body [wf le]].
+        eexists. exact (type_Up Σ Γ _ _ _ body wf le).
+      - destruct (inversion_tProd ha) as [dom cod]. eexists. exact (type_Prod Σ Γ _ _ _ _ _ dom cod).
+      - destruct (inversion_tInd ha) as [md [id [hw [decl [inst spine]]]]].
+        eexists. exact (type_Ind Σ Γ _ _ _ _ _ hw decl inst spine). }
+    destruct sorted as [s hs]. exact (sort_argument hs accepted Y r ty sy). }
   assert (cases : (principal_input a = true) +
     (∑ D, (Σ ⨾ Γ ⊢ a : D) × (data_type D = true))).
-  { unfold retained_domain in data. destruct (field_input a) eqn:shape.
-    - destruct a; try solve [left; exact shape].
+  { destruct (field_input a) eqn:shape.
+    - destruct a; try discriminate; try solve [left; reflexivity].
       destruct (inversion_tConstruct (wfΣ := wfΣ) ha) as [md [id [cd [hw [decl [inst spine]]]]]].
       right. eexists. split; [exact (type_Construct Σ Γ _ _ _ _ _ _ _ hw decl inst spine)|reflexivity].
     - right. exists A. exact (ha, data). }
