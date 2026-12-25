@@ -32,40 +32,52 @@ Context (declarations : E.global_declarations) (universes : template_universe_co
     `{signatures : direct_signature_backend declarations}
     `{backend : template_split_driver declarations universes}.
 
-Fixpoint direct_graded_static (raw : T.term) (Γ : E.context) : partial (option T.term) :=
+Context (guard : bool -> E.context -> TB.mfixpoint T.term -> bool).
+
+Fixpoint direct_graded_static_guarded (raw : T.term) (Γ : E.context) : partial (option T.term) :=
   match raw with
   | T.tProd na A B =>
-      direct_product declarations universes Γ na A (direct_graded_static A Γ)
-        (fun _ => direct_graded_static B (E.vass na A :: Γ))
+      direct_product declarations universes Γ na A (direct_graded_static_guarded A Γ)
+        (fun _ => direct_graded_static_guarded B (E.vass na A :: Γ))
   | T.tLambda na A b =>
-      direct_lambda declarations universes Γ na A (direct_graded_static A Γ)
-        (fun _ => direct_graded_static b (E.vass na A :: Γ))
+      direct_lambda declarations universes Γ na A (direct_graded_static_guarded A Γ)
+        (fun _ => direct_graded_static_guarded b (E.vass na A :: Γ))
   | T.tLetIn na b A t =>
-      direct_let declarations universes Γ na b A (direct_graded_static A Γ)
-        (direct_check declarations universes Γ (direct_graded_static b Γ))
-        (fun _ => direct_graded_static t (E.vdef na b A :: Γ))
+      direct_let declarations universes Γ na b A (direct_graded_static_guarded A Γ)
+        (direct_check declarations universes Γ (direct_graded_static_guarded b Γ))
+        (fun _ => direct_graded_static_guarded t (E.vdef na b A :: Γ))
   | T.tApp head (a :: args) =>
       if T.isApp head then p_ret None else
       let inputs := map (fun x => (x, direct_check declarations universes Γ
-        (direct_graded_static x Γ))) (a :: args) in
+        (direct_graded_static_guarded x Γ))) (a :: args) in
       if direct_data_head head
       then direct_global_application declarations universes valid_instance Γ head inputs
-      else direct_spine declarations universes Γ inputs (direct_graded_static head Γ)
+      else direct_spine declarations universes Γ inputs (direct_graded_static_guarded head Γ)
   | T.tInd _ _ | T.tConstruct _ _ _ =>
       direct_global_application declarations universes valid_instance Γ raw []
   | T.tCase ci p c branches =>
       direct_case declarations universes valid_instance Γ ci p c
         (map (fun a => (a, direct_check declarations universes Γ
-          (direct_graded_static a Γ))) p.(T.pparams))
+          (direct_graded_static_guarded a Γ))) p.(T.pparams))
         (match p.(T.pinvert) with
          | Some indices => map (fun a => (a, direct_check declarations universes Γ
-             (direct_graded_static a Γ))) indices
+             (direct_graded_static_guarded a Γ))) indices
          | None => [] end)
-        (fun Ξ => direct_graded_static p.(T.preturn) Ξ)
-        (direct_graded_static c Γ)
+        (fun Ξ => direct_graded_static_guarded p.(T.preturn) Ξ)
+        (direct_graded_static_guarded c Γ)
         (map (fun b => (b, fun Ξ => direct_check declarations universes Ξ
-          (direct_graded_static b.(T.bbody) Ξ))) branches)
-  | T.tProj p c => direct_projection declarations universes Γ p c (direct_graded_static c Γ)
+          (direct_graded_static_guarded b.(T.bbody) Ξ))) branches)
+  | T.tProj p c => direct_projection declarations universes Γ p c (direct_graded_static_guarded c Γ)
+  | T.tFix ds n =>
+      direct_recursive declarations universes guard Γ false
+        (map (fun d => (d, ((fun _ : unit => direct_graded_static_guarded d.(TB.dtype) Γ),
+          (fun Ξ => direct_check declarations universes Ξ
+            (direct_graded_static_guarded d.(TB.dbody) Ξ))))) ds) n
+  | T.tCoFix ds n =>
+      direct_recursive declarations universes guard Γ true
+        (map (fun d => (d, ((fun _ : unit => direct_graded_static_guarded d.(TB.dtype) Γ),
+          (fun Ξ => direct_check declarations universes Ξ
+            (direct_graded_static_guarded d.(TB.dbody) Ξ))))) ds) n
   | _ => template_direct_infer declarations universes valid_sort valid_instance raw Γ
   end.
 End Algorithm.
@@ -93,16 +105,31 @@ Context (valid_sort : sort -> bool) (valid_instance : universes_decl -> Instance
       valid_instance univs u = true <-> consistent_instance_ext Σ univs u).
 
 
-Local Abbreviation infer := (direct_graded_static declarations universes valid_sort valid_instance).
+Section Guarded.
+Context (guard : bool -> E.context -> TB.mfixpoint T.term -> bool)
+  (guard_sound : direct_recursive_guard_spec (Σ := Σ) guard).
 
-Theorem direct_graded_static_correct raw : forall Γ, wf_local Σ Γ ->
+Local Abbreviation infer := (direct_graded_static_guarded declarations universes valid_sort valid_instance guard).
+
+Theorem direct_graded_static_guarded_correct raw : forall Γ, wf_local Σ Γ ->
     direct_inference_correct (Σ := Σ) Γ raw (infer raw (trans_local Γ)).
 Proof.
   pose proof (leaf := template_direct_infer_correct wfΣ hInj hNorm hComparison translated conversion
     valid_sort valid_instance valid_sort_spec valid_instance_spec).
   pose proof (global := direct_global_application_correct wfΣ translated valid_instance valid_instance_spec).
   revert raw. fix ih 1. intros raw Γ wfΓ. destruct raw;
-    cbn [direct_graded_static]; try solve [apply leaf; assumption].
+    cbn [direct_graded_static_guarded]; try solve [apply leaf; assumption];
+    try solve [
+      match goal with |- direct_inference_correct _ ?subject (direct_recursive _ _ _ _ ?kind ?inputs _) =>
+          assert (same : subject = (if kind then T.tCoFix (direct_recursive_definitions inputs) idx
+            else T.tFix (direct_recursive_definitions inputs) idx))
+            by (unfold direct_recursive_definitions; now rw map_map map_id);
+          rw {1}same
+      end;
+      apply (direct_recursive_correct wfΣ hInj hNorm hComparison translated conversion guard guard_sound);
+        [exact wfΓ|apply All_map; clear same; induction mfix as [|d ds tail]; constructor; [now apply ih|exact tail]
+        |intros Ξ wfΞ; apply All_map; clear same; induction mfix as [|d ds tail]; constructor; [|exact tail];
+         apply (direct_check_contract_of wfΣ hInj hNorm hComparison translated conversion); now apply ih]].
   - apply (direct_product_correct wfΣ hInj hNorm hComparison translated conversion); [now apply ih|].
     intros sa A typedA erasedA rel.
     rw -erasedA -(trans_local_assumption na sa A Γ).
@@ -164,4 +191,20 @@ Proof.
   - apply (direct_projection_correct wfΣ hInj hNorm hComparison translated conversion).
     now apply ih.
 Qed.
+End Guarded.
+
+Theorem direct_graded_static_correct raw : forall Γ, wf_local Σ Γ ->
+    direct_inference_correct (Σ := Σ) Γ raw
+      (direct_graded_static_guarded declarations universes valid_sort valid_instance
+        (fun _ _ _ => false) raw (trans_local Γ)).
+Proof.
+  apply direct_graded_static_guarded_correct.
+  apply direct_reject_recursive_guard_spec.
+Qed.
 End Correctness.
+
+(** The standalone interface has no recursion certificate. *)
+Definition direct_graded_static declarations universes valid_sort valid_instance
+    `{signatures : direct_signature_backend declarations}
+    `{backend : template_split_driver declarations universes} :=
+  direct_graded_static_guarded declarations universes valid_sort valid_instance (fun _ _ _ => false).

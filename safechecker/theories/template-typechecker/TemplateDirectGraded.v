@@ -437,12 +437,12 @@ Proof.
     apply sq. exists (tRel n), (lift0 (S n) d.(decl_type)).
     split; [split; [eapply graded_rel; [exact wfΓ|exact found|now intros]|reflexivity]|].
     apply trans_lift.
-  - cbn [direct_graded_static template_direct_infer]. destruct (valid_sort s) eqn:valid.
+  - cbn [direct_graded_static_guarded direct_graded_static template_direct_infer]. destruct (valid_sort s) eqn:valid.
     + exists (Some (T.tSort (Sort.super s))). split; [apply hasdef_ret|].
       apply sq. exists (tSort s), (tSort (Sort.super s)).
       repeat split. apply type_Sort; [exact wfΓ|now apply (proj1 (valid_sort_spec s))].
     + exists None. split; [apply hasdef_ret|exact I].
-  - cbn [direct_graded_static]. apply runtime_product_correct; [now apply static_correct|].
+  - cbn [direct_graded_static_guarded direct_graded_static]. apply runtime_product_correct; [now apply static_correct|].
     intros sa A typedA erasedA rel.
     rw -erasedA -(trans_local_assumption na sa A Γ).
     apply static_correct. apply All_local_env_snoc; [exact wfΓ|].
