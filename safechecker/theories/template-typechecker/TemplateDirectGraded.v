@@ -14,7 +14,7 @@ From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
 From MetaRocq.SafeChecker Require Import TemplateConversion TemplateConversionPartial
   TemplateConversionTwoContexts TemplateConversionFoundations TemplateConversionBackend
   TemplateConversionEnvironmentModel TemplateConversionSimulations TemplateDirectConversionModel TemplateDirectCheck TemplateDirectGradedStatic
-  TemplateDirectCheckEliminations TemplateDirectGradedProjection.
+  TemplateDirectCheckEliminations TemplateDirectGradedProjection TemplateDirectGradedCase.
 From Partial Require Import Util Partial.
 From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
@@ -117,6 +117,19 @@ Fixpoint template_direct_runtime (raw : T.term) (Γ : E.context) : partial (opti
     else direct_runtime_spine Γ inputs (template_direct_runtime f Γ)
   | T.tInd _ _ | T.tConstruct _ _ _ =>
       direct_graded_data declarations valid_instance raw []
+  | T.tCase ci p c branches =>
+    direct_graded_case declarations universes valid_instance Γ ci p c
+      (map (fun a => (a, direct_mode_check Γ (fun _ => static a Γ)
+        (fun _ => template_direct_runtime a Γ))) p.(T.pparams))
+      (match p.(T.pinvert) with
+       | Some indices => map (fun a => (a, direct_check declarations universes Γ
+           (static a Γ))) indices
+       | None => [] end)
+      (fun Ξ => static p.(T.preturn) Ξ)
+      (direct_mode_check Γ (fun _ => static c Γ)
+        (fun _ => template_direct_runtime c Γ) (graded_case_mode ci))
+      (map (fun b => (b, fun Ξ => direct_mode_check Ξ (fun _ => static b.(T.bbody) Ξ)
+        (fun _ => template_direct_runtime b.(T.bbody) Ξ) (graded_case_mode ci))) branches)
   | T.tProj p c =>
     if direct_projection_allowed declarations p then
       direct_projection declarations universes Γ p c (template_direct_runtime c Γ)
@@ -178,6 +191,13 @@ Proof.
         apply sq. exists t. split; [split; [exact (chain_retype wfΣ chain typed)|exact used]|exact erased].
     + exists None. split; [apply direct_bind_none; exact computed|exact I].
 Qed.
+
+Lemma direct_mode_check_at_correct Γ raw static runtime σ
+    (hs : direct_inference_correct (Σ := Σ) Γ raw (static tt))
+    (hr : direct_runtime_correct (Σ := Σ) Γ raw (runtime tt)) :
+  direct_check_at (Σ := Σ) Γ σ raw
+    (direct_mode_check declarations universes (trans_local Γ) static runtime σ).
+Proof. exact (direct_mode_check_correct Γ raw static runtime hs hr σ). Qed.
 
 Lemma runtime_product_correct Γ na rawA rawB domain codomain
     (domain_correct : direct_inference_correct (Σ := Σ) Γ rawA domain)
@@ -460,6 +480,25 @@ Proof.
     + exists None. split; [apply hasdef_ret|exact I].
   - exact (data Γ (T.tInd ind u) [] wfΓ All_nil).
   - exact (data Γ (T.tConstruct ind idx u) [] wfΓ All_nil).
+  - match goal with |- direct_runtime_correct _ (T.tCase _ _ _ ?brs)
+        (direct_graded_case _ _ _ _ _ _ _ _ _ _ _ ?inputs) =>
+        assert (same : brs = map fst inputs) by (now rw map_map map_id); rw {1}same
+    end.
+    apply (direct_graded_case_correct wfΣ hInj hNorm hComparison translated conversion
+      valid_instance valid_instance_spec); [exact wfΓ| | | | | | |].
+    + now rw map_map map_id.
+    + destruct type_info.(T.pinvert) as [indices|]; intros inversion same_indices;
+        [inversion same_indices; now rw map_map map_id|discriminate].
+    + apply All_map. induction (T.pparams type_info) as [|a rest tail]; constructor; [|exact tail].
+      apply direct_mode_check_correct; [now apply static_correct|now apply ih].
+    + destruct type_info.(T.pinvert) as [indices|]; [|constructor].
+      apply All_map. induction indices as [|a rest tail]; constructor; [|exact tail].
+      apply (direct_check_contract_of wfΣ hInj hNorm hComparison translated conversion).
+      now apply static_correct.
+    + intros Δ wfΔ. now apply static_correct.
+    + apply direct_mode_check_at_correct; [now apply static_correct|now apply ih].
+    + apply All_map. clear same. induction branches as [|b rest tail]; constructor; [|exact tail].
+      intros Δ wfΔ. apply direct_mode_check_at_correct; [now apply static_correct|now apply ih].
   - match goal with |- context [direct_projection_allowed declarations ?p] =>
       destruct (direct_projection_allowed declarations p) eqn:slot end.
     + apply (direct_runtime_projection_correct wfΣ hInj hNorm hComparison translated conversion);
