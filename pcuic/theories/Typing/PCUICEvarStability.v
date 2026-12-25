@@ -3,7 +3,7 @@
     No assumption on the syntax of unvisited holes is required. *)
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst.
-From MetaRocq.PCUIC Require Import PCUICAst PCUICInduction PCUICEvars PCUICUsage.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICInduction PCUICEvars PCUICUsage.
 
 Record store_extends (E : evar_signature) (θ : evar_solutions)
     (F : evar_signature) (φ : evar_solutions) : Prop := {
@@ -210,4 +210,55 @@ Proof.
   pose proof checked as grounded. unfold candidate_ok in grounded.
   rewrite !Bool.andb_true_iff in grounded. destruct grounded as [[grounded _] _].
   now rewrite (instantiate_stable ext raw grounded), checked.
+Qed.
+
+Lemma prepare_fresh Σ E θ i raw v :
+  prepare_evar Σ E θ i raw = Some v -> θ i = None.
+Proof.
+  unfold prepare_evar. destruct (nth_error E i), (θ i); trivial; discriminate.
+Qed.
+
+Lemma prepare_other Σ E θ i j a b u v :
+  i <> j -> prepare_evar Σ E θ i a = Some u -> prepare_evar Σ E θ j b = Some v ->
+  prepare_evar Σ E (put_solution θ i u) j b = Some v.
+Proof.
+  intros ne pi pj. eapply prepare_stable; [exact (prepare_extends _ _ _ _ _ _ pi)| |exact pj].
+  rewrite put_other by congruence. exact (prepare_fresh _ _ _ _ _ _ pj).
+Qed.
+
+(** Both candidates must be ready in the initial store. In particular a
+    candidate still blocked on the other hole is outside this theorem.
+    Pointwise agreement avoids function extensionality. *)
+Theorem solve_commutes {cf : checker_flags} {gc : GuardChecker}
+    (Σ : global_env_ext) E θ i j a b di dj u v :
+  valid_solutions Σ E θ -> i <> j ->
+  nth_error E i = Some di -> nth_error E j = Some dj ->
+  prepare_evar Σ E θ i a = Some u -> prepare_evar Σ E θ j b = Some v ->
+  Σ ⨾ di.(ev_context) ⊢ u : di.(ev_type) ->
+  Σ ⨾ dj.(ev_context) ⊢ v : dj.(ev_type) ->
+  let left := put_solution (put_solution θ i u) j v in
+  let right := put_solution (put_solution θ j v) i u in
+  valid_solutions Σ E left × valid_solutions Σ E right ×
+  (forall k, left k = right k) ×
+  (forall γ σ t, resolve_graded Σ E left γ σ t = resolve_graded Σ E right γ σ t).
+Proof.
+  intros ok ne hi hj pi pj tu tv left right.
+  pose proof (solve_evar Σ E θ i a di u ok hi pi tu).π2.1 as vi.
+  pose proof (solve_evar Σ E θ j b dj v ok hj pj tv).π2.1 as vj.
+  pose proof (prepare_other _ _ _ _ _ _ _ _ _ ne pi pj) as pj'.
+  pose proof (prepare_other _ _ _ _ _ _ _ _ _ (not_eq_sym ne) pj pi) as pi'.
+  assert (point : forall k, left k = right k).
+  { intro k. unfold left, right, put_solution.
+    destruct (Nat.eqb_spec k j), (Nat.eqb_spec k i); congruence. }
+  split; [exact (solve_evar Σ E _ j b dj v vi hj pj' tv).π2.1|].
+  split; [exact (solve_evar Σ E _ i a di u vj hi pi' tu).π2.1|].
+  split; [exact point|].
+  assert (lr : store_extends E left E right).
+  { constructor; [trivial|]. intros k w. now rewrite point. }
+  assert (rl : store_extends E right E left).
+  { constructor; [trivial|]. intros k w. now rewrite point. }
+  intros γ σ t. destruct (resolve_graded Σ E left γ σ t) as [x|] eqn:l.
+  - symmetry. exact (resolve_graded_stable lr γ σ t x l).
+  - destruct (resolve_graded Σ E right γ σ t) as [y|] eqn:r; [|reflexivity].
+    now rewrite (resolve_graded_stable rl γ σ t y r) in l.
 Qed.
