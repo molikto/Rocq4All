@@ -54,6 +54,25 @@ def example(grade, *, use=True, global_grade=None, follow=None,
     return rows
 
 
+def universe_argument(grade, *, lower=False, use_let=False):
+    """Pass a type variable between distinct universes in a retained slot."""
+    rows = example(grade)[:7]
+    rows.extend([{"il": 2, "succ": 1}, {"ie": 0, "sort": 1}, {"ie": 1, "sort": 2},
+                 {"ie": 2, "bvar": 0}])
+    source, target = (1, 0) if lower else (0, 1)
+    if use_let:
+        rows.append({"ie": 3, "letE": {"name": 0, "type": target, "value": 2,
+                                      "body": 2, "nondep": False}})
+    else:
+        rows.append({"ie": 3, **binder("lam", target, 2, "many")})
+        rows.append({"ie": 4, "app": {"fn": 3, "arg": 2}})
+    index = rows[-1]["ie"] + 1
+    rows.extend([{"ie": index, **binder("lam", source, index - 1, grade)},
+                 {"ie": index + 1, **binder("forallE", source, target, grade)},
+                 {"rconst": {"name": 3, "type": index + 1, "body": index, "univs": "mono"}}])
+    return rows
+
+
 def with_field_grade(path, field_grade):
     """Update both the constructor field and its corresponding product."""
     rows = [json.loads(line) for line in path.read_text().splitlines()]
@@ -125,6 +144,14 @@ def main(checker, corpus=None):
         check(example("many"), "ACCEPT", "--prop", "--runtime")
         check(example("zero", use=False), "ACCEPT", "--runtime", "--rocq")
         check(example("zero", use=False, declared="many"), "REJECT", "--runtime")
+        for use_let in (False, True):
+            raised = universe_argument("many", use_let=use_let)
+            check(raised, "ACCEPT")
+            check(raised, "ACCEPT", "--runtime")
+            check(universe_argument("many", use_let=use_let, lower=True), "REJECT", "--runtime")
+            erased = universe_argument("zero", use_let=use_let)
+            check(erased, "ACCEPT")
+            check(erased, "REJECT", "--runtime")
         fixtures = Path(__file__).resolve().parent / "fixtures" / "qtt"
         for name, expected in (("erased_argument", "ACCEPT"), ("retained_argument", "REJECT")):
             data = (fixtures / (name + ".ndjson")).read_text()
