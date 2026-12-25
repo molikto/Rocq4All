@@ -5,11 +5,6 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICUsage.
 
 (** A telescope is stored newest first. A let is checked in exactly the
     parameters and earlier fields in scope at its declaration. *)
-Definition declaration_grade (d : context_decl) :=
-  runtime_grade d.(decl_name) d.(decl_sort).
-
-Definition context_grades (Γ : context) := map declaration_grade Γ.
-
 Fixpoint check_lets (Σ : global_env) (Δ : context) : bool :=
   match Δ with
   | [] => true
@@ -102,6 +97,17 @@ Proof.
   - destruct (runtime_constructor Σ ind n); [|reflexivity].
     f_equal. induction args as [|a args ih]; [reflexivity|].
     cbn [map]. f_equal; [apply IH|exact ih].
+  - destruct p as [params idx s inst ctx ret].
+    cbn [map_predicate psort pparams].
+    assert (hs : Sort.is_sprop (subst_instance_sort u s) = Sort.is_sprop s)
+      by (destruct s; reflexivity).
+    rewrite hs. destruct (Sort.is_sprop s); [reflexivity|].
+    destruct (runtime_case_parameters Σ (ci_ind indn)); [|reflexivity].
+    rewrite IH. f_equal.
+    + f_equal. f_equal. induction params as [|a params ih]; [reflexivity|].
+      cbn [map]. f_equal; [apply IH|exact ih].
+    + induction brs as [|[ctx' body] brs ih]; [reflexivity|].
+      cbn [map forallb map_branch bbody bcontext id]. now rewrite IH, ih.
   - now rewrite IH.
 Qed.
 

@@ -405,6 +405,12 @@ Qed.
 
 (** Resolution preserves the check throughout the term, including occurrences
     under binders and inside another occurrence's substitution. *)
+Lemma grades_map_context f ctx :
+  context_grades (map_context f ctx) = context_grades ctx.
+Proof.
+  induction ctx as [|d ctx ih]; [reflexivity|]. cbn. f_equal. exact ih.
+Qed.
+
 Lemma instantiate_runtime : forall t γ,
   ground (instantiate_evars E θ t) = true ->
   runtime_usage_in Σ (runtime_evar E) t γ = true ->
@@ -447,6 +453,24 @@ Proof.
     cbn [forallb]. rewrite !Bool.andb_true_iff. intros [ga gl] [ha hl]. split.
     + destruct ρ; [reflexivity|exact (IH a γ ga ha)].
     + now apply ih.
+  - destruct p as [params idx s inst ctx ret].
+    unfold test_predicate. cbn [map_predicate psort pparams test_predicate id].
+    destruct (Sort.is_sprop s); [reflexivity|].
+    destruct (runtime_case_parameters Σ (ci_ind indn)) as [grades|]; [|discriminate].
+    rewrite !Bool.andb_true_iff. intros [[[[[[_ gp] _] _] _] gc'] gb] [[hp hc] hb].
+    split.
+    + split; [|now apply IH]. revert grades hp.
+      induction params as [|a params ih]; intros [|r grades]; cbn [map check_spine];
+        try discriminate; try reflexivity.
+      cbn [forallb map] in gp. apply Bool.andb_true_iff in gp as [ga gl].
+      rewrite !Bool.andb_true_iff. intros [ha hl]. split.
+      * destruct r; [reflexivity|now apply IH].
+      * now apply ih.
+    + induction brs as [|[ctx' body] brs ih]; [reflexivity|].
+      cbn [forallb map map_branches map_branch test_branch bbody bcontext] in gb, hb |- *.
+      apply Bool.andb_true_iff in gb as [gbod gt]. apply Bool.andb_true_iff in gbod as [_ g].
+      apply Bool.andb_true_iff in hb as [use tail]. apply Bool.andb_true_iff.
+      rewrite grades_map_context. split; [now apply IH|now apply ih].
   - intros hg. apply Bool.andb_true_iff in hg as [_ gc'].
     rewrite !Bool.andb_true_iff. intros [hp hc]. split; [exact hp|].
     now apply IH.

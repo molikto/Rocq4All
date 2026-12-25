@@ -48,6 +48,26 @@ Proof.
     rewrite !Bool.andb_true_iff. intros [ha hl]. split.
     + destruct r; [reflexivity|]. now apply IH.
     + now apply ih.
+  - destruct (Sort.is_sprop (psort p)); [reflexivity|].
+    unfold runtime_case_parameters.
+    destruct (lookup_env Σ (inductive_mind (ci_ind indn))) as [[cd|md]|] eqn:e;
+      try discriminate.
+    rewrite (keep _ _ e).
+    destruct (nth_error (ind_bodies md) (inductive_ind (ci_ind indn))) as [idecl|];
+      [|discriminate].
+    destruct (ind_relevance idecl), (constructor_mode idecl); try discriminate.
+    rewrite !Bool.andb_true_iff. intros [[ha hc] hb]. split.
+    + split; [|now apply IH]. revert ha.
+      generalize (argument_grades MMany (List.rev md.(ind_params))).
+      destruct p as [params idx s inst ctx ret]. cbn [pparams].
+      induction params as [|a l ih]; intros [|r grades]; cbn [map check_spine];
+        try discriminate; try reflexivity.
+      rewrite !Bool.andb_true_iff. intros [ha hl]. split.
+      * destruct r; [reflexivity|]. now apply IH.
+      * now apply ih.
+    + induction brs as [|br brs ih]; [reflexivity|].
+      cbn [forallb] in hb |- *. apply Bool.andb_true_iff in hb as [use tail].
+      apply Bool.andb_true_iff. split; [now apply IH|now apply ih].
   - unfold runtime_projection.
     destruct (runtime_constructor Σ p.(proj_ind) 0) as [grades|] eqn:e; [|discriminate].
     rewrite (runtime_constructor_extends _ _ _ e), !Bool.andb_true_iff.

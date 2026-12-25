@@ -12,6 +12,11 @@ Definition mult_mul (σ ρ : mult) :=
 Definition runtime_grade (na : aname) (s : sort) :=
   if Sort.is_sprop s then MZero else na.(binder_mult).
 
+Definition declaration_grade (d : context_decl) :=
+  runtime_grade d.(decl_name) d.(decl_sort).
+
+Definition context_grades (Γ : context) := map declaration_grade Γ.
+
 Definition at_grade (σ : mult) (check : bool) :=
   match σ with MZero => true | MMany => check end.
 
@@ -89,6 +94,22 @@ Definition runtime_projection (p : projection) :=
   | None => false
   end.
 
+(** Iota instantiates let fields with the parameters on the predicate.
+    These can differ syntactically from the constructor's parameters. *)
+Definition runtime_case_parameters (ind : inductive) :=
+  match lookup_env Σ ind.(inductive_mind) with
+  | Some (InductiveDecl md) =>
+      match nth_error md.(ind_bodies) ind.(inductive_ind) with
+      | Some idecl =>
+          match idecl.(ind_relevance), constructor_mode idecl with
+          | Relevant, MMany => Some (argument_grades MMany (List.rev md.(ind_params)))
+          | _, _ => None
+          end
+      | None => None
+      end
+  | _ => None
+  end.
+
 Section Runtime.
 Variable lookup : nat -> option (list mult).
 
@@ -109,6 +130,15 @@ Fixpoint runtime_usage_in (t : term) (γ : list mult) : bool :=
   | tConstruct ind k _ args =>
       match runtime_constructor ind k with
       | Some δ => check_spine δ (map (fun a => runtime_usage_in a γ) args)
+      | None => false
+      end
+  | tCase ci p c brs =>
+      if Sort.is_sprop p.(psort) then true else
+      match runtime_case_parameters ci.(ci_ind) with
+      | Some δ =>
+          check_spine δ (map (fun a => runtime_usage_in a γ) p.(pparams)) &&
+          runtime_usage_in c γ &&
+          forallb (fun br => runtime_usage_in br.(bbody) (context_grades br.(bcontext) ++ γ)) brs
       | None => false
       end
   | tProj p _ _ _ c => runtime_projection p && runtime_usage_in c γ
@@ -175,6 +205,24 @@ Proof.
     rewrite !Bool.andb_true_iff. intros [ha hl]. split.
     + destruct r; [reflexivity|]. now apply IH.
     + now apply ih.
+  - cbn [map_predicate_k psort pparams].
+    destruct (Sort.is_sprop (psort p)); [reflexivity|].
+    destruct (runtime_case_parameters (ci_ind indn)) as [grades|]; [|discriminate].
+    rewrite !Bool.andb_true_iff. intros [[ha hc] hb]. split.
+    + split; [|now apply (IH _ pre γ δ)].
+      clear hc hb. revert grades ha. destruct p as [params idx s u ctx ret].
+      cbn [pparams]. induction params as [|a l ih]; intros [|r grades]; cbn [map check_spine];
+        try discriminate; try reflexivity.
+      rewrite !Bool.andb_true_iff. intros [ha hl]. split.
+      * destruct r; [reflexivity|]. now apply (IH _ pre γ δ).
+      * now apply ih.
+    + clear ha hc. induction brs as [|[ctx body] brs ih]; [reflexivity|].
+      cbn [map forallb map_branch_k bbody bcontext id] in *.
+      apply Bool.andb_true_iff in hb as [use tail]. apply Bool.andb_true_iff.
+      split; [|now apply ih].
+      pose proof (IH body (context_grades ctx ++ pre) γ δ) as step.
+      rewrite List.length_app, <- !List.app_assoc in step.
+      unfold context_grades in *. rewrite List.length_map in step. now apply step.
   - rewrite !Bool.andb_true_iff. intros [hp hc]. split; [exact hp|].
     now apply IH.
 Qed.
@@ -226,6 +274,24 @@ Proof.
     rewrite !Bool.andb_true_iff. intros [ha hl]. split.
     + destruct r; [reflexivity|]. now apply (IH _ pre γ ρ arg hu).
     + now apply ih.
+  - cbn [map_predicate_k psort pparams].
+    destruct (Sort.is_sprop (psort p)); [reflexivity|].
+    destruct (runtime_case_parameters (ci_ind indn)) as [grades|]; [|discriminate].
+    rewrite !Bool.andb_true_iff. intros [[ha hc] hb]. split.
+    + split; [|now apply (IH _ pre γ ρ arg hu)].
+      clear hc hb. revert grades ha. destruct p as [params idx s u ctx ret].
+      cbn [pparams]. induction params as [|a l ih]; intros [|r grades]; cbn [map check_spine];
+        try discriminate; try reflexivity.
+      rewrite !Bool.andb_true_iff. intros [ha hl]. split.
+      * destruct r; [reflexivity|]. now apply (IH _ pre γ ρ arg hu).
+      * now apply ih.
+    + clear ha hc. induction brs as [|[ctx body] brs ih]; [reflexivity|].
+      cbn [map forallb map_branch_k bbody bcontext id] in *.
+      apply Bool.andb_true_iff in hb as [use tail]. apply Bool.andb_true_iff.
+      split; [|now apply ih].
+      pose proof (IH body (context_grades ctx ++ pre) γ ρ arg hu) as step.
+      rewrite List.length_app, <- !List.app_assoc in step.
+      unfold context_grades in *. rewrite List.length_map in step. now apply step.
   - rewrite !Bool.andb_true_iff. intros [hp hc]. split; [exact hp|].
     now apply (IH _ pre γ ρ arg hu).
 Qed.

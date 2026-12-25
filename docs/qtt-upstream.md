@@ -30,7 +30,7 @@ two obligations in a monomorphic ambient universe context.
 
 The proof reuse is visible in the diff. Of 213 original PCUIC theory files,
 174 are unchanged. The other 39 have 172 added and 148 removed lines against
-the base. Eleven new PCUIC files contain the checks, proofs and tests. These
+the base. Thirteen new PCUIC files contain the checks, proofs and tests. These
 counts exclude changes to shared definitions, the guard checker, the set
 model and build metadata. The first commit after the base isolates five
 Rocq 9.4 compatibility changes.
@@ -73,6 +73,43 @@ constant and binder grade. The unrestricted identity is a checked runtime
 program. The identity with an erased binder can be declared static.
 Exporting that identity as runtime code fails even though ordinary PCUIC
 accepts the declaration.
+
+## Pattern matching and iota
+
+The [case rule](../pcuic/theories/Conversion/PCUICUsageIota.v) checks the
+scrutinee and **every branch** of a runtime match. Each body sees the
+grades in its cached branch context followed by the outer context. PCUIC
+typing requires the cached context to agree with the constructor up to
+names, including the binder multiplicities. `graded_case_branch` recovers
+typing and usage under the actual instantiated branch context. It works
+even when the scrutinee is a variable.
+
+There are two lists of parameters. The constructor stores arguments and
+the match stores parameters on its predicate. PCUIC conversion can relate
+these lists without making their terms syntactically equal. When iota
+computes a let field it uses the **predicate's** parameters. The usage
+check therefore checks these parameters at their declared grades as well.
+`iota_field_substitution` relates the resulting fields to PCUIC's
+`expand_lets` and `subst` operations.
+
+For a computational result, `graded_runtime_iota` requires a well-formed
+environment, the global usage invariant, a selected branch and the typed
+graded redex, together with upstream normalization and injectivity. It
+derives the constructor arity, relevance and usage of the reduct. The
+separate `selected_usage` proof needs neither comparison hypothesis.
+A match returning `SProp` runs in static mode. Runtime elimination of an
+irrelevant scrutinee is currently rejected, including singleton proofs.
+`graded_irrelevant_iota` covers the upstream proof-field and conversion
+guard in the static case.
+
+The [13 case tests](../pcuic/theories/Conversion/PCUICUsageIotaTests.v)
+include PCUIC derivations for predecessor with erased and retained
+successor fields. Both are statically typed. Only the retained version
+can return the field at runtime. The tests also cover an unselected
+branch, metavariable resolution under the branch binder, forged grades,
+and a let that returns the predicate parameter. As with the constructor
+controls, the Nat fixtures prove local typing without certifying global
+well-formedness of the example inductives.
 
 ## Contextual metavariables
 
@@ -125,6 +162,7 @@ annotation and rejection of static-to-runtime promotion.
 | [Chain collapse](../pcuic/theories/Conversion/PCUICChainCollapse.v) | `chain_product_mult` transports grade agreement across chains of conversions and explicit lifts under upstream normalization and constructor agreement hypotheses. |
 | [Reduction](../pcuic/theories/Conversion/PCUICUsageReduction.v) | `conv_product_mult` projects grade agreement from upstream constructor injectivity. `beta_binders` derives agreement even when lambda and application have different annotations. `graded_beta` preserves the assigned type at the effective result mode. `graded_zeta` preserves the ambient mode. |
 | [Global reduction](../pcuic/theories/Conversion/PCUICUsageReduction.v) | `graded_delta` preserves type and mode when unfolding a definition. `graded_program_delta` also derives the body's existence. `graded_proj` recovers the selected argument's type and mode from a typed redex, its field index and successful universe-instance comparison. |
+| [Case typing and reduction](../pcuic/theories/Conversion/PCUICUsageIota.v) | `graded_case` and `graded_case_branch` connect branch usage to PCUIC typing. `graded_iota` preserves the assigned type at the effective result mode for relevant inductives. `graded_runtime_iota` preserves runtime use for computational results. |
 | [Set model](../setmodel/theories/Consistency.v) | `graded_consistency_gen` and `graded_empty_inductive_gen` follow from the original model by projecting the typing derivation. They keep the model, environment, support and axiom assumptions of the original results. |
 
 **The injectivity result is conditional.** In particular,
@@ -132,7 +170,7 @@ annotation and rejection of static-to-runtime promotion.
 requires agreement of convertible weak-head type constructors. Its product
 case now includes the grade through `eq_binder_annot`. The theorem
 `conv_product_mult` uses this strengthened hypothesis directly. The
-chain, beta and projection results also require `DeepNormalizationIn`.
+chain, beta, projection and relevant iota results also require `DeepNormalizationIn`.
 Delta, zeta and the telescope substitution theorem use neither comparison
 hypothesis. Recompiling the
 [comparison equivalence](../pcuic/theories/Conversion/PCUICNormalComparisonEquivalence.v)
@@ -143,9 +181,9 @@ The set-model consistency corollaries do not need these comparison hypotheses.
 ## Limits of the experiment
 
 * The computational fragment checks variables, lambdas, applications,
-  lets, defined runtime constants, constructor spines and projections.
-  Type codes and annotations are static. Cases, recursion, primitives
-  and arity lifts still fail in computational positions. Static mode
+  lets, defined runtime constants, constructor spines, projections and
+  relevant matches. Type codes and annotations are static. Recursion,
+  primitives and arity lifts still fail in computational positions. Static mode
   permits any term with a PCUIC typing derivation.
 * Only `SProp` triggers automatic proof erasure here. PCUIC distinguishes
   `SProp` by relevance, while `Prop` and `Type` can have the same relevance.
@@ -154,10 +192,10 @@ The set-model consistency corollaries do not need these comparison hypotheses.
   A let has no stored result sort, so its body keeps the ambient mode.
 * A local context supplied by a caller can contain definitions. Unfolding
   them requires usage evidence for their values. The global telescope
-  checks provide such evidence for constructor substitution. Case branches
-  and recursive argument selection still need their own proofs.
-* Beta, zeta, delta and projection cover individual steps. There is no general graded
-  subject reduction, runtime erasure simulation, extracted checker or
+  checks provide such evidence for constructor and branch substitution.
+  Recursive argument selection still needs a graded rule.
+* Beta, zeta, delta, projection and iota cover individual steps. There is
+  no general graded subject reduction, runtime erasure simulation, extracted checker or
   end-to-end checker equivalence yet. The original annotation erasure used
   by conversion has a different purpose from erasing zero arguments.
 * Other packages still contain binder and constant literals that lack
@@ -232,12 +270,31 @@ Check GlobalProgramTests.checked_identity.
 Print Assumptions GlobalProgramTests.identity_wf.
 Print Assumptions GlobalProgramTests.checked_identity.
 Print Assumptions GlobalProgramTests.invalid_export.
+From MetaRocq.PCUIC Require Import PCUICUsageIota PCUICUsageIotaTests.
+Check graded_case_branch.
+Check selected_usage.
+Check graded_runtime_iota.
+Check graded_irrelevant_iota.
+Print Assumptions graded_case.
+Print Assumptions graded_case_branch.
+Print Assumptions selected_branch.
+Print Assumptions iota_field_substitution.
+Print Assumptions iota_field_usage.
+Print Assumptions selected_usage.
+Print Assumptions graded_iota.
+Print Assumptions graded_runtime_iota.
+Print Assumptions graded_irrelevant_iota.
+Print Assumptions Predecessor.predecessor_typed.
+Print Assumptions Predecessor.predecessor_runtime.
+Print Assumptions Predecessor.cannot_read_erased.
+Print Assumptions Predecessor.no_forged_branch.
+Print Assumptions CaseParameters.parameter_source.
 ```
 
-On this build the 33 assumption queries above reported only Rocq's
+On this build the 47 assumption queries above reported only Rocq's
 primitive integer, string and float modules and their specifications.
 The type signatures still contain the explicit hypotheses described above.
-An additional kernel recheck of the eleven new modules can be run from
+An additional kernel recheck of the thirteen new modules can be run from
 `pcuic/` after the build. The `-norec` options use already compiled
 dependencies without recursively rechecking them.
 
@@ -253,5 +310,7 @@ rocq check -silent $(grep '^-R' _RocqProject) \
   -norec MetaRocq.PCUIC.Typing.PCUICGlobalWeakening \
   -norec MetaRocq.PCUIC.Typing.PCUICGlobalUsageTests \
   -norec MetaRocq.PCUIC.Typing.PCUICGlobalTypingTests \
+  -norec MetaRocq.PCUIC.Conversion.PCUICUsageIota \
+  -norec MetaRocq.PCUIC.Conversion.PCUICUsageIotaTests \
   -norec MetaRocq.PCUIC.Conversion.PCUICUsageReduction
 ```
