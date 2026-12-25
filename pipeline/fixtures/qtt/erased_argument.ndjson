@@ -1,0 +1,16 @@
+{"meta":{"exporter":{"name":"rocq4all-export","version":"1.0.0"},"format":{"dialect":{"name":"rocq4all","version":"2"},"version":"3.1.0"},"rocq":{"version":"9.4"}}}
+{"univs":{"cstrs":[],"levels":[0]}}
+{"retro":{"array":null,"eq":null,"float":null,"int":null,"quot":null,"quotMk":null,"string":null}}
+{"in":1,"str":{"pre":0,"str":"Usage"}}
+{"in":2,"num":{"i":0,"pre":1}}
+{"in":3,"str":{"pre":2,"str":"first"}}
+{"il":1,"succ":0}
+{"ie":0,"sort":1}
+{"bvar":0,"ie":1}
+{"bvar":1,"ie":2}
+{"forallE":{"binderInfo":"default","body":2,"name":0,"type":1},"ie":3}
+{"ie":4,"lam":{"binderInfo":"default","body":3,"mult":"zero","name":0,"type":0}}
+{"app":{"arg":1,"fn":4},"ie":5}
+{"ie":6,"lam":{"binderInfo":"default","body":5,"mult":"zero","name":0,"type":0}}
+{"forallE":{"binderInfo":"default","body":0,"mult":"zero","name":0,"type":0},"ie":7}
+{"rconst":{"body":6,"name":3,"type":7,"univs":"mono"}}

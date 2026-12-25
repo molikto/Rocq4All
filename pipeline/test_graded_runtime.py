@@ -13,7 +13,7 @@ def binder(tag, domain, body, grade):
     return {tag: fields}
 
 
-def example(grade, *, use=True, slot=None, global_grade=None, follow=None,
+def example(grade, *, use=True, global_grade=None, follow=None,
             axiom=False, declared=None):
     # Type 0, x, and (x -> x) under x : Type 0. Reusing x directly
     # demands runtime access. Occurrences in the product are static.
@@ -38,10 +38,6 @@ def example(grade, *, use=True, slot=None, global_grade=None, follow=None,
     x = term({"bvar": 0})
     arrow = term(binder("forallE", x, term({"bvar": 1}), None))
     value = x if use else arrow
-    if slot is not None:
-        # Pass x to a function whose body only uses its argument in a type.
-        function = term(binder("lam", universe, arrow, slot))
-        value = term({"app": {"fn": function, "arg": x}})
     body = term(binder("lam", universe, value, grade))
     typ = term(binder("forallE", universe, universe, declared or grade))
     const = {"name": 3, "type": typ, "body": None if axiom else body, "univs": "mono"}
@@ -77,8 +73,12 @@ def main(checker):
         check(example("many"), "ACCEPT", "--prop", "--runtime")
         check(example("zero", use=False), "ACCEPT", "--runtime", "--rocq")
         check(example("zero", use=False, declared="many"), "REJECT", "--runtime")
-        check(example("zero", slot="many"), "REJECT", "--runtime")
-        check(example("zero", slot="zero"), "ACCEPT", "--runtime")
+        fixtures = Path(__file__).resolve().parent / "fixtures" / "qtt"
+        for name, expected in (("erased_argument", "ACCEPT"), ("retained_argument", "REJECT")):
+            data = (fixtures / (name + ".ndjson")).read_text()
+            rows = [json.loads(line) for line in data.splitlines()]
+            check(rows, "ACCEPT")
+            check(rows, expected, "--runtime")
         check(example("zero", follow="independent"), "REJECT", "--runtime")
         check(example("zero", global_grade="zero"), "REJECT", "--runtime")
         check(example("zero", global_grade="zero", follow="independent"), "ACCEPT", "--runtime")
