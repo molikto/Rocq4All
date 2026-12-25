@@ -123,6 +123,8 @@ struct
   let tRelevance = ast "relevance"
   let (tRelevant,tIrrelevant) = (ast "Relevant", ast "Irrelevant")
   let taname = ast "aname"
+  let tMMany = ast "MMany"
+  let tmkBindAnnMult = ast "mkBindAnnMult"
   let tmkBindAnn = ast "mkBindAnn"
   let nAnon = ast "nAnon"
   let nNamed = ast "nNamed"

@@ -57,6 +57,8 @@ Register BinNums.Z0 as metarocq.Z.zero.
 Register MetaRocq.Common.BasicAst.relevance as metarocq.ast.relevance.
 Register MetaRocq.Common.BasicAst.Relevant as metarocq.ast.Relevant.
 Register MetaRocq.Common.BasicAst.Irrelevant as metarocq.ast.Irrelevant.
+Register MetaRocq.Common.BasicAst.MMany as metarocq.ast.MMany.
+Register MetaRocq.Common.BasicAst.mkBindAnnMult as metarocq.ast.mkBindAnnMult.
 Register MetaRocq.Common.BasicAst.mkBindAnn as metarocq.ast.mkBindAnn.
 Register MetaRocq.Common.BasicAst.aname as metarocq.ast.aname.
 

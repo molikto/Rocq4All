@@ -151,12 +151,15 @@ struct
 
   let unquote_aname trm =
     let (h,args) = app_full trm [] in
-    if Constr.equal h (Lazy.force tmkBindAnn) then
-      match args with
-        _ :: nm :: relevance :: _ -> { Context.binder_name = unquote_name nm; Context.binder_relevance = unquote_relevance relevance }
-      | _ -> bad_term_verb trm "unquote_aname"
-    else
-      not_supported_verb trm "unquote_aname"
+    (* Rocq binders have no independent zero-use permission. Accept both
+       the default constructor wrapper and its reduced form. *)
+    match args with
+    | [_; nm; relevance] when Constr.equal h (Lazy.force tmkBindAnn) ->
+        { Context.binder_name = unquote_name nm; Context.binder_relevance = unquote_relevance relevance }
+    | [_; nm; relevance; mult] when Constr.equal h (Lazy.force tmkBindAnnMult)
+                                    && Constr.equal mult (Lazy.force tMMany) ->
+        { Context.binder_name = unquote_name nm; Context.binder_relevance = unquote_relevance relevance }
+    | _ -> not_supported_verb trm "unquote_aname"
 
   let get_level evm s =
     let invalid () = CErrors.user_err (str ("Invalid universe level " ^ s ^ ".")) in

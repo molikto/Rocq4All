@@ -427,7 +427,7 @@ struct
   let mk_constant_body ty tm uctx rel height opaque =
     let tm = quote_optionl tTerm tm in
     let quot = to_coq_option (Lazy.force tquot_kind) (fun x -> x) None in
-    constr_mkApp (tBuild_constant_body, [|ty; tm; uctx; rel; quot; height; quote_bool false; quote_bool opaque|])
+    constr_mkApp (tBuild_constant_body, [|ty; tm; uctx; rel; Lazy.force tMMany; quot; height; quote_bool false; quote_bool opaque|])
 
   let mk_inductive_decl mind =
     constr_mkApp (tInductiveDecl, [|mind|])

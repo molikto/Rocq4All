@@ -654,6 +654,8 @@ Module Env.
     cst_universes : universes_decl;
     (** Proof relevance of this constant. *)
     cst_relevance : relevance ;
+    (** Runtime permission, independent of proof relevance. *)
+    cst_mult : mult;
     (** Which of Lean's four quotient constants this is, if any. *)
     cst_quot : option quot_kind;
     (** Definition dependency height, used only to choose delta-unfolding order.

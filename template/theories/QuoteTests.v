@@ -20,6 +20,27 @@ Check (quoted_zero : Ast.term).
 MetaRocq Quote Definition quoted_identity := (fun x : nat => x).
 Check (quoted_identity : Ast.term).
 
+Example quote_unrestricted_binder :
+  match quoted_identity with
+  | tLambda na _ _ => na.(binder_mult) = MMany
+  | _ => False
+  end.
+Proof. reflexivity. Qed.
+
+(** Forced evaluation exposes [mkBindAnnMult] to the denoter. *)
+Definition quoted_reduced_identity := Eval cbv in quoted_identity.
+MetaRocq Unquote Definition unquoted_reduced_identity := quoted_reduced_identity.
+Example unquote_unrestricted_binder : unquoted_reduced_identity 2 = 2.
+Proof. reflexivity. Qed.
+
+(** A zero-use declaration cannot be exported as an ordinary Rocq binder. *)
+Definition quoted_zero_identity :=
+  match quoted_identity with
+  | tLambda na A body => tLambda (mkBindAnnMult nAnon Relevant MZero) A body
+  | t => t
+  end.
+Fail MetaRocq Unquote Definition unquoted_zero_identity := quoted_zero_identity.
+
 (** A sort, a product and an application. *)
 MetaRocq Quote Definition quoted_arrow := (nat -> nat).
 MetaRocq Quote Definition quoted_app := (S 0).
@@ -44,6 +65,12 @@ MetaRocq Quote Recursively Definition quoted_point := point.
 Polymorphic Definition universe_identity@{u} (A : Type@{u}) (x : A) := x.
 MetaRocq Quote Recursively Definition quoted_universe_identity := universe_identity.
 Check (quoted_universe_identity : Ast.Env.program).
+Example quote_unrestricted_constant :
+  match (fst quoted_universe_identity).(Ast.Env.declarations) with
+  | (_, Ast.Env.ConstantDecl d) :: _ => d.(Ast.Env.cst_mult) = MMany
+  | _ => False
+  end.
+Proof. reflexivity. Qed.
 
 Polymorphic Inductive universe_box@{u} (A : Type@{u}) : Type@{u} :=
 | make_universe_box : A -> universe_box A.
