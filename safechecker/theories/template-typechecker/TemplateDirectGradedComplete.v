@@ -54,6 +54,13 @@ Local Abbreviation supported t := (in_fragment settings (trans t)).
 Definition data_type A :=
   match A with tInd _ _ _ => true | _ => false end.
 
+(** A reference or sort has a principal inferred type even if its
+    assigned type is a variable, product or sort. *)
+Definition principal_input t :=
+  match t with tRel _ | tConst _ _ | tSort _ => true | _ => false end.
+
+Definition retained_domain A a := principal_input a || data_type A.
+
 Fixpoint runtime_fragment (t : term) : bool :=
   match t with
   | tRel _ | tConst _ _ | tSort _ => true
@@ -65,12 +72,12 @@ Fixpoint runtime_fragment (t : term) : bool :=
     negb (Sort.is_sprop sb) && runtime_fragment f &&
     match direct_grade na with
     | MZero => supported a
-    | MMany => data_type A && runtime_fragment a
+    | MMany => retained_domain A a && runtime_fragment a
     end
   | tLetIn na _ b A t _ =>
     match direct_grade na with
     | MZero => supported b && supported A && runtime_fragment t
-    | MMany => data_type A && runtime_fragment b && supported A && runtime_fragment t
+    | MMany => retained_domain A b && runtime_fragment b && supported A && runtime_fragment t
     end
   | _ => false
   end.
@@ -143,11 +150,51 @@ Definition argument Γ a :=
     (fun _ => infer_static settings (trans a) (trans_local Γ))
     (fun _ => infer_runtime (trans a) (trans_local Γ)).
 
+Lemma principal_run {Γ a A} (ha : Σ ⨾ Γ ⊢ a : A)
+    (shape : principal_input a = true) (accepted : ready Γ a) :
+  exists X, ∥ Σ ⨾ Γ ⊢ a : X ∥ /\
+    infer_runtime (trans a) (trans_local Γ) ↦ Some (trans X).
+Proof.
+  destruct accepted as [Y [B [r [spec run]]]].
+  destruct a; try discriminate; unfold infer_runtime in *;
+    cbn [trans template_direct_runtime_guarded] in *.
+  - rw /trans_local nth_error_map in run |- *.
+    destruct (nth_error Γ n) as [d|] eqn:found;
+      [|pose proof (direct_hasdef_unique _ _ _ run (hasdef_ret _ _)); discriminate].
+    cbn [option_map] in run |- *. destruct (direct_grade _) in run |- *.
+    + pose proof (direct_hasdef_unique _ _ _ run (hasdef_ret _ _)); discriminate.
+    + exists (lift0 (S n) d.(decl_type)). split.
+      * exact (sq (type_Rel Σ Γ n d (typing_wf_local ha) found)).
+      * rw trans_lift. apply hasdef_ret.
+  - match type of ha with | _ ⨾ _ ⊢ tSort ?u : _ => exists (tSort (Sort.super u)) end. split.
+    + apply sq. apply type_Sort; [exact (typing_wf_local ha)|now apply (typing_sort_wf wfΣ ha)].
+    + cbn [direct_graded_static_guarded template_direct_infer] in run |- *.
+      destruct (sorts _); [apply hasdef_ret|].
+      pose proof (direct_hasdef_unique _ _ _ run (hasdef_ret _ _)); discriminate.
+  - destruct (inversion_tConst (wfΣ := wfΣ) ha) as [cb [local [decl inst]]].
+    eexists. split.
+    + exact (sq (type_Const Σ Γ _ _ _ local decl inst)).
+    + destruct (direct_runtime_constant _ _) in run |- *.
+      * exact (direct_constant_complete translated instances settings.(direct_complete_instances) _ _ _ decl inst).
+      * pose proof (direct_hasdef_unique _ _ _ run (hasdef_ret _ _)); discriminate.
+Qed.
+
 Lemma retained_argument_complete {Γ a A} :
-  Σ ⨾ Γ ⊢ a : A -> data_type A = true -> ready Γ a ->
+  Σ ⨾ Γ ⊢ a : A -> retained_domain A a = true -> ready Γ a ->
   direct_check_accepted Σ Γ a (argument Γ a MMany).
 Proof.
-  intros ha data [X [B [s [[[[tx sb] raised]] run]]]] Y r ty sy.
+  intros ha data accepted Y r ty sy.
+  unfold retained_domain in data. apply Bool.orb_true_iff in data as [shape|data].
+  { destruct (principal_run ha shape accepted) as [X [[tx] run]].
+    destruct (annotated_typing_boundary (wfΣ := wfΣ) tx) as [u sx].
+    destruct (@direct_model_types_total cf gc pc pst Σ declarations backend conversion
+      Γ X Y u r sx sy) as [answer [compared same]].
+    assert (yes : answer = true)
+      by (apply same; exact (sq (typing_unique wfΣ _ _ _ _ tx ty))).
+    unfold argument. cbn [direct_mode_check].
+    eapply direct_bind_some; [exact run|].
+    eapply direct_bind_some; [exact compared|]. rw yes. apply hasdef_ret. }
+  destruct accepted as [X [B [s [[[[tx sb] raised]] run]]]].
   destruct (annotated_typing_boundary (wfΣ := wfΣ) ha) as [u sa].
   assert (ch : Chain Σ Γ B A).
   { pose proof (raise_chain_right Σ raised (typing_unique wfΣ _ _ _ _ tx ha)) as lift.
@@ -163,7 +210,7 @@ Qed.
 
 Lemma ready_retained_let {Γ na s b A t B T} :
   Σ ⨾ Γ ⊢ tLetIn na s b A t B : T -> direct_grade na = MMany ->
-  data_type A = true -> ready Γ b -> supported A = true ->
+  retained_domain A b = true -> ready Γ b -> supported A = true ->
   ready (Γ ,, vdef na s b A) t -> ready Γ (tLetIn na s b A t B).
 Proof.
   intros ht many data value okA body.
