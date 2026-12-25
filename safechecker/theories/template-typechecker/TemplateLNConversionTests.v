@@ -84,6 +84,11 @@ Example comparison_does_not_erase_binder_relevance :
     (Ast.tLambda irrelevant_label ty (Ast.tRel 0)) = None.
 Proof. reflexivity. Qed.
 
+Example comparison_does_not_erase_binder_grade :
+  V.probe [] allow 0 [] Sort.type1 identity
+    (Ast.tLambda (mkBindAnnMult nAnon Relevant MZero) ty (Ast.tRel 0)) = None.
+Proof. reflexivity. Qed.
+
 Example unrelated_residuals_decline :
   V.probe [] allow 3 [local_type] Sort.type1
     (Ast.tRel 0) (Ast.tSort Sort.type0) = None.
@@ -110,7 +115,7 @@ Local Definition global_identity relevance : Ast.Env.global_declarations :=
     {| Ast.Env.cst_type := Ast.tProd label ty ty;
        Ast.Env.cst_body := Some identity;
        Ast.Env.cst_universes := Monomorphic_ctx;
-       Ast.Env.cst_relevance := relevance;
+       Ast.Env.cst_relevance := relevance; Ast.Env.cst_mult := MMany;
        Ast.Env.cst_quot := None;
        Ast.Env.cst_height := 1;
        Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false |})].
@@ -171,7 +176,7 @@ Local Definition indexed_env family : Ast.Env.global_declarations :=
     {| Ast.Env.cst_type := Ast.tProd label ty (Ast.tApp family [Ast.tRel 0]);
        Ast.Env.cst_body := None;
        Ast.Env.cst_universes := Monomorphic_ctx;
-       Ast.Env.cst_relevance := Relevant;
+       Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := MMany;
        Ast.Env.cst_quot := None;
        Ast.Env.cst_height := 1;
        Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false |})].
@@ -188,7 +193,7 @@ Local Definition producer family := Ast.Env.ConstantDecl
   {| Ast.Env.cst_type := Ast.tProd label ty (Ast.tApp family [Ast.tRel 0]);
      Ast.Env.cst_body := Some identity;
      Ast.Env.cst_universes := Monomorphic_ctx;
-     Ast.Env.cst_relevance := Relevant;
+     Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := MMany;
      Ast.Env.cst_quot := None;
      Ast.Env.cst_height := 1;
      Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false |}.
@@ -228,7 +233,7 @@ Example constant_result_is_a_candidate :
     [(global_key, Ast.Env.ConstantDecl
       {| Ast.Env.cst_type := Ast.tProd label ty (Ast.tConst other_key []);
          Ast.Env.cst_body := None; Ast.Env.cst_universes := Monomorphic_ctx;
-         Ast.Env.cst_relevance := Relevant; Ast.Env.cst_quot := None;
+         Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := MMany; Ast.Env.cst_quot := None;
          Ast.Env.cst_height := 1; Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false |})]
     global_key 1 = true.
 Proof. split; reflexivity. Qed.
@@ -574,7 +579,7 @@ Example projection_context_uses_spines :
       {| Ast.Env.cst_type := Ast.tProd label ty (Ast.tProd label ty
            (Ast.tProd label ty (Ast.tProd label ty (Ast.tSort result))));
          Ast.Env.cst_body := None; Ast.Env.cst_universes := Monomorphic_ctx;
-         Ast.Env.cst_relevance := Relevant; Ast.Env.cst_quot := None;
+         Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := MMany; Ast.Env.cst_quot := None;
          Ast.Env.cst_height := 1; Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false |})] in
   let endpoints := [local (Ast.tApp f [i; v; v; v])] in
   N.projection_context (env Sort.type0) endpoints = true /\
@@ -755,7 +760,7 @@ Example compare_higher_order_calls_before_expansion :
        {| Ast.Env.cst_type := Ast.tProd label ty ty;
           Ast.Env.cst_body := value;
           Ast.Env.cst_universes := Monomorphic_ctx;
-          Ast.Env.cst_relevance := Relevant;
+          Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := MMany;
           Ast.Env.cst_quot := None;
           Ast.Env.cst_height := 1;
           Ast.Env.cst_abbrev := abbrev; Ast.Env.cst_opaque := false |})] in
@@ -1296,7 +1301,7 @@ Local Definition product_alias height : Ast.Env.global_declarations :=
     {| Ast.Env.cst_type := Ast.tSort product_alias_sort;
        Ast.Env.cst_body := Some (Ast.tProd label ty ty);
        Ast.Env.cst_universes := Monomorphic_ctx;
-       Ast.Env.cst_relevance := Relevant;
+       Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := MMany;
        Ast.Env.cst_quot := None;
        Ast.Env.cst_height := height;
        Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false |})].
@@ -1493,7 +1498,7 @@ Local Definition constant_fixture body : Ast.Env.constant_body :=
   {| Ast.Env.cst_type := dependent_identity_ty;
      Ast.Env.cst_body := body;
      Ast.Env.cst_universes := Monomorphic_ctx;
-     Ast.Env.cst_relevance := Relevant;
+     Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := MMany;
      Ast.Env.cst_quot := None;
      Ast.Env.cst_height := 1;
      Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false |}.
@@ -1593,7 +1598,7 @@ Local Definition sort_alias_declarations height : Ast.Env.global_declarations :=
     {| Ast.Env.cst_type := Ast.tSort (Sort.super Sort.type0);
        Ast.Env.cst_body := Some ty;
        Ast.Env.cst_universes := Monomorphic_ctx;
-       Ast.Env.cst_relevance := Relevant;
+       Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := MMany;
        Ast.Env.cst_quot := None;
        Ast.Env.cst_height := height;
        Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false |})].
@@ -5502,6 +5507,7 @@ Local Definition cast_quotient sort :=
      Ast.Env.cst_body := quotient_type.(Ast.Env.cst_body);
      Ast.Env.cst_universes := quotient_type.(Ast.Env.cst_universes);
      Ast.Env.cst_relevance := quotient_type.(Ast.Env.cst_relevance);
+     Ast.Env.cst_mult := quotient_type.(Ast.Env.cst_mult);
      Ast.Env.cst_quot := quotient_type.(Ast.Env.cst_quot);
      Ast.Env.cst_height := quotient_type.(Ast.Env.cst_height);
      Ast.Env.cst_abbrev := quotient_type.(Ast.Env.cst_abbrev);
@@ -6247,10 +6253,10 @@ End ReachedRequests.
 Definition level := Ast.tSort Sort.type0.
 Definition other_level := Ast.tSort (Sort.super Sort.type0).
 Definition local body := TemplateBasicAst.mkdecl
-  {| binder_name := nAnon; binder_relevance := Relevant |} (Some body) other_level.
+  (mkBindAnn nAnon Relevant) (Some body) other_level.
 Definition source := [local level; local level].
 Definition delayed_level := Ast.tLetIn
-  {| binder_name := nAnon; binder_relevance := Relevant |} level other_level (Ast.tRel 0).
+  (mkBindAnn nAnon Relevant) level other_level (Ast.tRel 0).
 Definition target := [local delayed_level; local level].
 Local Abbreviation universes := template_exact_universes.
 Definition foreign (q : template_request) : partial (template_response q) :=
@@ -6417,7 +6423,7 @@ Fixpoint product_normal (tree : product_tree) (index : nat) : normal_form :=
   match tree with
   | leaf => nfRel index
   | fork domain codomain =>
-      nfProd Relevant Sort.sProp Sort.sProp
+      nfProd (binder_key prop_name) Sort.sProp Sort.sProp
         (product_normal domain index) (product_normal codomain (S index))
   end.
 
