@@ -129,10 +129,10 @@ Definition ind (k : kername) : inductive := {| inductive_mind := k; inductive_in
 
 Definition binder (n : lean_name) : aname :=
   {| binder_name := match n with [] => nAnon | _ => nNamed (show_name n) end;
-     binder_relevance := Relevant |}.
+     binder_relevance := Relevant; binder_mult := MMany |}.
 
 Definition with_relevance (n : aname) (r : relevance) : aname :=
-  {| binder_name := binder_name n; binder_relevance := r |}.
+  mkBindAnnMult (binder_name n) r (binder_mult n).
 
 Definition rel (n : nat) : term := tRel n.
 Definition lift0 (n : nat) (t : term) : term := lift n 0 t.
@@ -241,7 +241,7 @@ Definition plain_universes (u : universes_decl) : universes_decl :=
   | Monomorphic_ctx => Monomorphic_ctx
   end.
 
-Definition bn (s : string) (r : relevance) : aname := {| binder_name := nNamed s; binder_relevance := r |}.
+Definition bn (s : string) (r : relevance) : aname := mkBindAnn (nNamed s) r.
 Definition lv0 : Universe.t := Universe.make (LevelExpr.make (Level.lvar 0)).
 Definition lv1 : Universe.t := Universe.make (LevelExpr.make (Level.lvar 1)).
 Definition sProp : term := tSort Sort.sSProp.
