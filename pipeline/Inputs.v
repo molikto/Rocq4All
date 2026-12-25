@@ -37,7 +37,7 @@ Definition nat_with (name : ident) (ty : Ast.term) (body : option Ast.term) :
   {| Ast.Env.universes := Σ.(Ast.Env.universes);
      Ast.Env.declarations := ((MPfile ["Driver"], name),
        Ast.Env.ConstantDecl {| Ast.Env.cst_type := ty; Ast.Env.cst_body := body;
-         Ast.Env.cst_universes := Monomorphic_ctx; Ast.Env.cst_relevance := Relevant;
+         Ast.Env.cst_universes := Monomorphic_ctx; Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := MMany;
          Ast.Env.cst_quot := None ; Ast.Env.cst_height := 0; Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false  |})
        :: Σ.(Ast.Env.declarations);
      Ast.Env.retroknowledge := Σ.(Ast.Env.retroknowledge) |}.
@@ -116,7 +116,7 @@ Definition native_with (name : ident) (ty : Ast.term) (body : option Ast.term) :
     Ast.Env.declarations :=
      [((MPfile ["Driver"],name), Ast.Env.ConstantDecl
        {| Ast.Env.cst_type := ty; Ast.Env.cst_body := body;
-          Ast.Env.cst_universes := Monomorphic_ctx; Ast.Env.cst_relevance := Relevant;
+          Ast.Env.cst_universes := Monomorphic_ctx; Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := MMany;
           Ast.Env.cst_quot := None; Ast.Env.cst_height := 0; Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false  |});
       (PCUICNatRegistrationTests.nr_nat, Ast.Env.InductiveDecl PCUICNatRegistrationBridgeTests.tr_nat)] |}.
 (** Native elimination and mixed constructor conversion are exercised through
@@ -127,7 +127,7 @@ Definition native_nat (n : N) := Ast.tNat native_ind (NatLit.of_N n).
     would also change the constructor-smallness obligation. The arity cast
     erases to the same recursive field, but its original typing must fail. *)
 Definition native_field_name name : aname :=
- {| binder_name := nNamed name; binder_relevance := Relevant |}.
+ {| binder_name := nNamed name; binder_relevance := Relevant; binder_mult := MMany |}.
 Definition native_field_cast target := Ast.tCast (Ast.tRel 0) Cast target.
 Definition native_field_nat field : Ast.Env.mutual_inductive_body :=
  {| Ast.Env.ind_finite := Finite; Ast.Env.ind_npars := 0;
@@ -228,7 +228,7 @@ Definition native_arithmetic_env body lhs rhs : Ast.Env.global_env :=
      match env.(Ast.Env.declarations) with
      | checked :: rest => checked :: (native_add_key,Ast.Env.ConstantDecl
        {| Ast.Env.cst_type := native_add_type; Ast.Env.cst_body := Some body;
-          Ast.Env.cst_universes := Monomorphic_ctx; Ast.Env.cst_relevance := Relevant; Ast.Env.cst_quot := None; Ast.Env.cst_height := 0; Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false  |}) :: rest
+          Ast.Env.cst_universes := Monomorphic_ctx; Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := MMany; Ast.Env.cst_quot := None; Ast.Env.cst_height := 0; Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false  |}) :: rest
      | [] => [] end;
     Ast.Env.retroknowledge := env.(Ast.Env.retroknowledge) |}.
 Definition native_add_million := native_arithmetic_env native_add_body
@@ -412,7 +412,7 @@ MetaRocq Quote Recursively Definition quoted_unplain_type := boxed_zero.
 Definition env_cast_type : Ast.Env.global_env :=
   nat_with "cast_type" (Ast.tCast (Ast.tInd nat_ind []) Cast (Ast.tSort Sort.type0))
     (Some (Ast.tConstruct nat_ind 0 [])).
-Definition anon : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition anon : aname := {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |}.
 Definition name_successor (c : Ast.Env.constructor_body) : Ast.Env.constructor_body :=
   if Nat.eqb c.(Ast.Env.cstr_arity) 1 then
     {| Ast.Env.cstr_name := c.(Ast.Env.cstr_name);
@@ -444,8 +444,15 @@ Definition env_named_block : Ast.Env.global_env :=
 Definition add_kn : kername :=
   match ExportTests.quoted_add.2 with Ast.tConst kn _ => kn | _ => nat_kn end.
 Definition synth_kn (i : nat) : kername := (MPfile ["Synthetic"], "c" ++ string_of_nat i).
-Definition rel_name (s : ident) : aname := {| binder_name := nNamed s; binder_relevance := Relevant |}.
+Definition rel_name (s : ident) : aname := {| binder_name := nNamed s; binder_relevance := Relevant; binder_mult := MMany |}.
 Definition tnat : Ast.term := Ast.tInd nat_ind [].
+(** Same domain and constant body in both tests. Only the grade of
+    the lambda changes relative to the declared product. *)
+Definition graded_nat_function (grade : mult) : Ast.Env.global_env :=
+  let binder m := {| binder_name := nAnon; binder_relevance := Relevant; binder_mult := m |} in
+  nat_with "graded_nat" (Ast.tProd (binder MZero) tnat tnat)
+    (Some (Ast.tLambda (binder grade) tnat (Ast.tConstruct nat_ind 0 []))).
+
 Definition tadd (a b : Ast.term) : Ast.term := Ast.tApp (Ast.tConst add_kn []) [a; b].
 
 Definition synth_body (width i : nat) : Ast.term :=
@@ -460,7 +467,7 @@ Definition synthetic_env (width n : nat) : Ast.Env.global_env :=
   let decl i := (synth_kn i, Ast.Env.ConstantDecl
     {| Ast.Env.cst_type := Ast.tProd (rel_name "x") tnat tnat;
        Ast.Env.cst_body := Some (synth_body width i);
-       Ast.Env.cst_universes := Monomorphic_ctx; Ast.Env.cst_relevance := Relevant;
+       Ast.Env.cst_universes := Monomorphic_ctx; Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := MMany;
          Ast.Env.cst_quot := None ; Ast.Env.cst_height := 0; Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false  |}) in
   {| Ast.Env.universes := Σ.(Ast.Env.universes);
      Ast.Env.declarations := List.app (rev_map decl (seq 0 n)) Σ.(Ast.Env.declarations);
@@ -537,6 +544,8 @@ Definition test_environments : list (string * string * string * Ast.Env.global_e
    ("unplain_type", sprop, ACCEPT, quoted_unplain_type.1);
    ("cast_type", sprop, ACCEPT, env_cast_type);
    ("named_block", sprop, ACCEPT, env_named_block);
+   ("graded_nat", sprop, ACCEPT, graded_nat_function MZero);
+   ("grade_mismatch", sprop, REJECT, graded_nat_function MMany);
    ("synthetic_500", sprop, ACCEPT, synthetic_env 8 500);
    ("synthetic_2000", sprop, ACCEPT, synthetic_env 8 2000);
    (* A mutual block *)

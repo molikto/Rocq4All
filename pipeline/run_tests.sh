@@ -144,6 +144,14 @@ while read -r name flags verdict; do
   expect "$name" "$flags" "$verdict" "tests/$name.ndjson"
 done < tests/manifest
 
+# A fixpoint alone would miss the loss of both grades on the first pass.
+identical graded_nat tests/graded_nat.ndjson
+if [ "$(grep -o '"mult":"zero"' tests/out/graded_nat.out.ndjson | wc -l)" -ne 2 ]; then
+  fail "graded_nat must preserve the zero annotations on both product and lambda"
+fi
+sed 's/"mult":"zero"/"mult":"unknown"/g' tests/graded_nat.ndjson > tests/out/unknown_grade.ndjson
+expect unknown_grade sprop "PARSE ERROR" tests/out/unknown_grade.ndjson
+
 # Cuts.  add.ndjson has two declarations (nat, Nat.add); its first
 # declaration line is the rinductive of nat.
 add=tests/add.ndjson
