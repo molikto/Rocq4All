@@ -159,7 +159,7 @@ Lemma direct_constant_declaration_complete (forward : direct_forward_translation
     Σ.1.(retroknowledge) kn (trans_constant_body d) ↦ Some s.
 Proof.
   destruct typed as [[body [s [sorted [[unused rel]]]]] [quot]].
-  destruct d as [ty bd univs rl qt]. cbn in body, sorted, rel, quot.
+  destruct d as [ty bd univs rl qt height abbrev opaque mlt]. cbn in body, sorted, rel, quot.
   unfold direct_constant_declaration. cbn [Ast.Env.cst_quot trans_constant_body].
   split.
   { unfold direct_constant_view, trans_constant_body. cbn.
@@ -176,7 +176,7 @@ Proof.
     exists (quot_sort q m e k). unfold direct_quot_declaration. rw hrq hrm hre.
     have checks : direct_quot_checks declarations valid_sort valid_instance Σ.1.(retroknowledge) kn k q m e
       (trans_constant_body {| cst_type := quot_type q m e k; cst_body := None; cst_universes := univs;
-        cst_relevance := rl; cst_quot := Some k ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}) = true.
+        cst_relevance := rl; cst_mult := mlt; cst_quot := Some k ; cst_height := height; cst_abbrev := abbrev; cst_opaque := opaque  |}) = true.
     { unfold direct_quot_checks, trans_constant_body.
       cbn [Ast.Env.cst_type Ast.Env.cst_body Ast.Env.cst_universes Ast.Env.cst_relevance option_map direct_no_body].
       have wfΣ := settings.(direct_complete_environment).
