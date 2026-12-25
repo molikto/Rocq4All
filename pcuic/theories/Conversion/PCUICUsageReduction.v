@@ -48,6 +48,39 @@ Context {positivity_criterion : PositivityCriterion} {positivity_stable : Positi
   {cf : checker_flags} {gc : GuardChecker} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
   {Σ : global_env_ext} (wfΣ : wf Σ).
 
+(** Template forgets sort lifts. They neither grant nor consume
+    permission to use a variable in the lifted code. *)
+Lemma graded_up {Γ σ A s s'} :
+  graded_typing Σ Γ σ A (tSort s) ->
+  wf_sort Σ s' -> leq_sort (global_ext_constraints Σ) s s' ->
+  graded_typing Σ Γ σ (tUp s s' A) (tSort s').
+Proof. intros [ht use] ws le. exact (type_Up Σ Γ A s s' ht ws le, use). Qed.
+
+Lemma graded_up_refl {Γ σ s s' A T} :
+  normal_sort_eqb Σ s s' = true ->
+  graded_typing Σ Γ σ (tUp s s' A) T -> graded_typing Σ Γ σ A T.
+Proof.
+  intros eq [ht use].
+  exact ((conv_typing wfΣ _ _ _ _ (up_refl_step_comparison_sound wfΣ eq ht)).2, use).
+Qed.
+
+Lemma graded_up_up {Γ σ s s' s'' A T} :
+  graded_typing Σ Γ σ (tUp s' s'' (tUp s s' A)) T ->
+  graded_typing Σ Γ σ (tUp s s'' A) T.
+Proof.
+  intros [ht use].
+  exact ((conv_typing wfΣ _ _ _ _ (up_up_step_comparison_sound wfΣ ht)).2, use).
+Qed.
+
+Lemma graded_up_prod {Γ σ s s' na sA sB A B T} :
+  normal_sort_eqb Σ s (Sort.sort_of_product sA sB) = true ->
+  graded_typing Σ Γ σ (tUp s s' (tProd na sA sB A B)) T ->
+  graded_typing Σ Γ σ (tProd na sA s' A (tUp sB s' B)) T.
+Proof.
+  intros eq [ht use].
+  exact ((conv_typing wfΣ _ _ _ _ (up_prod_step_comparison_sound wfΣ eq ht)).2, use).
+Qed.
+
 Lemma graded_zeta Γ σ na s a A b B T :
   graded_typing Σ Γ σ (tLetIn na s a A b B) T ->
   graded_typing Σ Γ σ (b {0 := a}) T.
