@@ -53,7 +53,7 @@ Definition set_body (b : term) (kd : kername * global_decl) : kername * global_d
   match snd kd with
   | ConstantDecl c =>
     (fst kd, ConstantDecl {| cst_type := c.(cst_type); cst_body := Some b;
-                              cst_universes := c.(cst_universes); cst_relevance := c.(cst_relevance);
+                              cst_universes := c.(cst_universes); cst_relevance := c.(cst_relevance); cst_mult := c.(cst_mult);
                               cst_quot := c.(cst_quot) ; cst_height := c.(cst_height); cst_abbrev := c.(cst_abbrev); cst_opaque := c.(cst_opaque)  |})
   | InductiveDecl _ => kd
   end.
@@ -102,7 +102,7 @@ Definition succ_env (b : term) : global_env :=
      declarations :=
        ((MPfile ["T"], "c"),
         ConstantDecl {| cst_type := tProd (na "n") tnat tnat; cst_body := Some b;
-                        cst_universes := Monomorphic_ctx; cst_relevance := Relevant; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}) :: ds;
+                        cst_universes := Monomorphic_ctx; cst_relevance := Relevant; cst_mult := MMany; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}) :: ds;
      retroknowledge := (fst quoted_nat).(retroknowledge) |}.
 
 Definition succ := tConstruct ind_nat 1 [].
@@ -190,7 +190,7 @@ Proof. vm_compute. reflexivity. Qed.
 (** The universe context of [c] at mask 2 ([c.{u}], constraint
     [1 <= u]): another name, or no constraint. *)
 Definition with_univs (us : universes_decl) (c : constant_body) : constant_body :=
-  {| cst_type := cst_type c; cst_body := cst_body c; cst_universes := us; cst_relevance := cst_relevance c;
+  {| cst_type := cst_type c; cst_body := cst_body c; cst_universes := us; cst_relevance := cst_relevance c; cst_mult := cst_mult c;
      cst_quot := cst_quot c ; cst_height := cst_height c; cst_abbrev := cst_abbrev c; cst_opaque := cst_opaque c  |}.
 
 Definition c_at_2_univs (us : universes_decl) : global_env :=
@@ -222,7 +222,7 @@ Definition with_extra (Σ : global_env) : global_env :=
      declarations := (kn [NStr "extra"] 0,
        ConstantDecl {| cst_type := tInd (ind (kn [NStr "Nat"] 0)) []; cst_body := None;
                        cst_universes := Polymorphic_ctx ([], UnivConstraintSet.empty);
-                       cst_relevance := Relevant; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}) :: declarations Σ;
+                       cst_relevance := Relevant; cst_mult := MMany; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}) :: declarations Σ;
      retroknowledge := retroknowledge Σ |}.
 
 Example lean_extra_decl : back_agrees_d lean_spec (lean_of LF.natVal_5_lean) (with_extra (env_of LF.natVal_5_out)) = false.
@@ -238,7 +238,7 @@ Proof. vm_compute. reflexivity. Qed.
 Definition renamed_head (t : term) : term :=
   match t with
   | tApp (tLambda na a b) args =>
-    tApp (tLambda {| binder_name := nNamed "zz"; binder_relevance := binder_relevance na |} a b) args
+    tApp (tLambda {| binder_name := nNamed "zz"; binder_relevance := binder_relevance na; binder_mult := binder_mult na |} a b) args
   | t => t
   end.
 

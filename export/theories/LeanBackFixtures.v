@@ -1856,10 +1856,10 @@ Definition map_const (g : constant_body -> constant_body) (d : global_decl) : gl
 
 Definition with_body (g : term -> term) (c : constant_body) : constant_body :=
   {| cst_type := cst_type c; cst_body := option_map g (cst_body c); cst_universes := cst_universes c;
-     cst_relevance := cst_relevance c; cst_quot := cst_quot c ; cst_height := cst_height c; cst_abbrev := cst_abbrev c; cst_opaque := cst_opaque c  |}.
+     cst_relevance := cst_relevance c; cst_mult := cst_mult c; cst_quot := cst_quot c ; cst_height := cst_height c; cst_abbrev := cst_abbrev c; cst_opaque := cst_opaque c  |}.
 
 Definition with_type (ty : term) (c : constant_body) : constant_body :=
-  {| cst_type := ty; cst_body := cst_body c; cst_universes := cst_universes c; cst_relevance := cst_relevance c;
+  {| cst_type := ty; cst_body := cst_body c; cst_universes := cst_universes c; cst_relevance := cst_relevance c; cst_mult := cst_mult c;
      cst_quot := cst_quot c ; cst_height := cst_height c; cst_abbrev := cst_abbrev c; cst_opaque := cst_opaque c  |}.
 
 Definition decl_of (G : benv) (k : kername) : option constant_body :=
@@ -1950,7 +1950,7 @@ Definition last_replaced (x : term) (t : term) : term :=
 Definition wider_second_branch (t : term) : term :=
   match t with
   | tCase ci p c [b0; b1] =>
-    tCase ci p c [b0; {| bcontext := List.app (bcontext b1) [{| binder_name := nAnon; binder_relevance := Relevant |}];
+    tCase ci p c [b0; {| bcontext := List.app (bcontext b1) [{| binder_name := nAnon; binder_relevance := Relevant; binder_mult := MMany |}];
                         bbody := bbody b1 |}]
   | t => t
   end.
@@ -2001,7 +2001,7 @@ Definition quot_lift_with (type_from : kername) : option bool :=
   c <- decl_of G k ;;
   c' <- decl_of G type_from ;;
   Some (quot_const_ok k {| cst_type := cst_type c'; cst_body := cst_body c; cst_universes := cst_universes c;
-                           cst_relevance := cst_relevance c; cst_quot := cst_quot c ; cst_height := cst_height c; cst_abbrev := cst_abbrev c; cst_opaque := cst_opaque c  |}).
+                           cst_relevance := cst_relevance c; cst_mult := cst_mult c; cst_quot := cst_quot c ; cst_height := cst_height c; cst_abbrev := cst_abbrev c; cst_opaque := cst_opaque c  |}).
 
 Example quot_lift_own : quot_lift_with (kn quot_lift_name 0) = Some true.
 Proof. vm_compute. reflexivity. Qed.
@@ -2141,7 +2141,7 @@ Proof. vm_compute. reflexivity. Qed.
     name for the parameter than the arity's ([canon_ctor] renames it). *)
 Definition rename_first (t : term) : term :=
   match t with
-  | tProd na a b => tProd {| binder_name := nNamed "β"; binder_relevance := binder_relevance na |} a b
+  | tProd na a b => tProd {| binder_name := nNamed "β"; binder_relevance := binder_relevance na; binder_mult := binder_mult na |} a b
   | t => t
   end.
 
@@ -2205,7 +2205,7 @@ Definition copied (k k' : kername) (Σ : option global_env) : option global_env 
 
 Definition with_type_of (g : term -> term) (c : constant_body) : constant_body :=
   {| cst_type := g (cst_type c); cst_body := cst_body c; cst_universes := cst_universes c;
-     cst_relevance := cst_relevance c; cst_quot := cst_quot c ; cst_height := cst_height c; cst_abbrev := cst_abbrev c; cst_opaque := cst_opaque c  |}.
+     cst_relevance := cst_relevance c; cst_mult := cst_mult c; cst_quot := cst_quot c ; cst_height := cst_height c; cst_abbrev := cst_abbrev c; cst_opaque := cst_opaque c  |}.
 
 (** Every applied constructor [c a ..] as [(fun a => c a) a ..], in
     products and applications. *)
@@ -2213,7 +2213,7 @@ Fixpoint eta_ctors (t : term) : term :=
   match t with
   | tProd na a b => tProd na (eta_ctors a) (eta_ctors b)
   | tApp (tConstruct i j u) args =>
-    tApp (tLambda {| binder_name := nNamed "a"; binder_relevance := Relevant |}
+    tApp (tLambda {| binder_name := nNamed "a"; binder_relevance := Relevant; binder_mult := MMany |}
             (tSort (sType (Universe.of_level (Level.lvar 0)))) (tApp (tConstruct i j u) [tRel 0]))
       (map eta_ctors args)
   | tApp f args => tApp (eta_ctors f) (map eta_ctors args)

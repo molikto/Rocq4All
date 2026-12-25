@@ -175,7 +175,7 @@ Definition block (name : string) (npars : nat) (ctors : list string) (names : li
 
 Definition constant (names : list string) : global_decl :=
   ConstantDecl {| cst_type := dummy; cst_body := None; cst_universes := poly names;
-    cst_relevance := Relevant; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}.
+    cst_relevance := Relevant; cst_mult := MMany; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}.
 
 (** [f] has three universe parameters; at mask 5 only the middle one is
     in its context. *)
@@ -194,8 +194,8 @@ Definition nat_ind : inductive := ind (kn Nat 0).
 Definition prod_ind : inductive := ind (kn Prod 0).
 Definition U0 : Universe.t := Universe.of_level (Level.lvar 0).
 Definition back (t : term) : option xexpr := lean_of_term (benv_of Σ) be0 t.
-Definition named (s : string) : aname := {| binder_name := nNamed s; binder_relevance := Relevant |}.
-Definition anon : aname := {| binder_name := nAnon; binder_relevance := Irrelevant |}.
+Definition named (s : string) : aname := {| binder_name := nNamed s; binder_relevance := Relevant; binder_mult := MMany |}.
+Definition anon : aname := {| binder_name := nAnon; binder_relevance := Irrelevant; binder_mult := MMany |}.
 
 Example back_two :
   back (tApp (tConstruct nat_ind 1 []) [tApp (tConstruct nat_ind 1 []) [tConstruct nat_ind 0 []]]) =
@@ -341,7 +341,7 @@ Definition rec_body (brs : list (branch term)) : term :=
 Definition good : list (branch term) := [br rhs_false [tRel 3; tRel 2; tRel 1]; br rhs_true [tRel 3; tRel 2; tRel 1]].
 
 Definition rec_const (body : term) : constant_body :=
-  {| cst_type := rec_ty; cst_body := Some body; cst_universes := poly ["u"]; cst_relevance := Relevant;
+  {| cst_type := rec_ty; cst_body := Some body; cst_universes := poly ["u"]; cst_relevance := Relevant; cst_mult := MMany;
      cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}.
 
 Definition Σb (finite : recursivity_kind) (body : term) : global_env :=
@@ -397,7 +397,7 @@ Proof. vm_compute. reflexivity. Qed.
 (** The universe constraints are those of [universe_context]: not one
     more, not one fewer. *)
 Definition with_univs (u : universes_decl) (c : constant_body) : constant_body :=
-  {| cst_type := cst_type c; cst_body := cst_body c; cst_universes := u; cst_relevance := cst_relevance c;
+  {| cst_type := cst_type c; cst_body := cst_body c; cst_universes := u; cst_relevance := cst_relevance c; cst_mult := cst_mult c;
      cst_quot := cst_quot c ; cst_height := cst_height c; cst_abbrev := cst_abbrev c; cst_opaque := cst_opaque c  |}.
 
 Definition extra_cstr : UnivConstraint.t :=
@@ -502,7 +502,7 @@ Proof. vm_compute. reflexivity. Qed.
 Definition quot_prim (k : LeanAst.quot_kind) (names : list string) : constant_body :=
   {| cst_type := quot_prim_type k; cst_body := None;
      cst_universes := Polymorphic_ctx (map (fun s => nNamed s) names, UnivConstraintSet.empty);
-     cst_relevance := Relevant; cst_quot := Some (env_quot_kind k) ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}.
+     cst_relevance := Relevant; cst_mult := MMany; cst_quot := Some (env_quot_kind k) ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}.
 
 Example quot_const_type : quot_const_ok (kn quot_name 0) (quot_prim LeanAst.QType ["u"]) = true.
 Proof. vm_compute. reflexivity. Qed.
@@ -536,7 +536,7 @@ Proof. vm_compute. reflexivity. Qed.
 Definition quot_def (k : LeanAst.quot_kind) (mask : N) (names : list string) : option constant_body :=
   match quot_sprop_def k mask with
   | Some (ty, b) => Some {| cst_type := ty; cst_body := Some b; cst_universes := poly names;
-                            cst_relevance := Relevant; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}
+                            cst_relevance := Relevant; cst_mult := MMany; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |}
   | None => None
   end.
 
