@@ -226,6 +226,13 @@ Prop instead of the default SProp. This mode takes no output path.
   dependent substitution. Inductive indices are static. A constructor in
   SProp erases its entire spine. Other constructors use the grades of the
   parameters and fields in the declared telescope.
+* [Projections](../safechecker/theories/template-typechecker/TemplateDirectGradedProjection.v)
+  use the upstream projection checker in static positions. At runtime,
+  `direct_projection_allowed_sound` relates the permission read from a
+  raw constructor telescope to `runtime_projection` in PCUIC. Parameters
+  count toward the slot number, while local definitions consume no slot.
+  `direct_runtime_projection_correct` checks usage on the same record
+  value whose type is exposed to determine the projection result.
 * [Inductive blocks](../safechecker/theories/template-typechecker/TemplateDirectGradedBlock.v)
   pass the original staged arity, constructor and positivity checks.
   `direct_graded_block_correct` requires exact equality of the checked
@@ -259,23 +266,23 @@ Prop instead of the default SProp. This mode takes no output path.
   validator for recursion or inductive declarations.
 * [Canonicity for exported data](../safechecker/theories/pipeline/TemplateGradedCanonicity.v)
   uses the same assumptions. `graded_kernel_entry` recovers a graded
-  typing of the actual entry constant at the translation of its declared
-  type instantiated at the empty universe instance. For an accepted
+  typing of the actual entry constant. The inferred PCUIC type translates
+  to the declared Template type at the empty universe instance. For an accepted
   export whose entry type has an inductive head, `graded_kernel_canonicity`
   looks up the block and member in the parsed environment. If the block
   is not cofinite and the member has a non-SProp sort, the proof yields a
-  source reduction to a constructor and a fuel threshold. At every larger
-  budget the erased machine returns that constructor tag with exactly
+  source reduction to a constructor and a fuel threshold. At or above
+  that threshold the erased machine returns that constructor tag with exactly
   the retained arguments. The theorem needs no extra observability or
   source reduction premise. The witness is squashed.
 
 Runtime terms include variables, sorts, products, lambdas, lets, constants,
-fully applied inductive types and constructors, and flattened application
-spines. A runtime lambda body and function position must pass runtime
-checking even when the result could be a proof in SProp. Rejection may
-also mean unsupported syntax. Partial constructor applications, fixpoints,
-cofixpoints, cases, projections, quotient registrations, registered
-primitives and Lean imports remain outside this entry point. Contextual
+fully applied inductive types and constructors, record projections and
+flattened application spines. A runtime lambda body and function position
+must pass runtime checking even when the result could be a proof in SProp.
+Rejection may also mean unsupported syntax. Partial constructor applications,
+fixpoints, cofixpoints, cases, quotient registrations, registered primitives
+and Lean imports remain outside this entry point. Contextual
 metavariables require resolution before this final program check.
 
 The [Rocq tests](../safechecker/theories/template-typechecker/TemplateDirectUsageTests.v)
@@ -288,8 +295,18 @@ slot succeeds and passing it to a retained slot fails. The constructor
 tests vary the field and caller grades independently. The dependent
 `Box` example uses an erased type parameter to check a retained field.
 The closed `erased_axiom` entry returns a constructor whose erased field
-contains an axiom. Retaining this field causes rejection. Run these
-commands from the repository root after building the pipeline.
+contains an axiom. Retaining this field causes rejection. In the projection
+fixture, the parameter is erased and the field is retained. The tests
+vary the record and field permissions independently.
+
+The generated `sort_poly_sprop_record` fixture ends in an irrelevant
+constant. It is rejected as a runtime entry. Keeping the entire export
+and appending a relevant entry succeeds. The generated Type and Prop
+record examples and `record_eta` pass directly. To include these examples,
+pass `pipeline/tests` as the second argument to the test script after
+`export_tests.exe` has generated that directory.
+
+Run these commands from the repository root after building the pipeline.
 
 ```sh
 python3 pipeline/test_graded_runtime.py ./pipeline/checker.exe
@@ -298,6 +315,7 @@ pipeline/checker.exe --runtime pipeline/fixtures/qtt/retained_argument.ndjson  #
 pipeline/checker.exe --runtime pipeline/fixtures/qtt/erased_field.ndjson       # ACCEPT
 pipeline/checker.exe --runtime pipeline/fixtures/qtt/dependent_box.ndjson      # ACCEPT
 pipeline/checker.exe --runtime pipeline/fixtures/qtt/erased_axiom.ndjson       # ACCEPT
+pipeline/checker.exe --runtime pipeline/fixtures/qtt/record_projection.ndjson  # ACCEPT
 ```
 
 ## Runtime soundness
@@ -692,23 +710,25 @@ make -C setmodel Makefile.rocq
 ```
 
 These are normal `.vo` targets with proof checking enabled. They cover
-the full Template and export builds, all 508 safechecker modules and
+the full Template and export builds, all 509 safechecker modules and
 114 current set-model modules, including `CheckerConsistency`, `Assumptions` and
 `SetModelInstantiation`. The pipeline suite runs its optional external
 Lean reader test only if a separate `lean4export` checkout is available.
 That test was skipped here. The full suite passed before the addition of
 `--runtime`. With the rebuilt executable, the runtime tests passed for
-40 exports and four conflicting options. All 449 streaming
+51 standalone cases, eight generated export cases and four conflicting
+options. All 449 streaming
 cases matched the reference verdict, diagnostics and output. All 130
 Rocq cases passed the batch and incremental checks, including exact
 output agreement and replay of accepted outputs. The incremental verdict
 suite also matched all 194 cases.
 
-The nine runtime modules also passed independent kernel checking.
+The ten runtime modules also passed independent kernel checking.
 
 ```sh
 cd safechecker
 rocq check -silent $(grep '^-R' _RocqProject) \
+  -norec MetaRocq.SafeChecker.TemplateDirectGradedProjection \
   -norec MetaRocq.SafeChecker.TemplateDirectGradedStatic \
   -norec MetaRocq.SafeChecker.TemplateDirectGradedArguments \
   -norec MetaRocq.SafeChecker.TemplateDirectGradedBlock \
@@ -968,10 +988,13 @@ inference, sealed kernel and incremental Lean pipeline also passed. The same che
 `Consistency`, `CheckerConsistency`, `PCUICFixElimGuardSemanticsCorrect`
 and `SetModelInstantiation` in the set model.
 
-The identity typing and block usage proofs report only primitive types.
+The proofs for identity typing, block usage and projection permissions
+report only primitive types.
 
 ```coq
-From MetaRocq.SafeChecker Require Import TemplateDirectUsageTests TemplateDirectGradedBlock.
+From MetaRocq.SafeChecker Require Import TemplateDirectUsageTests
+  TemplateDirectGradedBlock TemplateDirectGradedProjection.
+Print Assumptions direct_projection_allowed_sound.
 Print Assumptions graded_block_fields_sound.
 Print Assumptions identity_static.
 Print Assumptions identity_runtime.
@@ -1004,10 +1027,12 @@ Print Assumptions check_template_direct_environment_complete.
 Print Assumptions TemplateLNKernelConversion.run_cached_sorted_cumul_exact_from_typed_oracle_accessibility.
 
 From MetaRocq.SafeChecker Require Import TemplateDirectGradedStatic
-  TemplateDirectGradedArguments TemplateDirectGraded TemplateDirectGradedEnv
+  TemplateDirectGradedArguments TemplateDirectGradedProjection
+  TemplateDirectGraded TemplateDirectGradedEnv
   TemplateGradedExportPipeline TemplateGradedKernel TemplateGradedCanonicity.
 Print Assumptions direct_graded_static_correct.
 Print Assumptions direct_graded_data_correct.
+Print Assumptions direct_runtime_projection_correct.
 Print Assumptions direct_graded_block_correct.
 Print Assumptions infer_template_direct_runtime_sound.
 Print Assumptions infer_template_direct_runtime_machine_sound.
