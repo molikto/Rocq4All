@@ -18,7 +18,7 @@ From MetaRocq.UntypedSafeChecker Require Import UntypedConversion UntypedConvers
 From MetaRocq.UntypedSafeChecker Require UntypedRecordSoundness
   UntypedCompleteness UntypedCompletenessSteps UntypedHeadCompleteness.
 From MetaRocq.SafeChecker Require PCUICNormalizationCompleteness.
-From MetaRocq.SafeChecker Require Import TemplateConversionAgreements.
+From MetaRocq.SafeChecker Require Import TemplateConversionAgreements TemplateArgumentKeys.
 From MetaRocq.SafeChecker Require Import TemplateConversionContextNames.
 From MetaRocq.SafeChecker Require TemplateDirectCheck.
 From MetaRocq.PCUIC Require Import PCUICCtxInst PCUICCases.
@@ -119,8 +119,8 @@ Local Fixpoint compare_signatures locals
   | [], [] => o_ret (Some true)
   | d :: ds, e :: es =>
       if Nat.eqb (TemplateBasicAst.rarg d) (TemplateBasicAst.rarg e) &&
-          ReflectEq.eqb (binder_relevance (TemplateBasicAst.dname d))
-            (binder_relevance (TemplateBasicAst.dname e)) then
+          ReflectEq.eqb (binder_key (TemplateBasicAst.dname d))
+            (binder_key (TemplateBasicAst.dname e)) then
         and_then (compare locals (K.encode (TemplateBasicAst.dtype d))
           (K.encode (TemplateBasicAst.dtype e))) (fun _ => compare_signatures locals ds es)
       else o_ret (Some false)
@@ -674,7 +674,7 @@ Local Definition dispatch_residuals {A} universes locals (left right : K.term)
   else match K.syntax left, K.syntax right with
   | Ast.tSort s, Ast.tSort t => finish (o_ret (template_sort_compare universes s t))
   | Ast.tProd na A B, Ast.tProd nb C D =>
-      if ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) then
+      if ReflectEq.eqb (binder_key na) (binder_key nb) then
         finish (and_then (compare locals (K.encode A) (K.encode C))
           (fun _ => under_binder locals na A B D))
       else finish (o_ret (Some false))
@@ -879,8 +879,8 @@ Local Lemma signature_replies Γ dl dr ds es :
     (read_signatures (length Γ) dl ds) (read_signatures (length Γ) dr es)) (Some true) ->
   semantic (Untyped.all_pairs (fun d e =>
     if Nat.eqb (TemplateBasicAst.rarg d) (TemplateBasicAst.rarg e) &&
-      ReflectEq.eqb (binder_relevance (TemplateBasicAst.dname d))
-        (binder_relevance (TemplateBasicAst.dname e)) then
+      ReflectEq.eqb (binder_key (TemplateBasicAst.dname d))
+        (binder_key (TemplateBasicAst.dname e)) then
       Untyped.conv Γ (TemplateBasicAst.dtype d) (TemplateBasicAst.dtype e)
     else Untyped.pure (Some false)) ds es) (Some true).
 Proof.
@@ -2302,7 +2302,7 @@ Proof.
     apply (sort_head_sound wfΣ hInj hHeads hNorm hComparison
       (declarations := declarations) (backend := completed)); constructor].
   all: try solve [
-    destruct (ReflectEq.eqb na.(binder_relevance) na0.(binder_relevance)) eqn:relevance;
+    destruct (ReflectEq.eqb (binder_key na) (binder_key na0)) eqn:relevance;
     [|intros execution; apply sound_finish, return_sound_value in execution; subst result; discriminate];
     intro execution; apply sound_finish in execution; unfold and_then in execution; depelim execution;
     destruct answer as [[|]|]; try (apply return_sound_value in execution; subst result; discriminate);
@@ -3004,7 +3004,7 @@ Definition cumul_step_with
   match template_cumul_heads (K.syntax left) (K.syntax right) with
   | cumul_heads_sorts b a => o_ret (template_sort_leq universes b a)
   | cumul_heads_prods na D B na' D' A =>
-      if ReflectEq.eqb (binder_relevance na) (binder_relevance na') then
+      if ReflectEq.eqb (binder_key na) (binder_key na') then
         orec_bind (o_lift (conversion locals (K.encode D) (K.encode D'))) (fun domains =>
         match domains with
         | Some true =>
@@ -3138,7 +3138,7 @@ Proof.
     constructor. exact (raise_sort _ _ _ _ b a chB (chain_sym chA)
       (typing_sort_wf wfΣ hHA) (template_sort_leq_sound _ _ _ accepted)).
   - rewrite lhs_prod, rhs_prod. cbn [orec_ind_step template_cumul_heads].
-    destruct (ReflectEq.eqb (binder_relevance na) (binder_relevance na')) eqn:relevance;
+    destruct (ReflectEq.eqb (binder_key na) (binder_key na')) eqn:relevance;
       cbn [orec_bind o_lift orec_ind_step]; [|intros ????? ??? [=]].
     intro domains_ready.
     destruct (value _ domains_ready) as [[|]|] eqn:domains;
@@ -3196,7 +3196,7 @@ Proof.
     { rewrite K.read_context_length, !K.open_binder_read. reflexivity. }
     destruct (IH _ _ _ _ _ request hX0' hY0 accepted) as [raised].
     constructor. exact (raise_prod _ _ _ _ na sD sX D0 X0 na' sD' sY D0' Y0
-      chB (chain_sym cd) (chain_sym chA) raised).
+      chB (chain_sym cd) (chain_sym chA) (ReflectEq.eqb_eq _ _ relevance) raised).
   - rewrite other. cbn [o_lift orec_ind_step].
     intros ready Γ B A sB sA source hB hA accepted.
     injection source as -> -> ->.
@@ -3261,7 +3261,7 @@ Local Definition ordinary_heads_verdict universes (left right : K.term) : option
   | Ast.tSort s, Ast.tSort t => template_sort_compare universes s t
   | Ast.tSort _, Ast.tProd _ _ _ | Ast.tProd _ _ _, Ast.tSort _ => Some false
   | Ast.tProd na _ _, Ast.tProd nb _ _ =>
-      if ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance)
+      if ReflectEq.eqb (binder_key na) (binder_key nb)
       then None else Some false
   | Ast.tSort _, t | Ast.tProd _ _ _, t
   | t, Ast.tSort _ | t, Ast.tProd _ _ _ =>
@@ -3296,7 +3296,7 @@ Local Definition ordinary_sort_product (left right : K.term) :=
 Local Definition ordinary_product_relevance_mismatch (left right : K.term) :=
   exists na nb A B C D,
     K.syntax left = Ast.tProd na A B /\ K.syntax right = Ast.tProd nb C D /\
-    ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) = false.
+    ReflectEq.eqb (binder_key na) (binder_key nb) = false.
 
 Local Definition ordinary_sort_or_product (head : K.term) :=
   match K.syntax head with
@@ -4117,7 +4117,7 @@ Proof.
       (match template_cumul_heads (K.syntax (quote Γ HX)) (K.syntax (quote Γ HA)) with
        | cumul_heads_sorts b a => o_ret (template_sort_leq universes b a)
        | cumul_heads_prods na D B na' D' A =>
-           if ReflectEq.eqb (binder_relevance na) (binder_relevance na') then
+           if ReflectEq.eqb (binder_key na) (binder_key na') then
              orec_bind (o_lift (convert (locals Γ) (K.encode D) (K.encode D'))) (fun domains =>
              match domains with
              | Some true => o_rec
@@ -4150,7 +4150,7 @@ Proof.
     exists answer. apply after_heads.
     change (orec_returns step (o_ret (template_sort_leq universes b a)) (Some answer)).
     rewrite result. constructor.
-  - destruct (ReflectEq.eqb (binder_relevance na) (binder_relevance na')) eqn:relevance.
+  - destruct (ReflectEq.eqb (binder_key na) (binder_key na')) eqn:relevance.
     2: { exists false. apply after_heads.
          cbn [trans K.read K.read_at K.syntax K.map_free_shared TemplateSyntaxSharing.syntax_equal
            K.map_free K.map_free_step template_cumul_heads].
@@ -4262,7 +4262,7 @@ Proof.
     change (orec_returns step (o_ret (template_sort_leq universes b a)) (Some true)).
     rewrite (template_sort_leq_complete _ _ leq). constructor.
   - destruct (raise_join_prods wfΣ hNorm hInj hHX hHX hHA rH rH) as [_ [_ [cAD [rX' _]]]].
-    pose proof (prod_chain_relevance wfΣ hNorm hInj hHA hHX cAD) as erel.
+    pose proof (eq_sym (raise_prod_annot wfΣ hNorm hInj hHX hHA rH)) as erel.
     destruct (inversion_tProd hHX) as [ltD hX'].
     destruct (inversion_tProd hHA) as [ltD' hA'].
     pose proof (conv_boundary_vass_typ ltD) as hD.
@@ -4826,8 +4826,8 @@ Proof.
     cbn [compare_signatures map TemplateBasicAst.map_def TemplateBasicAst.dname
       TemplateBasicAst.dtype TemplateBasicAst.rarg]; try solve [constructor].
   destruct (Nat.eqb (TemplateBasicAst.rarg d) (TemplateBasicAst.rarg e) &&
-    ReflectEq.eqb (binder_relevance (TemplateBasicAst.dname d))
-      (binder_relevance (TemplateBasicAst.dname e))); [|constructor].
+    ReflectEq.eqb (binder_key (TemplateBasicAst.dname d))
+      (binder_key (TemplateBasicAst.dname e))); [|constructor].
   apply (comparison_then_moves (compare locals (K.encode (TemplateBasicAst.dtype d))
     (K.encode (TemplateBasicAst.dtype e)))).
   intros []. apply IH.
@@ -5149,8 +5149,8 @@ Proof.
       rewrite mapped; apply finish_moves, under
     end].
   all: match goal with
-  | |- context [ReflectEq.eqb (binder_relevance ?left) (binder_relevance ?right)] =>
-    destruct (ReflectEq.eqb (binder_relevance left) (binder_relevance right))
+  | |- context [ReflectEq.eqb (binder_key ?left) (binder_key ?right)] =>
+    destruct (ReflectEq.eqb (binder_key left) (binder_key right))
   end.
   - apply finish_moves, comparison_then_moves. intros []. apply under.
   - apply finish_moves. constructor.
@@ -6647,8 +6647,8 @@ Proof.
   intros below. induction lhs in rhs |- *; destruct rhs;
     cbn [compare_signatures]; try exact I.
   destruct (Nat.eqb (TemplateBasicAst.rarg a) (TemplateBasicAst.rarg d) &&
-    ReflectEq.eqb (binder_relevance (TemplateBasicAst.dname a))
-      (binder_relevance (TemplateBasicAst.dname d))); [|exact I].
+    ReflectEq.eqb (binder_key (TemplateBasicAst.dname a))
+      (binder_key (TemplateBasicAst.dname d))); [|exact I].
   apply and_then_calls; [exact below|]. intros []. apply IHlhs.
 Qed.
 
@@ -6782,8 +6782,8 @@ Proof.
     try solve [apply process, under_binder_calls; exact below].
   all: try solve [apply fallback].
   all: repeat lazymatch goal with
-    | |- context [ReflectEq.eqb (binder_relevance ?left) (binder_relevance ?right)] =>
-        destruct (ReflectEq.eqb (binder_relevance left) (binder_relevance right))
+    | |- context [ReflectEq.eqb (binder_key ?left) (binder_key ?right)] =>
+        destruct (ReflectEq.eqb (binder_key left) (binder_key right))
     end.
   all: try solve [apply process; exact I].
   all: try solve [apply process, under_binder_calls; exact below].
@@ -9571,7 +9571,7 @@ Theorem run_coupled_product_heads_complete Γ lhs rhs s r na nb A B C D :
     ↦ K.encode (Ast.tProd na A B) ->
   expose_coupled declarations universes unfolds (locals Γ) Relevant (quote Γ rhs)
     ↦ K.encode (Ast.tProd nb C D) ->
-  na.(binder_relevance) = nb.(binder_relevance) ->
+  binder_key na = binder_key nb ->
   run_coupled declarations universes unfolds (locals Γ) (K.encode A) (K.encode C) ↦ Some true ->
   run_coupled declarations universes unfolds
     (TemplateBasicAst.mkdecl na None (K.encode A) :: locals Γ)
@@ -11165,7 +11165,7 @@ Local Lemma counted_application_argument_work Γ Δ A B x y xs ys answer cost :
     TemplateDeltaFreeFusion.head_work declarations universes backend Γ A (Ast.tProd na domainL codomainL) left_count /\
     TemplateDeltaFreeFusion.head_work declarations universes backend Δ B (Ast.tProd nb domainR codomainR) right_count /\
     left_count < cost /\ right_count < cost /\
-    if ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) then
+    if ReflectEq.eqb (binder_key na) (binder_key nb) then
     exists accepted child_count,
       calls (split_compare Γ domainL (template_relevance_sort na.(binder_relevance))
         Δ domainR (template_relevance_sort nb.(binder_relevance)) x y) (Some accepted) child_count /\
@@ -11188,7 +11188,7 @@ Proof.
     try solve [now depelim execution].
   exists na, nb, domainL, codomainL, domainR, codomainR, left_count, right_count.
   repeat split; try assumption; try lia.
-  destruct (ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance)) eqn:relevance in execution |- *.
+  destruct (ReflectEq.eqb (binder_key na) (binder_key nb)) eqn:relevance in execution |- *.
   2: { now depelim execution. }
   unfold TemplateSplit.and_then, TemplateSplit.bind, TemplateSplit.compare in execution.
   cbn [orec_bind] in execution.
@@ -11268,7 +11268,7 @@ Local Definition counted_guard_heads Γ left right : TemplateSplit.action bool :
   match left, right with
   | Ast.tSort s, Ast.tSort r => o_ret (template_sort_compare universes s r)
   | Ast.tProd na A B, Ast.tProd nb C D =>
-      if ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) then
+      if ReflectEq.eqb (binder_key na) (binder_key nb) then
         TemplateSplit.and_then (TemplateSplit.types Γ Γ A C)
           (fun _ => TemplateSplit.types
             (Ast.Env.vass na A :: Γ) (Ast.Env.vass nb C :: Γ) B D)
@@ -11324,7 +11324,7 @@ Proof.
 Qed.
 
 Local Lemma counted_product_work Γ na nb A B C D answer work :
-  ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) = true ->
+  ReflectEq.eqb (binder_key na) (binder_key nb) = true ->
   weighted calls (counted_guard_heads Γ (Ast.tProd na A B) (Ast.tProd nb C D)) (Some answer) work ->
   exists domain called,
     local_calls declarations universes backend
@@ -11360,7 +11360,7 @@ Local Definition counted_split_guard_heads Γ Δ left right : TemplateSplit.acti
   match left, right with
   | Ast.tSort s, Ast.tSort r => o_ret (template_sort_compare universes s r)
   | Ast.tProd na A B, Ast.tProd nb C D =>
-      if ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) then
+      if ReflectEq.eqb (binder_key na) (binder_key nb) then
         TemplateSplit.and_then (TemplateSplit.types Γ Δ A C)
           (fun _ => TemplateSplit.types
             (Ast.Env.vass na A :: Γ) (Ast.Env.vass nb C :: Δ) B D)
@@ -11399,7 +11399,7 @@ Proof.
 Qed.
 
 Local Lemma counted_split_product_work Γ Δ na nb A B C D answer work :
-  ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) = true ->
+  ReflectEq.eqb (binder_key na) (binder_key nb) = true ->
   weighted calls (counted_split_guard_heads Γ Δ (Ast.tProd na A B) (Ast.tProd nb C D)) (Some answer) work ->
   exists domain called,
     calls (split_compare Γ guard_sort (Sort.super Sort.type0)
@@ -11454,7 +11454,7 @@ Local Definition counted_value_residual Γ Δ A B x y : TemplateSplit.action boo
     match x, y with
     | Ast.tSort u, Ast.tSort v => o_ret (template_sort_compare universes u v)
     | Ast.tProd na dom cod, Ast.tProd nb dom' cod' =>
-      if ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) then
+      if ReflectEq.eqb (binder_key na) (binder_key nb) then
         TemplateSplit.and_then (TemplateSplit.types Γ Δ dom dom') (fun _ =>
           TemplateSplit.types (Ast.Env.vass na dom :: Γ) (Ast.Env.vass nb dom' :: Δ) cod cod')
       else o_ret (Some false)
@@ -11512,7 +11512,7 @@ Local Lemma counted_product_eta_work Γ Δ A B s r X Y answer count :
     left_cost < count /\ right_cost < count /\
     match left, right with
     | Ast.tProd na dom cod, Ast.tProd nb dom' cod' =>
-      if ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) then
+      if ReflectEq.eqb (binder_key na) (binder_key nb) then
         exists x y x_cost y_cost child,
           TemplateDeltaFreeFusion.head_work declarations universes backend Γ X x x_cost /\
           TemplateDeltaFreeFusion.head_work declarations universes backend Δ Y y y_cost /\
@@ -11544,7 +11544,7 @@ Proof.
   destruct right as [| | | | |nb dom' cod'| | | | | | | | | | | | | | | |];
     try solve [now depelim measured].
   cbn beta iota zeta in measured |- *.
-  destruct (ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance));
+  destruct (ReflectEq.eqb (binder_key na) (binder_key nb));
     [|now depelim measured].
   apply counted_head_bind in measured
     as (x & x_cost & afterX & obsX & measured & totalX).
@@ -11593,7 +11593,7 @@ Local Lemma counted_product_carrier Γ T r na sa sb A B nb raw_domain raw_codoma
   {sc : sort & {sd : sort & {domain : term & {codomain : term &
     (trans domain = raw_domain) × (trans codomain = raw_codomain) ×
     typing Σ Γ domain (tSort sc) × Chain Σ Γ A domain ×
-    Box (nb.(binder_relevance) = na.(binder_relevance)) ×
+    Box (binder_key nb = binder_key na) ×
     (forall a, typing Σ Γ a A ->
       typing Σ Γ (subst0 [a] codomain) (tSort sd) ×
       Raise Σ Γ (subst0 [a] codomain) (subst0 [a] B))}}}}.
@@ -11621,8 +11621,7 @@ Proof.
   split; [exact domain_same|]. split; [exact codomain_same|].
   split; [exact (conv_boundary_vass_typ typedD)|].
   split; [exact related|]. split.
-  - apply box. symmetry.
-    exact (PCUICRaiseJoin.prod_chain_relevance wfΣ hNorm hInj sortedP sortedC related).
+  - apply box. exact (raise_prod_annot wfΣ hNorm hInj sortedC sortedP raisedC).
   - intros a typedA. split.
     + exact (PCUICSubstitution.substitution0 (wfΣ := wfΣ) typedE (chain_retype wfΣ related typedA)).
     + exact (continuation a typedA).
@@ -15150,7 +15149,7 @@ Local Lemma product_residual_progress_when direct Γ na nb sa sb sc sd A B C D :
   let rhs := tProd nb sc sd C D in
   typing Σ Γ lhs (tSort (Sort.sort_of_product sa sb)) ->
   typing Σ Γ rhs (tSort (Sort.sort_of_product sc sd)) ->
-  (ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) = true ->
+  (ReflectEq.eqb (binder_key na) (binder_key nb) = true ->
     type_comparison_progress direct Γ A C /\
     (∥ Chain Σ Γ A C ∥ -> type_comparison_progress direct (Γ ,, vass na sa A) B D)) ->
   product_comparison_answer direct Γ lhs rhs.
@@ -15177,7 +15176,7 @@ Proof.
         (Ast.tProd na (K.syntax (quote Γ A)) (K.syntax (K.read_at (length Γ) 1 (trans B))))
         (Ast.tProd nb (K.syntax (quote Γ C)) (K.syntax (K.read_at (length Γ) 1 (trans D))))
        then (if direct then lift_sorted_children else lift_comparison) (o_ret (Some true))
-       else if ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance)
+       else if ReflectEq.eqb (binder_key na) (binder_key nb)
             then (if direct then lift_sorted_children else lift_comparison) (and_then (compare (locals Γ) (quote Γ A) (quote Γ C))
               (fun _ => under_binder (locals Γ) na (K.syntax (quote Γ A))
                 (K.syntax (K.read_at (length Γ) 1 (trans B))) (K.syntax (K.read_at (length Γ) 1 (trans D)))))
@@ -15185,7 +15184,7 @@ Proof.
       (Some answer) /\
     (related Γ lhs rhs -> answer = true)).
   rewrite equal.
-  destruct (ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance)) eqn:relevance.
+  destruct (ReflectEq.eqb (binder_key na) (binder_key nb)) eqn:relevance.
   2:{ exists false. split; [destruct direct; constructor|].
       intro joined. destruct (chain joined) as [ch].
       destruct (PCUICSafeConversionElChains.chain_products_domains wfΣ hNorm hInj left right ch)
@@ -15249,7 +15248,7 @@ Local Lemma coupled_product_residual_progress_when Γ na nb sa sb sc sd A B C D 
   let rhs := tProd nb sc sd C D in
   typing Σ Γ lhs (tSort (Sort.sort_of_product sa sb)) ->
   typing Σ Γ rhs (tSort (Sort.sort_of_product sc sd)) ->
-  (ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) = true ->
+  (ReflectEq.eqb (binder_key na) (binder_key nb) = true ->
     coupled_value_progress Γ A C /\
     (∥ Chain Σ Γ A C ∥ -> coupled_value_progress (Γ ,, vass na sa A) B D)) ->
   coupled_residual_answer Γ lhs rhs.
@@ -17093,7 +17092,7 @@ Proof.
   unfold UntypedFixCompleteness.type_check in observed. cbn [TemplateBasicAst.map_def TemplateBasicAst.dtype
     TemplateBasicAst.dname TemplateBasicAst.rarg] in *.
   destruct (Nat.eqb d.(TemplateBasicAst.rarg) e.(TemplateBasicAst.rarg) &&
-    ReflectEq.eqb d.(TemplateBasicAst.dname).(binder_relevance) e.(TemplateBasicAst.dname).(binder_relevance)).
+    ReflectEq.eqb (binder_key d.(TemplateBasicAst.dname)) (binder_key e.(TemplateBasicAst.dname))).
   2: { apply orec_returns_ret_inv in observed. injection observed as <-. apply returns_ret. }
   cbn [Untyped.and_then Untyped.bind Untyped.conv] in observed.
   apply orec_returns_call_inv in observed as [[verdict|] [child rest]].
@@ -25097,10 +25096,10 @@ Proof.
     cbn [map read_signatures compare_signatures template_erased_definition
       TemplateBasicAst.map_def TemplateBasicAst.rarg TemplateBasicAst.dname TemplateBasicAst.dtype].
     destruct (Nat.eqb d.(rarg) e.(rarg) &&
-      ReflectEq.eqb d.(dname).(binder_relevance) e.(dname).(binder_relevance)) eqn:metadata.
+      ReflectEq.eqb (binder_key d.(dname)) (binder_key e.(dname))) eqn:metadata.
     2: { exists false. split; [constructor|]. split; [discriminate|].
          intros [pairs]. depelim pairs. destruct r as [index [name _]].
-         change (d.(dname).(binder_relevance) = e.(dname).(binder_relevance)) in name.
+         unfold eq_binder_annot in name.
          rewrite index, name, Nat.eqb_refl, ReflectEq.eqb_refl in metadata. discriminate. }
     apply andb_true_iff in metadata as [index name].
     apply Nat.eqb_eq in index. apply ReflectEq.eqb_eq in name.
@@ -28062,7 +28061,7 @@ Qed.
 Local Definition ranked_product_children_need_comparison Γ l h :=
   match l, h with
   | tProd na sa sb A B, tProd nb sc sd C D =>
-      ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) = true /\
+      ReflectEq.eqb (binder_key na) (binder_key nb) = true /\
       (ranked_sorted_heads_need_comparison Γ A C sa sc \/
        ∥ Chain Σ Γ A C ∥ /\
        ranked_sorted_heads_need_comparison (Γ ,, vass na sa A) B D sb sd)
@@ -28078,7 +28077,7 @@ Local Lemma inspect_product_children Γ na nb sa sb sc sd A B C D u v (P Q : Pro
    typing Σ under B (tSort sb) -> typing Σ under D (tSort sd) ->
     coupled_value_progress under B D \/ Q) ->
   coupled_residual_answer Γ (tProd na sa sb A B) (tProd nb sc sd C D) \/
-    (ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) = true /\
+    (ReflectEq.eqb (binder_key na) (binder_key nb) = true /\
       (P \/ ∥ Chain Σ Γ A C ∥ /\ Q)).
 Proof.
   intros typedL typedR domain codomain.
@@ -28088,7 +28087,7 @@ Proof.
   pose proof (typedC := conv_boundary_vass_typ domR).
   pose proof (residual := coupled_product_residual_progress_when Γ na nb sa sb sc sd A B C D
     (type_Prod _ _ _ _ _ _ _ domL codL) (type_Prod _ _ _ _ _ _ _ domR codR)).
-  destruct (ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance)) eqn:relevance.
+  destruct (ReflectEq.eqb (binder_key na) (binder_key nb)) eqn:relevance.
   2: { left. apply residual. congruence. }
   destruct (domain typedA typedC)
     as [[answer [observed accepts]]|pending].
@@ -28146,7 +28145,7 @@ Inductive ranked_sorts_need_comparison : context -> term -> term -> sort -> sort
     let l := tProd na sa sb A B in let h := tProd nb sc sd C D in
     carried_head Γ a l -> carried_head Γ b h ->
     convSpec0 typing Σ Γ a l (tSort u) -> convSpec0 typing Σ Γ b h (tSort v) ->
-    ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) = true ->
+    ReflectEq.eqb (binder_key na) (binder_key nb) = true ->
     (ranked_sorts_need_comparison Γ A C sa sc \/
      ∥ Chain Σ Γ A C ∥ /\ ranked_sorts_need_comparison (Γ ,, vass na sa A) B D sb sd) ->
     ranked_sorts_need_comparison Γ a b u v.
@@ -28311,11 +28310,11 @@ Proof.
       CountedContextNames.forget_context_names (trans_local (Γ ,, vass nb sc C)) =
       CountedContextNames.forget_context_names (trans_local (Γ ,, vass na sa A))).
     { apply ReflectEq.eqb_eq in relevance.
-      destruct na as [nameL relL], nb as [nameR relR].
-      cbn in relevance. subst relR.
-      change (Ast.Env.vass (mkBindAnn nAnon relL) (trans C) ::
+      destruct na as [nameL relL gradeL], nb as [nameR relR gradeR].
+      injection relevance as -> ->.
+      change (Ast.Env.vass (mkBindAnnMult nAnon relR gradeR) (trans C) ::
       CountedContextNames.forget_context_names (trans_local Γ) =
-      Ast.Env.vass (mkBindAnn nAnon relL) (trans A) ::
+      Ast.Env.vass (mkBindAnnMult nAnon relR gradeR) (trans A) ::
       CountedContextNames.forget_context_names (trans_local Γ)).
       now rewrite same_domain. }
     pose proof (CountedContextNames.counted_type_call_context_names declarations universes
@@ -28472,12 +28471,15 @@ Local Definition counted_argument_disjoint (a b : app_annot) : Prop :=
   Sort.is_sprop a.(aa_sdom) = false /\ Sort.is_sprop b.(aa_sdom) = false /\
   template_native_disjoint (trans a.(aa_arg)) (trans b.(aa_arg)) = true.
 
+(** Comparison of the exposed product binders precedes the argument
+    comparison. Sort agreement alone does not determine the grade. *)
 Local Definition counted_argument_ready Γ (a b : app_annot) : Prop :=
-  (template_partial_shortcut (trans a.(aa_arg)) (trans b.(aa_arg)) = true /\
+  binder_key a.(aa_name) = binder_key b.(aa_name) /\
+  ((template_partial_shortcut (trans a.(aa_arg)) (trans b.(aa_arg)) = true /\
    Sort.is_sprop a.(aa_sdom) = Sort.is_sprop b.(aa_sdom)) \/
   (Sort.is_sprop a.(aa_sdom) = true /\ Sort.is_sprop b.(aa_sdom) = true) \/
   (has_sort_domain Γ a /\ has_sort_domain Γ b) \/
-  counted_argument_disjoint a b.
+  counted_argument_disjoint a b).
 
 Local Lemma counted_argument_ready_dec Γ a b :
   typing Σ Γ a.(aa_dom) (tSort a.(aa_sdom)) ->
@@ -28485,6 +28487,11 @@ Local Lemma counted_argument_ready_dec Γ a b :
   counted_argument_ready Γ a b \/ ~ counted_argument_ready Γ a b.
 Proof.
   intros typedL typedR. unfold counted_argument_ready, has_sort_domain, counted_argument_disjoint.
+  destruct (ReflectEq.eqb_spec (binder_key a.(aa_name)) (binder_key b.(aa_name))) as [same|different].
+  2: { right. intros [agree _]. contradiction. }
+  assert (decide : forall P : Prop, P \/ ~ P -> (binder_key a.(aa_name) = binder_key b.(aa_name) /\ P) \/
+    ~ (binder_key a.(aa_name) = binder_key b.(aa_name) /\ P)) by tauto.
+  apply decide.
   destruct (template_partial_shortcut (trans a.(aa_arg)) (trans b.(aa_arg))),
     (Sort.is_sprop a.(aa_sdom)), (Sort.is_sprop b.(aa_sdom)),
     (template_native_disjoint (trans a.(aa_arg)) (trans b.(aa_arg)));
@@ -28536,31 +28543,6 @@ Proof.
     now depelim measured.
   - destruct (template_partial_shortcut (trans X) (trans Y)) in measured;
       [|rewrite irrelevant in measured]; now depelim measured.
-Qed.
-
-Local Lemma counted_ready_argument_relevance Γ a b :
-  PCUICTyping.lift_typing0 (typing Σ Γ) (j_vass_s a.(aa_name) a.(aa_dom) a.(aa_sdom)) ->
-  PCUICTyping.lift_typing0 (typing Σ Γ) (j_vass_s b.(aa_name) b.(aa_dom) b.(aa_sdom)) ->
-  typing Σ Γ a.(aa_arg) a.(aa_dom) -> typing Σ Γ b.(aa_arg) b.(aa_dom) ->
-  counted_argument_ready Γ a b ->
-  a.(aa_name).(binder_relevance) = b.(aa_name).(binder_relevance).
-Proof.
-  intros binderL binderR typedL typedR ready.
-  assert (names : Sort.is_sprop a.(aa_sdom) = Sort.is_sprop b.(aa_sdom)).
-  { destruct ready as [[_ same]|[[irrelevantL irrelevantR]|[[[u [chainL]] [v [chainR]]]|[_ [left [right _]]]]]].
-    - exact same.
-    - congruence.
-    - destruct (sorted_domain_argument Γ _ _ _ u _ binderL chainL typedL) as [_ left].
-      destruct (sorted_domain_argument Γ _ _ _ v _ binderR chainR typedR) as [_ right].
-      now rewrite (template_binder_relevance_sort binderL) in left;
-        rewrite (template_binder_relevance_sort binderR) in right; rewrite left, right.
-    - congruence. }
-  destruct a as [na sa sb A F x], b as [nb sc sd B G y].
-  cbn [aa_name aa_sdom] in *.
-  pose proof (left := template_binder_relevance_sort binderL).
-  pose proof (right := template_binder_relevance_sort binderR).
-  rewrite <- left, <- right in names.
-  destruct na.(binder_relevance), nb.(binder_relevance); try reflexivity; discriminate names.
 Qed.
 
 Local Lemma counted_disjoint_argument_result Γ Δ A B s r X Y answer count :
@@ -28631,6 +28613,7 @@ Local Lemma counted_ready_argument_progress Γ count a b (nl nr : aname) A B sl 
   (forall X, convSpec0 typing Σ Γ a.(aa_arg) b.(aa_arg) X -> answer = true).
 Proof.
   intros earlier binderL binderR typedL typedR sortedL sortedR chainL chainR relL relR ready smaller measured.
+  destruct ready as [_ ready].
   destruct ready as [[shortcut _]|[[irrelevantL irrelevantR]|[[[u [sortL]] [v [sortR]]]|[shortcut [relevantL [relevantR disjoint]]]]]].
   - assert (yes : answer = true) by (eapply counted_immediate_argument; [left; exact shortcut|exact measured]).
     subst answer.
@@ -28724,8 +28707,8 @@ Proof.
   pose (argL := mk_app_annot na sa sb domL codL x).
   pose (argR := mk_app_annot nb sc sd domR codR y).
   change (counted_argument_ready Γ argL argR) in argument.
-  pose proof (same := counted_ready_argument_relevance Γ argL argR binderL binderR typedX typedY argument).
-  assert (names : ReflectEq.eqb nl.(binder_relevance) nr.(binder_relevance) = true).
+  pose proof (same := proj1 argument).
+  assert (names : ReflectEq.eqb (binder_key nl) (binder_key nr) = true).
   { cbn [argL argR aa_name] in same.
     now rewrite (unbox relevanceL), (unbox relevanceR), same, ReflectEq.eqb_refl. }
   rewrite names in compared.
@@ -28733,7 +28716,7 @@ Proof.
   rewrite <- erasedDomL, <- erasedDomR in called.
   destruct (counted_ready_argument_progress Γ count argL argR nl nr inferredDomL inferredDomR qL qR
     decision child (counted_sorted_children_from_guards count earlier) binderL binderR typedX typedY
-    typedDomL typedDomR chainL chainR (unbox relevanceL) (unbox relevanceR) argument
+    typedDomL typedDomR chainL chainR (eq_binder_relevance (unbox relevanceL)) (eq_binder_relevance (unbox relevanceR)) argument
     (Nat.lt_trans _ _ _ bound smaller) called) as [compared accepts_head].
   cbn [map compare_arguments aa_arg].
   destruct decision.
@@ -29862,7 +29845,7 @@ Local Lemma counted_split_product_children (direct : bool) Γ Δ target na nb sa
       (template_completed_backend declarations universes)) (counted_split_guard_heads universes (trans_local Γ) (trans_local Δ)
     (Ast.tProd na (trans A) (trans B)) (Ast.tProd nb (trans C) (trans D))) (Some answer) count ->
   count < outer ->
-  ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) = true ->
+  ReflectEq.eqb (binder_key na) (binder_key nb) = true ->
   type_comparison_progress direct target A C /\
   (∥ Chain Σ target A C ∥ ->
     type_comparison_progress direct (target ,, vass na sa A) B D).
@@ -29887,7 +29870,7 @@ Proof.
     (split_comparison_context_assumption target Γ na na sa sa A A movedL local_target
       (typing_wf_local typedB) (chain_nil Σ target A) eq_refl)
     (split_comparison_context_assumption target Δ na nb sa sc A C movedR local_target
-      (typing_wf_local typedD) domains relevance)
+      (typing_wf_local typedD) domains (eq_binder_relevance relevance))
     typedB typedD body).
 Qed.
 Local Lemma split_head_context_bodies source target :
@@ -30240,6 +30223,7 @@ Proof.
   intros earlier movedL movedR binderL binderR typedL typedR sortedL sortedR chainL chainR relL relR ready smaller measured.
   pose proof (typed_at_target := EC.ctx_moves_typing wfΣ movedL.1 typedL).
   pose proof (dom_at_target := EC.ctx_moves_typing wfΣ movedL.1 (conv_boundary_vass_typ binderL)).
+  destruct ready as [_ ready].
   destruct ready as [[shortcut _]|[[irrelevantL irrelevantR]|[[[u [sortL]] [v [sortR]]]|[shortcut [relevantL [relevantR disjoint]]]]]].
   - assert (yes : answer = true) by
       (eapply counted_split_immediate_argument; [left; exact shortcut|exact measured]).
@@ -30334,11 +30318,8 @@ Proof.
   pose (argL := mk_app_annot na sa sb domL codL x).
   pose (argR := mk_app_annot nb sc sd domR codR y).
   change (counted_argument_ready target argL argR) in argument.
-  pose proof (same := counted_ready_argument_relevance target argL argR
-    (split_vass_typing Γ target na domL sa movedL.1 binderL)
-    (split_vass_typing Δ target nb domR sc movedR.1 binderR)
-    (EC.ctx_moves_typing wfΣ movedL.1 typedX) (EC.ctx_moves_typing wfΣ movedR.1 typedY) argument).
-  assert (names : ReflectEq.eqb nl.(binder_relevance) nr.(binder_relevance) = true).
+  pose proof (same := proj1 argument).
+  assert (names : ReflectEq.eqb (binder_key nl) (binder_key nr) = true).
   { cbn [argL argR aa_name] in same.
     now rewrite (unbox relevanceL), (unbox relevanceR), same, ReflectEq.eqb_refl. }
   rewrite names in compared.
@@ -30346,7 +30327,7 @@ Proof.
   rewrite <- erasedDomL, <- erasedDomR in called.
   destruct (counted_split_ready_argument Γ Δ target count argL argR nl nr inferredDomL inferredDomR qL qR
     decision child earlier movedL movedR binderL binderR typedX typedY
-    typedDomL typedDomR chainL chainR (unbox relevanceL) (unbox relevanceR) argument
+    typedDomL typedDomR chainL chainR (eq_binder_relevance (unbox relevanceL)) (eq_binder_relevance (unbox relevanceR)) argument
     (Nat.lt_trans _ _ _ bound smaller) called) as [compared accepts_head].
   cbn [map compare_arguments aa_arg].
   destruct decision.
@@ -30462,10 +30443,10 @@ Proof.
     (typing_unique wfΣ _ _ _ _ right_at_left function'_at_target)) as [same_binder [_ domains]].
   pose proof (nameL := unbox relevanceL).
   pose proof (nameR := unbox relevanceR).
-  change (nl.(binder_relevance) = na.(binder_relevance)) in nameL.
-  change (nr.(binder_relevance) = nb.(binder_relevance)) in nameR.
-  change (na.(binder_relevance) = nb.(binder_relevance)) in same_binder.
-  assert (names : ReflectEq.eqb nl.(binder_relevance) nr.(binder_relevance) = true).
+  change (binder_key nl = binder_key na) in nameL.
+  change (binder_key nr = binder_key nb) in nameR.
+  change (binder_key na = binder_key nb) in same_binder.
+  assert (names : ReflectEq.eqb (binder_key nl) (binder_key nr) = true).
   { now rewrite nameL, nameR, same_binder, ReflectEq.eqb_refl. }
   rewrite names in compared.
   destruct compared as [decision [child [called [bound continuation]]]].
@@ -30480,13 +30461,13 @@ Proof.
   assert (flagL : Sort.is_sprop (template_relevance_sort nl.(binder_relevance)) = Sort.is_sprop qL).
   { pose proof (flag := template_binder_relevance_sort binderL).
     change (Sort.is_sprop (template_relevance_sort na.(binder_relevance)) = Sort.is_sprop sa) in flag.
-    rewrite nameL, flag.
+    rewrite (eq_binder_relevance nameL), flag.
     apply template_is_sprop_relevance.
     exact (chain_sort_relevance wfΣ hNorm hInj chainL (conv_boundary_vass_typ binderL) typedDomL). }
   assert (flagR : Sort.is_sprop (template_relevance_sort nr.(binder_relevance)) = Sort.is_sprop qR).
   { pose proof (flag := template_binder_relevance_sort binderR).
     change (Sort.is_sprop (template_relevance_sort nb.(binder_relevance)) = Sort.is_sprop sc) in flag.
-    rewrite nameR, flag.
+    rewrite (eq_binder_relevance nameR), flag.
     apply template_is_sprop_relevance.
     exact (chain_sort_relevance wfΣ hNorm hInj chainR (conv_boundary_vass_typ binderR) typedDomR). }
   pose proof (observed := earlier Γ Δ target x y inferredDomL inferredDomR qL qR
@@ -33194,7 +33175,7 @@ Qed.
 Local Definition counted_recursive_signatures Γ Δ (ds es : PCUICEnvironment.mfixpoint) :=
   TemplateSplit.compare_list (fun d e : TemplateBasicAst.def Ast.term =>
     if Nat.eqb d.(TemplateBasicAst.rarg) e.(TemplateBasicAst.rarg) &&
-      ReflectEq.eqb d.(TemplateBasicAst.dname).(binder_relevance) e.(TemplateBasicAst.dname).(binder_relevance)
+      ReflectEq.eqb (binder_key d.(TemplateBasicAst.dname)) (binder_key e.(TemplateBasicAst.dname))
     then TemplateSplit.types (trans_local Γ) (trans_local Δ) d.(TemplateBasicAst.dtype) e.(TemplateBasicAst.dtype)
     else o_ret (Some false)) (map template_erased_definition ds) (map template_erased_definition es).
 
@@ -33230,10 +33211,10 @@ Proof.
     cbn [map read_signatures compare_signatures template_erased_definition
       TemplateBasicAst.map_def TemplateBasicAst.rarg TemplateBasicAst.dname TemplateBasicAst.dtype].
     destruct (Nat.eqb d.(rarg) e.(rarg) &&
-      ReflectEq.eqb d.(dname).(binder_relevance) e.(dname).(binder_relevance)) eqn:metadata.
+      ReflectEq.eqb (binder_key d.(dname)) (binder_key e.(dname))) eqn:metadata.
     2: { depelim measured. split; [constructor|]. split; [discriminate|].
          intros [pairs]. depelim pairs. destruct r as [index [name _]].
-         change (d.(dname).(binder_relevance) = e.(dname).(binder_relevance)) in name.
+         unfold eq_binder_annot in name.
          rewrite index, name, Nat.eqb_refl, ReflectEq.eqb_refl in metadata. discriminate. }
     apply andb_true_iff in metadata as [index relevance].
     apply Nat.eqb_eq in index. apply ReflectEq.eqb_eq in relevance.
@@ -33314,7 +33295,7 @@ Local Lemma counted_signature_relevances target ds es :
   map (fun (d : BasicAst.def sort term) => (d.(dname).(binder_relevance), @None K.term)) es.
 Proof.
   intro signatures. induction signatures as [|d e ds es [_ [same _]] _ IH]; cbn; [reflexivity|].
-  change (d.(dname).(binder_relevance) = e.(dname).(binder_relevance)) in same.
+  apply eq_binder_relevance in same.
   now rewrite same, IH.
 Qed.
 
@@ -34292,6 +34273,7 @@ Local Lemma counted_split_declared_arguments_instantiated Γ Δ target limit :
     ∥ ctx_inst (typing Σ) target args' (subst_telescope values' 0 tel) ∥ ->
     TypingCertificates.deep_args Σ Δ args' ownTel n ->
     TemplateConversionTwoContextsTelescopes.template_split_telescope_relevances ownTel ->
+    argument_keys tel = argument_keys ownTel ->
     TemplateDeltaFreeWork.weighted
       (TemplateDeltaFreeWork.split_calls declarations universes (template_completed_backend declarations universes))
       (TemplateSplit.arguments (trans_local Γ) (trans_local Δ)
@@ -34309,7 +34291,7 @@ Proof.
   intros earlier movedL movedR.
   induction tel as [|[binder [value|] A sd] tel ih];
     intros prefix values values' args args' ownTel n s T r U answer cost
-      substitutions local left right own flags measured bound;
+      substitutions local left right own flags keys measured bound;
     destruct args as [|a args], args' as [|b args'].
   all: try solve [exists true; split; [constructor|reflexivity]].
   all: try solve [exists false; split; [constructor|intros [walk];
@@ -34333,13 +34315,14 @@ Proof.
       (prefix_tail_wf local)
       (ctx_inst_prefix_move (ctx_inst_def_tail (ctx_inst_cons_move left)))
       (ctx_inst_prefix_move (ctx_inst_def_tail (ctx_inst_cons_move right)))
-      own flags continued ltac:(lia)) as (decision & execution & accepts).
+      own flags keys continued ltac:(lia)) as (decision & execution & accepts).
     exists decision. split; [exact execution|]. intro walk.
     apply accepts.
     exact (conv_ctx_inst_prefix_unmove (conv_ctx_inst_def_rest (conv_ctx_inst_cons_unmove walk))).
   - destruct (template_split_declared_argument_view_of declarations universes
       Δ b args' ownTel n own r U flags)
-      as [nb sb B tailR UR nbform nB ns exposedR relevanceR remainingR argumentR restR smallerR].
+      as [nb sb B tailR UR nbform nB ns exposedR relevanceR keysR remainingR argumentR restR smallerR].
+    rewrite keysR in keys. injection keys as relKey gradeKey restKeys.
     rewrite PCUICContextSubst.subst_telescope_cons,
         TemplateConversionSimulations.TemplateConversionTelescope.template_telescope_product_cons in measured.
     cbn [mkProd_or_LetIn subst0 subst trans map] in measured.
@@ -34372,19 +34355,13 @@ Proof.
     pose proof (own_b := TypingCertificates.deep_normal_soundness Σ _ _ _ _ _ _ argumentR).
     pose proof (sortedB := TypingCertificates.deep_type_has_type Σ _ _ _ _
       (TypingCertificates.deep_normal_boundary Σ _ _ _ _ _ _ argumentR)).
-    pose proof (targetB := EC.ctx_moves_typing wfΣ movedR.1 sortedB).
     pose proof (domains := typing_unique wfΣ target _ _ _ common_b
       (EC.ctx_moves_typing wfΣ movedR.1 own_b)).
-    pose proof (same_flags := PCUICChainCollapse.chain_sort_relevance wfΣ hNorm hInj domains targetA targetB).
     assert (left_flag :
       Sort.is_sprop (template_relevance_sort (binder_relevance binder)) = Sort.is_sprop sd).
     { destruct local as [typed]. exact (prefix_head_relevance typed). }
-    assert (binders : ReflectEq.eqb (binder_relevance binder) (binder_relevance nb) = true).
-    { assert (eqb : binder_relevance binder = binder_relevance nb).
-      { apply TemplateConversionTwoContextsArgumentAgreement.template_split_relevance_sort_injective.
-        rewrite left_flag, relevanceR. destruct sd, sb; cbv in same_flags |- *;
-          try reflexivity; discriminate same_flags. }
-      rewrite eqb. apply ReflectEq.eqb_refl. }
+    assert (binders : ReflectEq.eqb (binder_key binder) (binder_key nb) = true).
+    { unfold binder_key. rewrite relKey, gradeKey. apply ReflectEq.eqb_refl. }
     rewrite binders in rest.
     destruct rest as (decision & child & called & smaller & tail).
     pose proof (own_a := EC.ctx_moves_typing wfΣ (EC.ctx_moves_sym movedL.1) target_a).
@@ -34415,7 +34392,7 @@ Proof.
         (ctx_inst_prefix_move (ctx_inst_ass_tail (ctx_inst_cons_move left)))
         (ctx_inst_prefix_move (ctx_inst_ass_tail (ctx_inst_cons_move right)))
         restR (template_split_telescope_relevances_subst [b] 0 tailR remainingR)
-        continued ltac:(lia)) as (last & execution & accepts).
+        ltac:(now rewrite argument_keys_subst) continued ltac:(lia)) as (last & execution & accepts).
       exists last. split.
       * exact (coupled_and_then_progress target a b _ true _ observed execution).
       * intro walk. apply accepts.
@@ -34435,6 +34412,7 @@ Local Lemma counted_split_declared_arguments Γ Δ target limit :
     ∥ ctx_inst (typing Σ) target args' (subst_telescope values' 0 tel) ∥ ->
     TypingCertificates.deep_args Σ Δ args' ownTel n ->
     TemplateConversionTwoContextsTelescopes.template_split_telescope_relevances ownTel ->
+    argument_keys tel = argument_keys ownTel ->
     TemplateDeltaFreeWork.weighted
       (TemplateDeltaFreeWork.split_calls declarations universes (template_completed_backend declarations universes))
       (TemplateSplit.arguments (trans_local Γ) (trans_local Δ)
@@ -34450,11 +34428,11 @@ Local Lemma counted_split_declared_arguments Γ Δ target limit :
         target args args' (subst_telescope values 0 tel) ∥ -> decision = true).
 Proof.
   intros earlier movedL movedR tel prefix values values' args args' ownTel n s T r U answer cost
-    substitutions local left right own flags measured bounded.
+    substitutions local left right own flags keys measured bounded.
   rewrite TemplateConversionSplitMovable.TemplateConversionTwoContextsMovableEntries.template_split_subst_products_all in measured.
   exact (counted_split_declared_arguments_instantiated Γ Δ target limit earlier movedL movedR
     tel prefix values values' args args' ownTel n s _ r U answer cost
-    substitutions local left right own flags measured bounded).
+    substitutions local left right own flags keys measured bounded).
 Qed.
 
 Local Lemma counted_split_inductive_arguments Γ Δ i j u v xs ys md id md' id' answer count :
@@ -34615,7 +34593,7 @@ Proof.
     (sq (PCUICSubstCongr.conv_subslet2_nil target)) (sq tel_wf)
     ltac:(rewrite subst_telescope_empty; exact (sq walkL))
     ltac:(rewrite subst_telescope_empty; exact walkR')
-    ownR flagsR ltac:(rewrite !List.rev_involutive, PCUICLiftSubst.subst_empty; exact arguments)
+    ownR flagsR (argument_keys_ind _ _ _ _) ltac:(rewrite !List.rev_involutive, PCUICLiftSubst.subst_empty; exact arguments)
     ltac:(lia)) as (decision & observed & accepts).
   exists decision. split; [exact observed|].
   intro joined. apply accepts. rewrite subst_telescope_empty.
@@ -41595,7 +41573,7 @@ Proof.
   pose (product := dn_type_red Σ _ _ _ _ _ stationary code).
   pose proof (matches := PCUICNormalizationCompleteness.certified_type_chain_agreement
     wfΣ hNorm hInj hComparison _ _ _ chain _ _ _ _ product dA).
-  assert (size : nf_core_size (nfProd na.(binder_relevance) sa sb dom cod) = nf_core_size dom).
+  assert (size : nf_core_size (nfProd (binder_key na) sa sb dom cod) = nf_core_size dom).
   { eapply PCUICNormalCoreSize.el_gen_core; [apply Nat.le_refl| |exact matches].
     intros x y small agree.
     exact (PCUICNormalCoreSize.normal_form_eqb_core Σ _ x y small agree). }
@@ -42087,7 +42065,7 @@ Proof.
   destruct (inversion_tProd typedY) as [domainR bodyR].
   pose proof (typedA := conv_boundary_vass_typ domainL).
   pose proof (typedC := conv_boundary_vass_typ domainR).
-  assert (finish : (ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) = true ->
+  assert (finish : (ReflectEq.eqb (binder_key na) (binder_key nb) = true ->
     coupled_value_progress (target ,,, fields) A C /\
     (∥ Chain Σ (target ,,, fields) A C ∥ ->
      coupled_value_progress ((target ,,, fields) ,, vass na sa A) B D)) ->
@@ -42098,7 +42076,7 @@ Proof.
       |apply H.prepare_singleton_request_observes; apply hasdef_ret].
     exact (coupled_product_residual_progress_when _ _ _ _ _ _ _ _ _ _ _
       (type_Prod _ _ _ _ _ _ _ domainL bodyL) (type_Prod _ _ _ _ _ _ _ domainR bodyR) children). }
-  destruct (ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance)) eqn:relevance.
+  destruct (ReflectEq.eqb (binder_key na) (binder_key nb)) eqn:relevance.
   2: { left. apply finish. congruence. }
   destruct (walk (certified_derivation_size _ domR) ltac:(lia)
     fields nctx extension sourceR A C nA nC sa sc domL domR ltac:(lia) typedC eq_refl)
@@ -48112,7 +48090,7 @@ Proof.
   pose proof (underL := split_comparison_context_assumption target Γ na na sa sa D D movedL valid
     (typing_wf_local typedC) (chain_nil Σ target D) eq_refl).
   pose proof (underR := split_comparison_context_assumption target Δ na nb sa sc D E movedR valid
-    (typing_wf_local typedF) domains relevance).
+    (typing_wf_local typedF) domains (eq_binder_relevance relevance)).
   pose proof (flagsL := template_is_sprop_relevance _ _
     (chain_sort_relevance wfΣ hNorm hInj chainL sortedA prodL)).
   pose proof (flagsR := template_is_sprop_relevance _ _
@@ -49378,7 +49356,7 @@ Local Lemma counted_split_product_carrier_relevance Γ Δ target A B s r na nb d
     (trans_local Γ) (trans A) (Ast.tProd na dom cod) costL ->
   TemplateDeltaFreeFusion.head_work declarations universes (template_completed_backend declarations universes)
     (trans_local Δ) (trans B) (Ast.tProd nb dom' cod') costR ->
-  ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) = true.
+  ReflectEq.eqb (binder_key na) (binder_key nb) = true.
 Proof.
   intros movedL movedR sortedA sortedB carriers workL workR.
   destruct (counted_product_carrier_typing wfΣ hInj hHeads hNorm hComparison translated
@@ -49796,7 +49774,8 @@ Proof.
         _ _ (formed Δ v ownR))).
     destruct (counted_split_declared_arguments_instantiated Λ Δ Γ limit values moveL moveR
       field_tel (md.(ind_params)@[u]) s s _ _ _ nr sL TL sR TR answer used
-      (sq sub) (sq wellformed) (sq fieldsL) (sq aligned_fields) walkR flagsR work within)
+      (sq sub) (sq wellformed) (sq fieldsL) (sq aligned_fields) walkR flagsR
+      ltac:(unfold field_tel; now rewrite argument_keys_subst, !argument_keys_instance) work within)
       as (verdict & observed & accepts).
     exists verdict. split; [exact observed|].
     intros [walk]. apply accepts, sq.
@@ -49977,7 +49956,7 @@ Proof.
     (sq (PCUICSubstCongr.conv_subslet2_nil target)) (sq tel_wf)
     ltac:(rewrite subst_telescope_empty; exact (sq walkL))
     ltac:(rewrite subst_telescope_empty; exact (sq walk_common))
-    ownR flagsR ltac:(rewrite !List.rev_involutive, PCUICLiftSubst.subst_empty; exact arguments)
+    ownR flagsR (argument_keys_cstr _ _ _ _ _) ltac:(rewrite !List.rev_involutive, PCUICLiftSubst.subst_empty; exact arguments)
     ltac:(lia)) as (decision & observed & accepts).
   left. exists decision. split; [exact observed|].
   intro joined. apply accepts. rewrite subst_telescope_empty.
@@ -57442,7 +57421,7 @@ Proof.
   pose proof (typedA := conv_boundary_vass_typ binderL).
   pose proof (typedC := conv_boundary_vass_typ binderR).
   assert (domain_chain : Chain Σ Γ L R ->
-    (na.(binder_relevance) = nb.(binder_relevance) × Chain Σ Γ A C)%type).
+    (binder_key na = binder_key nb × Chain Σ Γ A C)%type).
   { intro chain.
     destruct (PCUICSafeConversionElChains.chain_products_domains wfΣ hNorm hInj prodL prodR
       (chain_trans (chain_sym chainL) (chain_trans chain chainR))) as [same [_ domains]].
@@ -57455,7 +57434,7 @@ Proof.
   destruct (eqb_template_term (Ast.tProd na rawA rawB) (Ast.tProd nb rawC rawD));
     cbn [lift_sorted_children ln_oracle_layer_checks].
   { apply accepts. reflexivity. }
-  destruct (ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance)) eqn:relevance;
+  destruct (ReflectEq.eqb (binder_key na) (binder_key nb)) eqn:relevance;
     cbn [and_then lift_sorted_children ln_oracle_layer_checks].
   2: { apply accepts. intros [chain].
        rewrite (fst (domain_chain chain)), ReflectEq.eqb_refl in relevance.
@@ -57866,7 +57845,7 @@ Proof.
   pose proof (typedA := conv_boundary_vass_typ binderL).
   pose proof (typedC := conv_boundary_vass_typ binderR).
   assert (domain_chain : Chain Σ Γ L R ->
-    (na.(binder_relevance) = nb.(binder_relevance) × Chain Σ Γ A C)%type).
+    (binder_key na = binder_key nb × Chain Σ Γ A C)%type).
   { intro chain.
     destruct (PCUICSafeConversionElChains.chain_products_domains wfΣ hNorm hInj prodL prodR
       (chain_trans (chain_sym chainL) (chain_trans chain chainR))) as [same [_ domains]].
@@ -57879,7 +57858,7 @@ Proof.
   destruct (eqb_template_term (Ast.tProd na rawA rawB) (Ast.tProd nb rawC rawD));
     cbn [lift_comparison ln_oracle_layer_checks].
   { apply accepts. reflexivity. }
-  destruct (ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance)) eqn:relevance;
+  destruct (ReflectEq.eqb (binder_key na) (binder_key nb)) eqn:relevance;
     cbn [and_then lift_comparison ln_oracle_layer_checks].
   2: { apply accepts. intros [chain].
        rewrite (fst (domain_chain chain)), ReflectEq.eqb_refl in relevance.
@@ -60110,7 +60089,7 @@ Proof.
     2: { exists false. split; [reflexivity|]. split; [discriminate|].
          intro agree. depelim agree.
          match goal with H : (_ × _ × _)%type |- _ => exact (False_ind _ (ner (fst (snd H)))) end. }
-    destruct (ReflectEq.eqb_spec d.(dname).(binder_relevance) e.(dname).(binder_relevance)) as [en|nen].
+    destruct (ReflectEq.eqb_spec (binder_key d.(dname)) (binder_key e.(dname))) as [en|nen].
     2: { exists false. split; [reflexivity|]. split; [discriminate|].
          intro agree. depelim agree.
          match goal with H : (_ × _ × _)%type |- _ => exact (False_ind _ (nen (snd (snd H)))) end. }
