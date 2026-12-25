@@ -303,7 +303,7 @@ End BranchCall.
     is propositional; [erase] forgets the rest of every application node. *)
 
 Definition erase_sort (s : sort) : sort := if Sort.is_propositional s then sProp else Sort.type0.
-Definition erase_name : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition erase_name : aname := (mkBindAnn nAnon Relevant).
 Definition erase_dummy : term := tSort sProp.
 
 Fixpoint erase (t : term) : term :=

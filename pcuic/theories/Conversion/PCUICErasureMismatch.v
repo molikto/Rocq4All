@@ -174,7 +174,7 @@ Proof.
   pose proof (type_Const Σ Γ c u decl (typing_wf_local head) d hu) as hc.
   destruct (annotated_typing_boundary (wfΣ := wfΣ) hc) as [S hS].
   assert (binder : telescope_binder 5 (subst_instance u decl.(cst_type)) =
-    Some {| binder_name := nNamed "q"; binder_relevance := Relevant |}).
+    Some {| binder_name := nNamed "q"; binder_mult := MMany; binder_relevance := Relevant |}).
   { rw hty. reflexivity. }
   destruct (spine_argument_typing (n := 5) typed eq_refl) as [arg sorted].
   destruct (spine_binder_relevance wfΣ hInj hNorm [n1; n2; n3; n4; n5; n6] Γ (tConst c u) _ _ S 5 _ n6

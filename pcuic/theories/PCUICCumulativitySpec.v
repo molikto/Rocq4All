@@ -382,7 +382,7 @@ prim_type (primString; _) cst := tConst cst [];
    not depend on the bound variable. *)
 prim_type (primArray; primArrayModel a) cst :=
   let s := sType a.(array_universe) in
-  tApp {| binder_name := nAnon; binder_relevance := rel_of_Type |}
+  tApp {| binder_name := nAnon; binder_mult := MMany; binder_relevance := rel_of_Type |}
     (Sort.super s) (Sort.super s) (tSort s) (tSort s)
     (tConst cst [a.(array_universe)]) a.(array_type).
 Transparent prim_type.
@@ -1273,7 +1273,7 @@ Inductive convSpec0 {cf : checker_flags} {gc : GuardChecker}
 
    A binder ANNOTATION is not shared anywhere: every rule that pairs two
    nodes carrying one compares it with [eq_binder_annot], which is equality
-   of the relevance alone.  A name is not data the judgement reads, and
+   of relevance and multiplicity.  A name is not data the judgement reads, and
    nothing in the tree can tell two nodes apart by it: [All_decls_alpha]
    relates two declarations whose names only agree that far, and so does
    [eq_term]. Forcing the two names to be identical would make the

@@ -1143,7 +1143,7 @@ Lemma ren_type_prod {na sA sB A B S nA nB} :
   certified_derivation Σ (nj_type (Δ ,, vass na sA (rename g A))
     (rename (shiftn 1 g) B) (rename_nf (shiftn 1 g) nB) sB) ->
   certified_derivation Σ (nj_type_whnf Δ (rename g (tProd na sA sB A B))
-    (rename_nf g (nfProd na.(binder_relevance) sA sB nA nB)) S).
+    (rename_nf g (nfProd (binder_key na) sA sB nA nB)) S).
 Proof.
   intros ht hs hA hB. cbn [rename rename_nf].
   eapply dn_type_prod; [|exact hs|exact hA|exact hB].
@@ -1159,7 +1159,7 @@ Lemma ren_normal_prod {na sA sB A B S U nA nB} :
   certified_derivation Σ (nj_type (Δ ,, vass na sA (rename g A))
     (rename (shiftn 1 g) B) (rename_nf (shiftn 1 g) nB) sB) ->
   certified_derivation Σ (nj_normal_whnf Δ (rename g (tProd na sA sB A B))
-    (rename_nf g (nfProd na.(binder_relevance) sA sB nA nB))
+    (rename_nf g (nfProd (binder_key na) sA sB nA nB))
     (rename g (tSort S)) (rename_nf g (nfSort S)) U).
 Proof.
   intros ht hS hs hA hB. cbn [rename rename_nf] in *.
@@ -1176,7 +1176,7 @@ Lemma ren_context_assum {Ξ na s A nΞ nA} :
   certified_derivation Σ (nj_type (Δ ,,, rename_context g Ξ)
     (rename (shiftn #|Ξ| g) A) (rename_nf (shiftn #|Ξ| g) nA) s) ->
   certified_derivation Σ (nj_context Δ (rename_context g (vass na s A :: Ξ))
-    (rename_nf_ctx g (nfCons (nfAssum na.(binder_relevance) s nA) nΞ))).
+    (rename_nf_ctx g (nfCons (nfAssum (binder_key na) s nA) nΞ))).
 Proof.
   intros hΞ hA.
   assert (elen : nf_len nΞ = #|Ξ|).
@@ -1196,7 +1196,7 @@ Lemma ren_context_def {Ξ na s b A nΞ nA nb} :
     (rename (shiftn #|Ξ| g) A) (rename_nf (shiftn #|Ξ| g) nA) s) ->
   certified_derivation Σ (nj_context Δ
     (rename_context g (vdef na s b A :: Ξ))
-    (rename_nf_ctx g (nfCons (nfDef na.(binder_relevance) s nA nb) nΞ))).
+    (rename_nf_ctx g (nfCons (nfDef (binder_key na) s nA nb) nΞ))).
 Proof.
   intros hΞ hA hb.
   assert (elen : nf_len nΞ = #|Ξ|).
@@ -1324,7 +1324,7 @@ Lemma ren_mfix_cons {Ξ d ds nty nty_lift nb nds} :
   certified_derivation Σ (nj_mfix Δ (rename_context g Ξ)
     (map (map_def (rename g) (rename (shiftn #|Ξ| g))) (d :: ds))
     (rename_nf_mfix #|Ξ| g
-      (nfCons (nfMfix d.(dname).(binder_relevance) d.(rarg) d.(dsort) nty nb)
+      (nfCons (nfMfix (binder_key d.(dname)) d.(rarg) d.(dsort) nty nb)
         nds))).
 Proof.
   intros hty hb hds.
@@ -1558,9 +1558,9 @@ Lemma ren_normal_fun {na sA sB f A B S nA nB nf} :
     (rename_nf (shiftn 1 g) nf)
     (rename (shiftn 1 g) B) (rename_nf (shiftn 1 g) nB) sB) ->
   certified_derivation Σ (nj_normal_whnf Δ (rename g f)
-    (rename_nf g (nfLambda na.(binder_relevance) sA sB nA nB nf))
+    (rename_nf g (nfLambda (binder_key na) sA sB nA nB nf))
     (rename g (tProd na sA sB A B))
-    (rename_nf g (nfProd na.(binder_relevance) sA sB nA nB)) S).
+    (rename_nf g (nfProd (binder_key na) sA sB nA nB)) S).
 Proof.
   intros hf hP hs hA hB hbody.
   cbn [rename rename_nf] in hbody |- *.
@@ -1717,7 +1717,7 @@ Lemma ren_spine_cons {h a args nA nB narg nargs T' T nT sT na' sA' sB' A' B' nA'
   certified_derivation Σ (nj_type Δ (rename g T) (rename_nf g nT) sT) ->
   certified_derivation Σ (nj_spine Δ (rename g h) (rename g T)
     (map (map_annot_shift rename shiftn g) (a :: args))
-    (rename_nf g (nfCons (nfArg a.(aa_name).(binder_relevance)
+    (rename_nf g (nfCons (nfArg (binder_key a.(aa_name))
       a.(aa_sdom) a.(aa_scod) nA nB narg) nargs))
     (rename g T')).
 Proof.
@@ -1755,7 +1755,7 @@ Lemma ren_neutral_app {na sA sB A B f a S nf nA nB narg na' sA' sB' A' B' nTf na
   Σ ⨾ Γ ⊢ tApp na sA sB A B f a : (B'{0 := a}) ->
   Σ ⨾ Γ ⊢ (B'{0 := a}) : tSort sB' ->
   certified_derivation Σ (nj_neutral Δ (rename g (tApp na sA sB A B f a))
-    (rename_nf g (nfApp na.(binder_relevance) sA sB nf nA nB narg))
+    (rename_nf g (nfApp (binder_key na) sA sB nf nA nB narg))
     (rename g (B'{0 := a})) sB').
 Proof.
   intros hne hfix hj compatible hhead hA hB harg hs hcache harg' ht hT.

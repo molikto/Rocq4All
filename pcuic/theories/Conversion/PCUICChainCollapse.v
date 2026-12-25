@@ -655,6 +655,20 @@ Proof.
   exact (lagree_conv hW0 la hT hZ (conv_sym hZT)).
 Qed.
 
+(** Multiplicity survives even the intermediate lifts of a chain.
+    This uses the same normalization and injectivity hypotheses as
+    [chain_product_collapse]. *)
+Corollary chain_product_mult {Γ na sA sB A B na' sA' sB' A' B' s0} :
+  Σ ⨾ Γ ⊢ tProd na sA sB A B : tSort s0 ->
+  Chain Σ Γ (tProd na sA sB A B) (tProd na' sA' sB' A' B') ->
+  na.(binder_mult) = na'.(binder_mult).
+Proof.
+  intros h ch.
+  pose proof (chain_lagree h ltac:(apply dn_whnf_prod) ltac:(apply dn_whnf_prod) ch) as la.
+  depelim la; [|discriminate|discriminate].
+  now apply eq_binder_mult.
+Qed.
+
 (** Products related by a chain: the domains convert and the codomains are
     related by chains. *)
 Corollary chain_product_collapse {Γ na sA sB A B na' sA' sB' A' B' s0} :

@@ -382,7 +382,7 @@ Proof.
   set (D := subst_decl (List.rev (pparams p)) (#|subst_instance (puinst p) ictx| + 0)
               (subst_instance (puinst p)
                  {| decl_name := {| binder_name := nNamed (ind_name idecl);
-                                    binder_relevance := ind_relevance idecl |};
+                                    binder_mult := MMany; binder_relevance := ind_relevance idecl |};
                     decl_body := None;
                     decl_type := tInd ci (abstract_instance (ind_universes mdecl))
                                    (to_extended_list (smash_context [] (ind_params mdecl) ,,, ictx));

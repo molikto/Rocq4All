@@ -409,7 +409,7 @@ Proof.
   have hdn : forallb (names_ok (declb (mk_global_env univs Σ retro))) (ce_doms (mkCE kn md c.(ce_p1) c.(ce_nq) c.(ce_s0))).
   { unfold ce_doms, ce_dP, famdP. cbn [ce_md ce_p1 ce_s0]. apply names_ok_pidoms.
     destruct (nth_in_or_default c.(ce_p1) (ptel md)
-      (vass {| binder_name := nAnon; binder_relevance := Relevant |} c.(ce_s0) (tSort c.(ce_s0)))) as [hi| ->]; [|reflexivity].
+      (vass (mkBindAnn nAnon Relevant) c.(ce_s0) (tSort c.(ce_s0)))) as [hi| ->]; [|reflexivity].
     unfold ptel in hi. apply In_rev in hi. exact (proj1 (forallb_forall _ _) hpar _ hi). }
   apply forallb_forall. intros dom hdom.
   refine (wfm_names _ _ _ _ (proj1 (forallb_forall _ _) hown _ hdom) _).

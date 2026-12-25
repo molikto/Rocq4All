@@ -941,7 +941,7 @@ Proof.
   assert (equalCodomainRel :
     (relevance_of_sort sb == relevance_of_sort sb') = true).
   { now rw codomainRel eqb_refl. }
-  assert (equalBinder : (r == na'.(binder_relevance)) = true).
+  assert (equalBinder : (r == binder_key na') = true).
   { rw -rel. unfold eq_binder_annot in binders. now rw binders eqb_refl. }
   assert (domainEqual : normal_type_el_eqb Σ sa nA sa' mA = true).
   { eapply elComplete;
@@ -1072,8 +1072,8 @@ Proof.
   { destruct (annotated_prod_decl sorted) as [_ [sr [_ [[esr hr]]]]].
     destruct (annotated_prod_decl sortedΓ) as [_ [sr' [_ [[esr' hr']]]]].
     cbn in esr, esr', hr, hr'. subst sr sr'.
-    unfold eq_binder_annot. rw -hr -hr'.
-    exact domainRel. }
+    unfold eq_binder_annot, binder_key.
+    now rw -hr -hr' domainRel (chain_product_mult wfΣ normalizes injective sorted typesChain). }
   pose proof (deep_type_has_type Σ _ _ _ _ codomain) as tCod.
   pose proof (typing_wf_local tCod) as hwL.
   pose proof (normal_ctx_bridge_vass_chain wfΣ bridge hwL
@@ -1158,7 +1158,7 @@ Qed.
 
 Lemma normal_whnf_product_form {Γ f na sa sb Dom Cod n nT S} :
   deep_normal_whnf Σ Γ f n (tProd na sa sb Dom Cod) nT S ->
-  ∑ nD nC nf, n = nfLambda na.(binder_relevance) sa sb nD nC nf.
+  ∑ nD nC nf, n = nfLambda (binder_key na) sa sb nD nC nf.
 Proof.
   intro cert. unfold deep_normal_whnf in cert. depelim cert; try contradiction.
   all: try (exfalso; match goal with
@@ -2522,10 +2522,10 @@ Qed.
 
 Definition observer_proposition_name : binder_annot name :=
   {| binder_name := nAnon;
-     binder_relevance := relevance_of_sort (Sort.super sProp) |}.
+     binder_mult := MMany; binder_relevance := relevance_of_sort (Sort.super sProp) |}.
 
 Definition observer_proof_name : binder_annot name :=
-  {| binder_name := nAnon; binder_relevance := relevance_of_sort (sProp : sort) |}.
+  {| binder_name := nAnon; binder_mult := MMany; binder_relevance := relevance_of_sort (sProp : sort) |}.
 
 (** An inhabited proposition supplies a substitution for a fresh proposition
     and its fresh proof. The proposition remains neutral while observing
@@ -2629,7 +2629,7 @@ Proof.
   set (constant := it_mkLambda_or_LetIn Δ (tSort observer_tag_sort)
     (Sort.super observer_tag_sort) (tSort Sort.type0)) in *.
   pose proof (typing_wf_local typed) as wfΓ.
-  set (handlerName := {| binder_name := nAnon; binder_relevance := relevance_of_sort sH |}).
+  set (handlerName := {| binder_name := nAnon; binder_mult := MMany; binder_relevance := relevance_of_sort sH |}).
   assert (judge : lift_typing typing Σ Γ (j_vass_s handlerName H sH)).
   { split; [exact tt|]. exists sH. split; [exact sortedHandler|]. constructor; now split. }
   set (Γh := Γ ,, vass handlerName sH H).
@@ -2753,7 +2753,7 @@ Proof.
   set (constant := it_mkLambda_or_LetIn Δ (lift0 #|Δ| (tRel proposition))
     sProp (lift0 #|Δ| fallback)) in *.
   pose proof (typing_wf_local typed) as wfΓ.
-  set (handlerName := {| binder_name := nAnon; binder_relevance := relevance_of_sort sH |}).
+  set (handlerName := {| binder_name := nAnon; binder_mult := MMany; binder_relevance := relevance_of_sort sH |}).
   assert (judge : lift_typing typing Σ Γ (j_vass_s handlerName H sH)).
   { split; [exact tt|]. exists sH. split; [exact sortedHandler|]. constructor; now split. }
   set (Γh := Γ ,, vass handlerName sH H).

@@ -1,5 +1,7 @@
 # Rocq4All
 
+This branch experiments with zero and unrestricted use in PCUIC. See the [QTT implementation notes and build instructions](docs/qtt-upstream.md).
+
 Rocq4All is a verified type checker for the type theories of
 [Lean](https://lean-lang.org/) and [Rocq](https://rocq-prover.org/),
 developed in Rocq on top of a fork of

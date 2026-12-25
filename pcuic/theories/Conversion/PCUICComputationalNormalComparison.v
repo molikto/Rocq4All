@@ -207,7 +207,7 @@ Lemma comp_deep_type_whnf_product_inv {Γ T n S}
   ∑ na A B (hA : deep_type Σ Γ A nA sa)
     (hB : deep_type Σ (Γ ,, vass na sa A) B nB sb),
     (T = tProd na sa sb A B) ×
-    (na.(binder_relevance) = r) ×
+    (binder_key na = r) ×
     normal_sort_eqb Σ S (Sort.sort_of_product sa sb) = true ×
     comp_residuals hA × comp_residuals hB.
 Proof.
@@ -1097,7 +1097,7 @@ Lemma comp_deep_normal_whnf_prod_inv {Γ t n A nA s}
   ∑ na Dom Cod
     (hD : deep_type Σ Γ Dom nD sa)
     (hC : deep_type Σ (Γ ,, vass na sa Dom) Cod nC sb),
-    (t = tProd na sa sb Dom Cod) × (na.(binder_relevance) = r) ×
+    (t = tProd na sa sb Dom Cod) × (binder_key na = r) ×
     isSortRel sa na.(binder_relevance) ×
     comp_residuals hD × comp_residuals hC.
 Proof.
@@ -1154,7 +1154,7 @@ Proof.
   pose proof (comp_type_product_comparison hDom hCod Γ Δ
     (tProd na sa sb Dom Cod)
     (tProd na' domain_sort codomain_sort Dom' Cod')
-    (nfProd na'.(binder_relevance) domain_sort codomain_sort m1 m2) S S'
+    (nfProd (binder_key na') domain_sort codomain_sort m1 m2) S S'
     hm hAt hBt htA huB e resAt resBt) as cProd.
   exact (conversion_along_conv_path Γ  (tProd na sa sb Dom Cod)
     (tProd na' domain_sort codomain_sort Dom' Cod') (tSort S) T
@@ -1244,7 +1244,7 @@ Lemma comp_deep_normal_whnf_lambda_inv {Γ f n T nT S}
       (tApp na sa sb (lift0 1 Dom) (lift 1 1 Cod) (lift0 1 f) (tRel 0))
       nBody Cod nCod sb),
     (T = tProd na sa sb Dom Cod) × (nT = nfProd r sa sb nDom nCod) ×
-    (na.(binder_relevance) = r) × wf_sort Σ S ×
+    (binder_key na = r) × wf_sort Σ S ×
     normal_sort_eqb Σ S (Sort.sort_of_product sa sb) = true ×
     comp_residuals hDom × comp_residuals hCod × comp_residuals hBody.
 Proof.
@@ -1512,7 +1512,7 @@ Definition comp_neutral_app_inv_property {j} (h : normal_derivation Σ j)
         (hDom : deep_type Σ Γ Dom nDom sa)
         (hCod : deep_type Σ (Γ ,, vass na sa Dom) Cod nCod sb)
         (hArg : deep_normal Σ Γ a nArg Dom nDom sa),
-        (t = tApp na sa sb Dom Cod f a) × (na.(binder_relevance) = r) ×
+        (t = tApp na sa sb Dom Cod f a) × (binder_key na = r) ×
         comp_residuals hf × comp_residuals hDom ×
         comp_residuals hCod × comp_residuals hArg
   | _ => unit
@@ -2020,13 +2020,13 @@ Definition comp_context_inv_property {j} (h : normal_derivation Σ j) : Type :=
       (forall na s A Θ, Δ = vass na s A :: Θ -> comp_residuals h ->
         ∑ nA nΘ (hΘ : deep_context Σ Γ Θ nΘ)
           (hA : deep_type Σ (Γ ,,, Θ) A nA s),
-          (n = nfCons (nfAssum na.(binder_relevance) s nA) nΘ) ×
+          (n = nfCons (nfAssum (binder_key na) s nA) nΘ) ×
           comp_residuals hΘ × comp_residuals hA) ×
       (forall na s b A Θ, Δ = vdef na s b A :: Θ -> comp_residuals h ->
         ∑ nA nb nΘ (hΘ : deep_context Σ Γ Θ nΘ)
           (hA : deep_type Σ (Γ ,,, Θ) A nA s)
           (hb : deep_normal Σ (Γ ,,, Θ) b nb A nA s),
-          (n = nfCons (nfDef na.(binder_relevance) s nA nb) nΘ) ×
+          (n = nfCons (nfDef (binder_key na) s nA nb) nΘ) ×
           comp_residuals hΘ × comp_residuals hA × comp_residuals hb)
   | _ => unit
   end.
@@ -2254,7 +2254,7 @@ Proof.
                eapply type_Conv; [exact hb'L|exact hA'L|].
                eapply id; exact cA.
              - exists sd. split; [exact (context_conversion_typing hcΞ' hwΞ hA'L)|].
-               constructor. split; [reflexivity|]. cbn. rw -eRel. exact relL. }
+               constructor. split; [reflexivity|]. cbn. rw -(eq_binder_relevance (b := na) (b' := na') eRel). exact relL. }
            exists (Ξ ,, vdef na' sd b' A'). split; [|split].
            ++ constructor; [exact hcΞ|].
               eapply all_decls_alpha_vdef; [exact eRel|apply eq_sort_refl| |].
@@ -2304,7 +2304,7 @@ Proof.
            { apply All_local_env_snoc; [exact hwΞ|].
              cbn. split; [exact tt|].
              exists sd. split; [exact (context_conversion_typing hcΞ' hwΞ hA'L)|].
-             constructor. split; [reflexivity|]. cbn. rw -eRel. exact relL. }
+             constructor. split; [reflexivity|]. cbn. rw -(eq_binder_relevance (b := na) (b' := na') eRel). exact relL. }
            exists (Ξ ,, vass na' sd A'). split; [|split].
            ++ constructor; [exact hcΞ|].
               eapply all_decls_alpha_vass; [exact eRel|apply eq_sort_refl|].
@@ -3173,7 +3173,7 @@ Definition comp_spine_inv_property {j} (h : normal_derivation Σ j) : Type :=
             (tApp a.(aa_name) a.(aa_sdom) a.(aa_scod) a.(aa_dom) a.(aa_cod)
               hd a.(aa_arg)) C args0 rest A),
           (args = a :: args0) ×
-          (r = a.(aa_name).(binder_relevance)) ×
+          (r = binder_key a.(aa_name)) ×
           (sa = a.(aa_sdom)) × (sb = a.(aa_scod)) ×
           comp_residuals hA × comp_residuals hB ×
           comp_residuals harg × comp_residuals hsp))%type
@@ -3315,7 +3315,7 @@ Definition comp_mfix_inv_property {j} (h : normal_derivation Σ j) : Type :=
           (hbody : deep_normal Σ (Γ ,,, Ξ) d.(dbody) nb
             (lift0 #|Ξ| d.(dtype)) nty_lift d.(dsort))
           (hrest : deep_mfix Σ Γ Ξ ds nds),
-          (n = nfCons (nfMfix d.(dname).(binder_relevance) d.(rarg)
+          (n = nfCons (nfMfix (binder_key d.(dname)) d.(rarg)
             d.(dsort) nty nb) nds) ×
           comp_residuals hty × comp_residuals hbody ×
           comp_residuals hrest))%type

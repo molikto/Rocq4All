@@ -5,19 +5,19 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICEraseAnnotations PCUICEquality.
 From Stdlib Require Import ssreflect ssrbool.
 From Stdlib Require PString.
 
-(** Deep comparison syntax retains proposition types, binder relevance, and
+(** Deep comparison syntax retains proposition types, binder relevance and multiplicity, and
    the types tested by irrelevant cases. [normal_derivation] selects valid
    normal forms from this syntax; [nfNil] and [nfCons] encode nested lists. *)
 Inductive normal_form : Type :=
 | nfProof (proposition : normal_form)
 | nfRel (index : nat)
 | nfSort (s : sort)
-| nfProd (r : relevance) (domain_sort codomain_sort : sort) (domain codomain : normal_form)
-| nfLambda (r : relevance) (domain_sort codomain_sort : sort) (domain codomain body : normal_form)
+| nfProd (r : relevance * mult) (domain_sort codomain_sort : sort) (domain codomain : normal_form)
+| nfLambda (r : relevance * mult) (domain_sort codomain_sort : sort) (domain codomain body : normal_form)
 | nfConst (name : kername) (instance : normal_form)
 | nfInd (name : inductive) (instance arguments : normal_form)
 | nfConstruct (name : inductive) (constructor : nat) (instance arguments : normal_form)
-| nfApp (r : relevance) (domain_sort codomain_sort : sort)
+| nfApp (r : relevance * mult) (domain_sort codomain_sort : sort)
     (function domain codomain argument : normal_form)
 | nfCase (ind : inductive) (npars : nat) (r : relevance) (predicate_sort : sort)
     (instance arguments predicate_context predicate branches scrutinee tests : normal_form)
@@ -25,11 +25,11 @@ Inductive normal_form : Type :=
     (field_sort : sort) (scrutinee : normal_form)
 | nfFix (index : nat) (definitions arguments : normal_form)
 | nfCoFix (index : nat) (definitions arguments : normal_form)
-| nfMfix (r : relevance) (recursive_argument : nat) (result_sort : sort)
+| nfMfix (r : relevance * mult) (recursive_argument : nat) (result_sort : sort)
     (type body : normal_form)
 | nfBranch (context type body : normal_form)
-| nfAssum (r : relevance) (s : sort) (type : normal_form)
-| nfDef (r : relevance) (s : sort) (type body : normal_form)
+| nfAssum (r : relevance * mult) (s : sort) (type : normal_form)
+| nfDef (r : relevance * mult) (s : sort) (type body : normal_form)
 | nfUniverse (universe : Universe.t)
 (** Primitive values: the literal of a scalar, and for an array the forms
     of its universe, its type, its default and its values. *)
@@ -41,7 +41,7 @@ Inductive normal_form : Type :=
     instantiates and the normal forms of its domain and codomain. Recording them is what
     lets the comparator's soundness relate the two telescopes without an
     injectivity hypothesis on products. *)
-| nfArg (r : relevance) (domain_sort codomain_sort : sort)
+| nfArg (r : relevance * mult) (domain_sort codomain_sort : sort)
     (domain codomain argument : normal_form)
 | nfNil
 | nfCons (head tail : normal_form)

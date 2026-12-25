@@ -145,7 +145,7 @@ Lemma prim_array_decl_typed {cf : checker_flags} {gc : GuardChecker} (Σ : globa
   on_constant_decl (lift_typing typing) (Σ, Polymorphic_ctx array_uctx) kn prim_array_decl.
 Proof.
   pose proof (wfs := prim_array_sort_wf Σ).
-  set (na := {| binder_name := nAnon; binder_relevance := rel_of_Type |}).
+  set (na := {| binder_name := nAnon; binder_mult := MMany; binder_relevance := rel_of_Type |}).
   assert (dom : lift_typing typing (Σ, Polymorphic_ctx array_uctx) []
     (j_vass_s na (tSort prim_array_sort) (Sort.super prim_array_sort))).
   { split; [exact tt|]. exists (Sort.super prim_array_sort).

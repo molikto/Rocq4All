@@ -1723,7 +1723,7 @@ Lemma context_assum_erasure {Γ Δ na s A nΔ nA} :
   normal_derivation Σ (nj_context Γ Δ nΔ) -> erasure_property (nj_context Γ Δ nΔ) ->
   normal_derivation Σ (nj_type (Γ ,,, Δ) A nA s) -> erasure_property (nj_type (Γ ,,, Δ) A nA s) ->
   erasure_property (nj_context Γ (vass na s A :: Δ)
-    (nfCons (nfAssum na.(binder_relevance) s nA) nΔ)).
+    (nfCons (nfAssum (binder_key na) s nA) nΔ)).
 Proof.
   intros hs dΔ ihΔ dA ihA Γ' Δ' m em e es hw hw' d'.
   destruct Δ' as [|[na' [b'|] A' s'] Δ']; [discriminate es| |].
@@ -1754,7 +1754,7 @@ Lemma context_def_erasure {Γ Δ na s b A nΔ nA nb} :
   normal_derivation Σ (nj_normal (Γ ,,, Δ) b nb A nA s) ->
   erasure_property (nj_normal (Γ ,,, Δ) b nb A nA s) ->
   erasure_property (nj_context Γ (vdef na s b A :: Δ)
-    (nfCons (nfDef na.(binder_relevance) s nA nb) nΔ)).
+    (nfCons (nfDef (binder_key na) s nA nb) nΔ)).
 Proof.
   intros hs dΔ ihΔ dA ihA db ihb Γ' Δ' m em e es hw hw' d'.
   destruct Δ' as [|[na' [b'|] A' s'] Δ']; [discriminate es| |].
@@ -1913,7 +1913,7 @@ Lemma mfix_cons_erasure {Γ Ξ d ds nty nty_lift nb nds} :
   erasure_property (nj_normal (Γ ,,, Ξ) d.(dbody) nb (lift0 #|Ξ| d.(dtype)) nty_lift d.(dsort)) ->
   erasure_property (nj_mfix Γ Ξ ds nds) ->
   erasure_property (nj_mfix Γ Ξ (d :: ds)
-    (nfCons (nfMfix d.(dname).(binder_relevance) d.(rarg) d.(dsort) nty nb) nds)).
+    (nfCons (nfMfix (binder_key d.(dname)) d.(rarg) d.(dsort) nty nb) nds)).
 Proof.
   intros hr dt iht ihb ihr Γ' Ξ' defs' m em e ht ht' dd.
   destruct defs' as [|d' ds']; [discriminate e|]. cbn [map] in e.
@@ -3082,7 +3082,7 @@ Lemma type_prod_erasure {Γ na sA sB A B S nA nB} :
   normal_derivation Σ (nj_type (Γ ,, vass na sA A) B nB sB) ->
   erasure_property (nj_type (Γ ,, vass na sA A) B nB sB) ->
   erasure_property (nj_type_whnf Γ (tProd na sA sB A B)
-    (nfProd na.(binder_relevance) sA sB nA nB) S).
+    (nfProd (binder_key na) sA sB nA nB) S).
 Proof.
   intros wS hr eS dA ihA dB ihB.
   refine (type_whnf_of_core (whnf_value_erasure (t := tProd na sA sB A B) eq_refl) _).
@@ -3438,7 +3438,7 @@ Lemma normal_prod_erasure {Γ na sA sB A B S U nA nB} :
   normal_derivation Σ (nj_type (Γ ,, vass na sA A) B nB sB) ->
   erasure_property (nj_type (Γ ,, vass na sA A) B nB sB) ->
   erasure_property (nj_normal_whnf Γ (tProd na sA sB A B)
-    (nfProd na.(binder_relevance) sA sB nA nB) (tSort S) (nfSort S) U).
+    (nfProd (binder_key na) sA sB nA nB) (tSort S) (nfSort S) U).
 Proof.
   intros hr dS eS dA ihA dB ihB.
   refine (normal_whnf_of_core (whnf_value_erasure (t := tProd na sA sB A B) eq_refl) _).
@@ -3724,8 +3724,8 @@ Lemma normal_fun_erasure {Γ na sA sB f A B S nA nB nf} :
   erasure_property (nj_normal (Γ ,, vass na sA A)
     (tApp na sA sB (lift0 1 A) (lift 1 1 B) (lift0 1 f) (tRel 0)) nf B nB sB) ->
   erasure_property (nj_normal_whnf Γ f
-    (nfLambda na.(binder_relevance) sA sB nA nB nf)
-    (tProd na sA sB A B) (nfProd na.(binder_relevance) sA sB nA nB) S).
+    (nfLambda (binder_key na) sA sB nA nB nf)
+    (tProd na sA sB A B) (nfProd (binder_key na) sA sB nA nB) S).
 Proof.
   intros dw ihw wS hr eS dA ihA dB ihB db ihb.
   refine (normal_whnf_of_core ihw _).
@@ -3759,8 +3759,8 @@ Proof.
     pose proof (ihb _ _ _ _ _ _ emx ebody tB' tB0
       (ComputationalComparison.comp_eta_expansion_typing wfΣ hP tt)
       (ComputationalComparison.comp_eta_expansion_typing wfΣ tB tu) chB (inl d''4)) as eb.
-    assert (er : binder_relevance na = binder_relevance na0).
-    { rw -hr -e0. exact rA. }
+    assert (er : binder_key na = binder_key na0).
+    { unfold binder_key. now rw -hr -e0 rA (chain_product_mult wfΣ hNorm hInj hP ch). }
     cbn [normal_form_eqb]. rw er rA rB elA elB eb !eqb_refl. reflexivity. }
   destruct Bt; cbn in cls; try discriminate cls; contradiction.
 Qed.
@@ -4591,6 +4591,13 @@ Proof.
   subst f. rw isFixApp_mkApps_fix in hfx. discriminate hfx.
 Qed.
 
+(** Keep the binder key intact when inverting a comparison. Direct
+    injection at a concrete [binder_key] also decomposes the pair. *)
+Local Lemma nfProd_fields {r sa sb a b r' sa' sb' a' b'} :
+  nfProd r sa sb a b = nfProd r' sa' sb' a' b' ->
+  r = r' /\ sa = sa' /\ sb = sb' /\ a = a' /\ b = b'.
+Proof. intro h. injection h as hr ha hb hA hB. repeat split; assumption. Qed.
+
 Lemma neutral_app_erasure {Γ na sA sB A B f a S nf nA nB narg na' sA' sB' A' B' nTf} :
   isFixApp f = false ->
   erasure_property (nj_whne Γ (tApp na sA sB A B f a)) ->
@@ -4598,11 +4605,11 @@ Lemma neutral_app_erasure {Γ na sA sB A B f a S nf nA nB narg na' sA' sB' A' B'
   erasure_property (nj_neutral Γ f nf (tProd na' sA' sB' A' B') S) ->
   normal_derivation Σ (nj_type Γ (tProd na' sA' sB' A' B') nTf S) ->
   normal_derivation Σ (nj_type Γ A nA sA) ->
-  normal_form_eqb Σ nTf (nfProd na.(binder_relevance) sA sB nA nB) = true ->
+  normal_form_eqb Σ nTf (nfProd (binder_key na) sA sB nA nB) = true ->
   normal_derivation Σ (nj_normal Γ a narg A nA sA) ->
   erasure_property (nj_normal Γ a narg A nA sA) ->
   erasure_property (nj_neutral Γ (tApp na sA sB A B f a)
-    (nfApp na.(binder_relevance) sA sB nf nA nB narg) (B' {0 := a}) sB').
+    (nfApp (binder_key na) sA sB nf nA nB narg) (B' {0 := a}) sB').
 Proof.
   intros hfx ihw df ihf dTf dA enT da iha.
   split; [exact ihw|].
@@ -4627,7 +4634,8 @@ Proof.
       (normal_form_eqb_el _ _ _ _ _ enT0 (normal_sort_eqb_refl _ _)))) as elP.
   destruct (el_gen_prod_inv _ _ _ _ _ _ _ _ _ _ elP)
     as [sa1 [sb1 [a1 [b1 [es [r1 [r2 [elA elB]]]]]]]].
-  cbn in es. injection es as er esa esb ena enb. subst sa1 sb1 a1 b1.
+  cbn [nf_strip_up] in es.
+  destruct (nfProd_fields es) as [er [esa [esb [ena enb]]]]. clear es. subst sa1 sb1 a1 b1.
   pose proof (tA := unlift_TypUniv hA). pose proof (tA0 := unlift_TypUniv hA0).
   pose proof (chA := computational_type_el_chain em.1 tA tA0 dA dA0 elA).
   pose proof (ena := iha Γ' _ _ _ _ _ em ea0 tA tA0 ha ha0 chA (inl da0)).
@@ -5279,7 +5287,7 @@ Lemma spine_cons_erasure {Γ h a args nA nB narg nargs T' T nT sT na' sA' sB' A'
   normal_derivation Σ (nj_type (Γ ,, vass a.(aa_name) a.(aa_sdom) a.(aa_dom))
     a.(aa_cod) nB a.(aa_scod)) ->
   normal_type_el_eqb Σ sT nT (Sort.sort_of_product a.(aa_sdom) a.(aa_scod))
-    (nfProd a.(aa_name).(binder_relevance) a.(aa_sdom) a.(aa_scod) nA nB) = true ->
+    (nfProd (binder_key a.(aa_name)) a.(aa_sdom) a.(aa_scod) nA nB) = true ->
   normal_derivation Σ (nj_normal Γ a.(aa_arg) narg a.(aa_dom) nA a.(aa_sdom)) ->
   erasure_property (nj_normal Γ a.(aa_arg) narg a.(aa_dom) nA a.(aa_sdom)) ->
   normal_derivation Σ (nj_red_type Γ T (tProd na' sA' sB' A' B') sT) ->
@@ -5290,7 +5298,7 @@ Lemma spine_cons_erasure {Γ h a args nA nB narg nargs T' T nT sT na' sA' sB' A'
     (tApp a.(aa_name) a.(aa_sdom) a.(aa_scod) a.(aa_dom) a.(aa_cod) h a.(aa_arg))
     (B'{0 := a.(aa_arg)}) args nargs T') ->
   erasure_property (nj_spine Γ h T (a :: args)
-    (nfCons (nfArg a.(aa_name).(binder_relevance)
+    (nfCons (nfArg (binder_key a.(aa_name))
       a.(aa_sdom) a.(aa_scod) nA nB narg) nargs) T').
 Proof.
   intros relS dT isr dA dB elT da iha dred dsp ihs.
@@ -5336,7 +5344,8 @@ Proof.
     (normal_type_el_eqb_trans _ _ _ _ _ _ _ elTT elT0)) as elP.
   destruct (el_gen_prod_inv _ _ _ _ _ _ _ _ _ _ elP)
     as [sa1 [sb1 [a1 [b1 [es [r1 [r2 [elA elB]]]]]]]].
-  cbn in es. injection es as er esa esb ena enb. subst sa1 sb1 a1 b1.
+  cbn [nf_strip_up] in es.
+  destruct (nfProd_fields es) as [er [esa [esb [ena enb]]]]. clear es. subst sa1 sb1 a1 b1.
   pose proof (tA := unlift_TypUniv hj). pose proof (tA0 := unlift_TypUniv hj0).
   pose proof (chA := computational_type_el_chain em.1 tA tA0 dA dA0 elA).
   pose proof (ena := iha Γ' _ _ _ _ _ em earg tA tA0 ha ha0 chA (inl da0)).

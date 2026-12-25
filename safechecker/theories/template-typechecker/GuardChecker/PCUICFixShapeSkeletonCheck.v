@@ -390,7 +390,7 @@ Qed.
 
 (** The annotation of an application in a skeleton. *)
 Definition triv (x : term) : app_annot :=
-  mk_app_annot {| binder_name := nAnon; binder_relevance := Relevant |} Sort.type0 Sort.type0
+  mk_app_annot (mkBindAnn nAnon Relevant) Sort.type0 Sort.type0
     (tSort Sort.type0) (tSort Sort.type0) x.
 
 Lemma lift_mkApps n c t l :

@@ -68,7 +68,7 @@ Fixpoint postelb (kn : kername) (mdecl : mutual_inductive_body) (n : nat) (T : l
   end.
 
 Definition dummy_ctx (n : nat) : context :=
-  repeat (vass {| binder_name := nAnon; binder_relevance := Relevant |} Sort.type0 (tSort Sort.type0)) n.
+  repeat (vass (mkBindAnn nAnon Relevant) Sort.type0 (tSort Sort.type0)) n.
 
 Lemma postelb_sound kn mdecl i n T t : postelb kn mdecl n T t -> postel kn mdecl i T t.
 Proof.

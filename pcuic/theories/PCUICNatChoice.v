@@ -11,7 +11,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICClosedTyp
 Local Open Scope N_scope.
 
 Definition arithmetic_proof_binder : aname :=
- {| binder_name := nAnon; binder_relevance := Irrelevant |}.
+ {| binder_name := nAnon; binder_mult := MMany; binder_relevance := Irrelevant |}.
 Definition arithmetic_continuation_type key proposition :=
  tProd arithmetic_proof_binder sSProp Sort.type1 proposition (literal_nat_type key).
 Definition arithmetic_proof_apply key proposition function proof :=

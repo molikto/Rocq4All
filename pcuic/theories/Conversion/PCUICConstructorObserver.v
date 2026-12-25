@@ -32,7 +32,7 @@ Definition constant_observer_branches (brs : list (branch term)) values :=
   mapi (fun i br => constant_observer_branch br (values i)) brs.
 
 Definition observer_tag_name : aname :=
-  {| binder_name := nAnon; binder_relevance := Relevant |}.
+  {| binder_name := nAnon; binder_mult := MMany; binder_relevance := Relevant |}.
 
 Definition observer_tag_sort := Sort.super Sort.type0.
 
@@ -685,7 +685,7 @@ Lemma indexed_observer_predicate_context {ind md id u indices X sx} :
   consistent_instance_ext Σ md.(ind_universes) u -> md.(ind_params) = [] ->
   case_predicate_context ind md id
     (indexed_observer_predicate ind md id u indices X sx) =
-    vass {| binder_name := nNamed id.(ind_name); binder_relevance := id.(ind_relevance) |}
+    vass {| binder_name := nNamed id.(ind_name); binder_mult := MMany; binder_relevance := id.(ind_relevance) |}
       id.(ind_sort)@[u] (tInd ind u (to_extended_list id.(ind_indices)))
     :: id.(ind_indices)@[u].
 Proof.
@@ -695,7 +695,7 @@ Proof.
     (ind_predicate_context ind md id)) by reflexivity.
   rw (case_predicate_context_eq cache).
   change (inst_case_context [] u (ind_predicate_context ind md id) =
-    vass {| binder_name := nNamed id.(ind_name); binder_relevance := id.(ind_relevance) |}
+    vass {| binder_name := nNamed id.(ind_name); binder_mult := MMany; binder_relevance := id.(ind_relevance) |}
       id.(ind_sort)@[u] (tInd ind u (to_extended_list id.(ind_indices)))
     :: id.(ind_indices)@[u]).
   rw inst_case_ind_predicate_context noParameters observer_expand_lets_nil
@@ -1946,7 +1946,7 @@ Proof.
   intros p declared selected consistent noParameters indexAssumptions fields finite noEta
     allowed typedFallback.
   set (Δ := vass
-    {| binder_name := nNamed id.(ind_name); binder_relevance := id.(ind_relevance) |}
+    {| binder_name := nNamed id.(ind_name); binder_mult := MMany; binder_relevance := id.(ind_relevance) |}
     id.(ind_sort)@[u] (tInd ind u (to_extended_list id.(ind_indices)))
     :: id.(ind_indices)@[u]).
   assert (contextEq : case_predicate_context ind md id p = Δ).
@@ -1969,7 +1969,7 @@ Proof.
   assert (variable : typing Σ (Γ ,,, Δ) (tRel 0)
     (tInd ind u (to_extended_list_k id.(ind_indices) 1))).
   { pose proof (type_Rel Σ (Γ ,,, Δ) 0
-      (vass {| binder_name := nNamed id.(ind_name); binder_relevance := id.(ind_relevance) |}
+      (vass {| binder_name := nNamed id.(ind_name); binder_mult := MMany; binder_relevance := id.(ind_relevance) |}
         id.(ind_sort)@[u] (tInd ind u (to_extended_list id.(ind_indices)))) wfΔ eq_refl) as typed.
     cbn in typed. unfold to_extended_list in typed.
     now rw -to_extended_list_k_lift in typed. }
@@ -2001,12 +2001,12 @@ Lemma indexed_field_value_motive_subst
 Proof.
   intros p declared consistent noParameters closedBody substituted.
   assert (contextEq : case_predicate_context ind md id p =
-    vass {| binder_name := nNamed id.(ind_name); binder_relevance := id.(ind_relevance) |}
+    vass {| binder_name := nNamed id.(ind_name); binder_mult := MMany; binder_relevance := id.(ind_relevance) |}
       id.(ind_sort)@[u] (tInd ind u (to_extended_list id.(ind_indices)))
     :: id.(ind_indices)@[u]).
   { change (case_predicate_context ind md id
       (indexed_observer_predicate ind md id u indices p.(preturn) d.(decl_sort)@[u]) =
-      vass {| binder_name := nNamed id.(ind_name); binder_relevance := id.(ind_relevance) |}
+      vass {| binder_name := nNamed id.(ind_name); binder_mult := MMany; binder_relevance := id.(ind_relevance) |}
         id.(ind_sort)@[u] (tInd ind u (to_extended_list id.(ind_indices)))
       :: id.(ind_indices)@[u]).
     exact (indexed_observer_predicate_context (proj1 declared) consistent noParameters). }

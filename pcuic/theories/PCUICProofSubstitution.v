@@ -90,7 +90,7 @@ Proof using wfΣ gc gcc positivity_stable.
   pose proof (hw' := ih hw0). apply All_local_env_snoc; [exact hw'|].
   destruct hd; cbn in hj |- *;
     match goal with H : eq_binder_annot ?na ?na' |- _ =>
-      assert (hr : na.(binder_relevance) = na'.(binder_relevance)) by exact H end;
+      assert (hr : na.(binder_relevance) = na'.(binder_relevance)) by exact (eq_binder_relevance H) end;
     rw -hr.
   all: eapply lift_typing_impl; [exact hj|];
     intros t U ht; exact (typing_alpha_context he hw' ht).

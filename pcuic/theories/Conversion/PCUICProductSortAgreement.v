@@ -41,7 +41,7 @@ Context (hSProp : wf_sort Σ sSProp).
 Context (hwsuper : wf_sort Σ (Sort.super sSProp)).
 
 Definition obs_na : aname :=
-  {| binder_name := nAnon; binder_relevance := Relevant |}.
+  {| binder_name := nAnon; binder_mult := MMany; binder_relevance := Relevant |}.
 
 (** A context whose only entry has type [tSort s1], so that [tRel 0] is a term
     of that type and can serve as a domain at [s1] and, after one [type_Conv],

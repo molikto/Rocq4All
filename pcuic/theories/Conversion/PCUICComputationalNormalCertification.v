@@ -297,7 +297,7 @@ Lemma certification_app_compatible {Γ na sA sB A B na' sA' sB' A' B' S nTf nA n
   normal_derivation Σ (nj_type Γ (tProd na' sA' sB' A' B') nTf S) ->
   normal_derivation Σ (nj_type Γ A nA sA) ->
   normal_derivation Σ (nj_type (Γ ,, vass na sA A) B nB sB) ->
-  normal_form_eqb Σ nTf (nfProd na.(binder_relevance) sA sB nA nB) = true ->
+  normal_form_eqb Σ nTf (nfProd (binder_key na) sA sB nA nB) = true ->
   Σ ⨾ Γ ⊢ tProd na' sA' sB' A' B' : tSort S ->
   Σ ⨾ Γ ⊢ tProd na sA sB A B : tSort (Sort.sort_of_product sA sB) ->
   Σ ⨾ Γ ⊢ tProd na' sA' sB' A' B' ≡ tProd na sA sB A B :

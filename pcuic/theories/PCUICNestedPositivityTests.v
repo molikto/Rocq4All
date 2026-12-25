@@ -29,7 +29,7 @@ Inductive equality_nested : Type :=
 End RocqExamples.
 Set Warnings "+register-all".
 
-Definition nested_test_name : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition nested_test_name : aname := {| binder_name := nAnon; binder_mult := MMany; binder_relevance := Relevant |}.
 Definition nested_test_kn s : kername := (MPfile ["NestedPositivity"], s).
 Definition nested_test_ind s := mkInd (nested_test_kn s) 0.
 Definition nested_test_product A B := tProd nested_test_name Sort.type0 Sort.type0 A B.

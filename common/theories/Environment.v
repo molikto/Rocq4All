@@ -623,7 +623,7 @@ Proof. decide equality. Defined.
     Let sP : Sort.t := sSProp.
 
     Let bn (s : ident) (r : relevance) : aname :=
-      {| binder_name := nNamed s; binder_relevance := r |}.
+      {| binder_name := nNamed s; binder_mult := MMany; binder_relevance := r |}.
     Let nα := bn "α" Relevant.
     Let nr := bn "r" Relevant.
     Let na := bn "a" Relevant.
@@ -1208,7 +1208,7 @@ Proof. decide equality. Defined.
     end.
 
   Definition tImpl (sdom scodom : Sort.t) (dom codom : term) : term :=
-    tProd {| binder_name := nAnon; binder_relevance := rel_of_Type |}
+    tProd {| binder_name := nAnon; binder_mult := MMany; binder_relevance := rel_of_Type |}
       sdom scodom dom (lift 1 0 codom).
 
   Definition array_uctx := ([nAnon], UnivConstraintSet.empty).

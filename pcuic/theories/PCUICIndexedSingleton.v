@@ -164,10 +164,10 @@ Proof.
     replace (S k + n) with (k + S n) by lia.
     exact (covered (S n) d selected body nonproof).
   - apply andb_true_iff. split.
-    + destruct na as [name [|]]; cbn; [|reflexivity].
+    + destruct na as [name [|] ρ]; cbn; [|reflexivity].
       destruct (constructor_index_position_complete k indices) as [j found].
       { replace k with (k + 0) by lia.
-        exact (covered 0 (vass (mkBindAnn name Relevant) s A) eq_refl eq_refl eq_refl). }
+        exact (covered 0 (vass (mkBindAnnMult name Relevant ρ) s A) eq_refl eq_refl eq_refl). }
       now rw found.
     + apply ih. intros n d selected body nonproof.
       replace (S k + n) with (k + S n) by lia.

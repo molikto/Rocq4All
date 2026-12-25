@@ -1740,7 +1740,7 @@ Section FixType.
     rw hob in h. unfold ob_pi in h. cbn [ob_ctx ob_sort ob_type] in h.
     set (f := fun e0 => FixShape.ih_decl (match nth_error brty.1 e0.(FixShape.ih_pos) with
                                           | Some d0 => d0.(decl_name)
-                                          | None => {| binder_name := nAnon; binder_relevance := Relevant |}
+                                          | None => (mkBindAnn nAnon Relevant)
                                           end) e0).
     set (Γq := FixShape.ih_context brty.1 (firstn q ihs) ++ brty.1 ++ sh.(FixShape.fs_rest) ++ sh.(FixShape.fs_tele)).
     have hctx : FixShape.ih_context brty.1 ihs ++ brty.1 ++ sh.(FixShape.fs_rest) ++ sh.(FixShape.fs_tele) =

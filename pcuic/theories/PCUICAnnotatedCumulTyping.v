@@ -43,7 +43,7 @@ Proof.
   assert (cs : eq_sort Σ  s s') by (unfold s, s'; exact hu).
   assert (cs' : eq_sort Σ  s' s) by (unfold s, s'; symmetry; exact hu).
   assert (hj : forall Δ, wf_local Σ Δ ->
-    lift_typing typing Σ Δ (j_vass_s {| binder_name := nAnon; binder_relevance := rel_of_Type |} (tSort s) (Sort.super s))).
+    lift_typing typing Σ Δ (j_vass_s {| binder_name := nAnon; binder_mult := MMany; binder_relevance := rel_of_Type |} (tSort s) (Sort.super s))).
   { intros Δ wfΔ. refine (tt, (Sort.super s; (type_Sort _ _ _ wfΔ wfs, box (conj eq_refl _)))).
     apply relevance_super. }
   assert (sortconv : forall Δ, wf_local Σ Δ -> convSpec0 typing Σ Δ  (tSort s) (tSort s') (tSort (Sort.super s))).

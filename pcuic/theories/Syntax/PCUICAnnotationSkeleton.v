@@ -29,7 +29,7 @@ Fixpoint annotation_skeleton (t : term) : term :=
   | tProd na _ _ A B => tProd na Sort.type0 Sort.type0 (annotation_skeleton A) (annotation_skeleton B)
   | tLambda na _ _ A _ b => tLambda na Sort.type0 Sort.type0 (annotation_skeleton A) (tSort Sort.type0) (annotation_skeleton b)
   | tLetIn na _ b A t _ => tLetIn na Sort.type0 (annotation_skeleton b) (annotation_skeleton A) (annotation_skeleton t) (tSort Sort.type0)
-  | tApp _ _ _ _ _ f a => tApp {| binder_name := nAnon; binder_relevance := Relevant |} Sort.type0 Sort.type0 (tSort Sort.type0) (tSort Sort.type0) (annotation_skeleton f) (annotation_skeleton a)
+  | tApp _ _ _ _ _ f a => tApp {| binder_name := nAnon; binder_mult := MMany; binder_relevance := Relevant |} Sort.type0 Sort.type0 (tSort Sort.type0) (tSort Sort.type0) (annotation_skeleton f) (annotation_skeleton a)
   | tConst c u => tConst c u
   | tInd ind u args => tInd ind u (map annotation_skeleton args)
   | tConstruct ind k u args => tConstruct ind k u (map annotation_skeleton args)

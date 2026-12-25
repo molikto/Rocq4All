@@ -225,7 +225,7 @@ Proof.
   depelim h3; try contradiction.
   all: try (exfalso; match goal with H : _ = prim_type _ _ |- _ => prim_type_absurd H
     | H : prim_type _ _ = _ |- _ => prim_type_absurd H end).
-  exists sB, C', t', (binder_relevance na0), nA0, nB, nf.
+  exists sB, C', t', (binder_key na0), nA0, nB, nf.
   repeat split; try reflexivity; assumption.
 Qed.
 

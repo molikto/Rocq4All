@@ -98,9 +98,16 @@ Next Obligation.
   - simpl. now constructor.
 Qed.
 
+Definition eq_mult (x y : mult) :=
+  match x, y with MZero, MZero | MMany, MMany => true | _, _ => false end.
+
+#[global, program] Instance reflect_mult : ReflectEq mult := { eqb := eq_mult }.
+Next Obligation. intros a b. destruct a, b; cbn; constructor; congruence. Qed.
+
 Definition eq_aname (na nb : binder_annot name) :=
   eqb na.(binder_name) nb.(binder_name) &&
-  eqb na.(binder_relevance) nb.(binder_relevance).
+  eqb na.(binder_relevance) nb.(binder_relevance) &&
+  eqb na.(binder_mult) nb.(binder_mult).
 
 #[global, program] Instance reflect_aname : ReflectEq aname := {
   eqb := eq_aname
@@ -109,6 +116,7 @@ Next Obligation.
   intros x y. unfold eq_aname.
   destruct (eqb_spec x.(binder_name) y.(binder_name));
   destruct (eqb_spec x.(binder_relevance) y.(binder_relevance));
+  destruct (eqb_spec x.(binder_mult) y.(binder_mult));
   constructor; destruct x, y; simpl in *; cong.
 Qed.
 

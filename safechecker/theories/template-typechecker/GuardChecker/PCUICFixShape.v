@@ -312,7 +312,7 @@ Section IH.
   Definition ih_context (ihs : list ih_entry) : context :=
     List.rev (map (fun e => ih_decl (match nth_error brctx e.(ih_pos) with
                                      | Some d => d.(decl_name)
-                                     | None => {| binder_name := nAnon; binder_relevance := Relevant |}
+                                     | None => (mkBindAnn nAnon Relevant)
                                      end) e) ihs).
 
   (** The [q]-th induction hypothesis of [l] for position [m] and

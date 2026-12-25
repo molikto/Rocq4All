@@ -119,6 +119,9 @@ theories/Typing/PCUICWeakeningTyp.v
 theories/PCUICSubslet.v
 theories/Typing/PCUICInstTyp.v
 theories/PCUICSubstitution.v
+theories/Typing/PCUICUsage.v
+theories/Typing/PCUICUsageTyping.v
+theories/Typing/PCUICUsageTests.v
 theories/Typing/PCUICStrengthening.v
 theories/Typing/PCUICContextConversionTyp.v
 theories/Typing/PCUICSubstCongr.v
@@ -176,6 +179,7 @@ theories/Conversion/PCUICTowerNormal.v
 theories/Conversion/PCUICNormalSoundVariance.v
 theories/Conversion/PCUICErasedFieldRetyping.v
 theories/Conversion/PCUICComputationalNormalSound.v
+theories/Conversion/PCUICUsageReduction.v
 theories/Conversion/PCUICComputationalReductionTyping.v
 theories/Conversion/PCUICComputationalNormalComparison.v
 theories/Conversion/PCUICAlphaCase.v

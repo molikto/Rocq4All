@@ -104,7 +104,7 @@ Lemma conv_boundary_vass_sort {Γ} {na na' : aname} {s s' A A'} :
   lift_typing typing Σ Γ (j_vass_s na' A' s').
 Proof using Type.
   intros eqna eqs [_ (s0 & _ & [[e hrel]])] hA'. cbn in e. subst s0.
-  rw /eq_binder_annot in eqna. rw -eqna.
+  rw -(eq_binder_relevance eqna).
   refine (tt, (s'; (hA', (box (conj eq_refl _))))).
   rw -(compare_sort_relevance eqs). exact hrel.
 Qed.
@@ -730,7 +730,7 @@ Lemma conv_boundary_vass_conv {Γ} {na na' : aname} {s A A'} :
   lift_typing typing Σ Γ (j_vass_s na' A' s).
 Proof using Type.
   intros eqna [_ (s0 & _ & [[e hrel]])] hA'. cbn in e. subst s0.
-  rw /eq_binder_annot in eqna. rw -eqna.
+  rw -(eq_binder_relevance eqna).
   exact (tt, (s; (hA', (box (conj eq_refl hrel))))).
 Qed.
 
@@ -998,7 +998,7 @@ Proof using wfΣ gc gcc positivity_stable.
         eapply conv_Sym. exact cA.
       * exact (typing_sort_move ws ws' eqs wfΓ hA).
   - apply (All_local_env_snoc wfΓ). cbn.
-    rw /eq_binder_annot in eqna. rw -eqna.
+    rw -(eq_binder_relevance eqna).
     refine (ht'', (s'; ((typing_sort_move ws ws' eqs wfΓ hA'), (box (conj eq_refl _))))).
     rw -(compare_sort_relevance eqs). exact hrel.
 Qed.
@@ -1027,7 +1027,7 @@ Proof using wfΣ gc gcc positivity_stable.
   eapply type_Conv with (A := B' {0 := t'}) (s := s2).
   - eapply type_LetIn.
     + destruct hj as [_ (s0 & _ & [[e hrel]])]. cbn in e. subst s0.
-      rw /eq_binder_annot in eqna. rw -eqna.
+      rw -(eq_binder_relevance eqna).
       refine (_, (s'; ((typing_sort_move ws ws' eqs (typing_wf_local hA) hA'),
                        (box (conj eq_refl _))))).
       2:{ rw -(compare_sort_relevance eqs). exact hrel. }

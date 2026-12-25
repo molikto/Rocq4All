@@ -315,7 +315,7 @@ Context (gb : genv) (kn : kername) (mdecl : mutual_inductive_body) (p1 nq : nat)
   (cfb : nat -> term -> bool).
 
 Definition famQ1 : list context_decl := firstn p1 (ptel mdecl).
-Definition famdP : context_decl := nth p1 (ptel mdecl) (vass {| binder_name := nAnon; binder_relevance := Relevant |} s0 (tSort s0)).
+Definition famdP : context_decl := nth p1 (ptel mdecl) (vass (mkBindAnn nAnon Relevant) s0 (tSort s0)).
 Definition famQ2 : list context_decl := skipn (S p1) (ptel mdecl).
 Definition famm : nat := #|pidoms 0 famdP.(decl_type)|.
 (** The leaf sort of the family parameter's type (run 262). *)
@@ -710,7 +710,7 @@ Section GenAuto.
 Context (gb : genv) (kn : kername) (mdecl : mutual_inductive_body) (pk : nat)
   (ok : inductive -> Instance.t -> nat -> bool) (s0 : sort).
 
-Definition gendP : context_decl := hd (vass {| binder_name := nAnon; binder_relevance := Relevant |} s0 (tSort s0)) (ptel mdecl).
+Definition gendP : context_decl := hd (vass (mkBindAnn nAnon Relevant) s0 (tSort s0)) (ptel mdecl).
 Definition genQ : list context_decl := tl (ptel mdecl).
 
 (** The boolean of a container block whose first parameter is a sort. *)

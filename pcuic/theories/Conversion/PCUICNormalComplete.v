@@ -1940,8 +1940,8 @@ Lemma neutral_app_components_unique
   deep_normal Σ Γ a narg A nA sA ->
   deep_normal Σ Γ a narg' A nA' sA ->
   normal_form_eqb Σ
-    (nfApp na.(binder_relevance) sA sB nf nA nB narg)
-    (nfApp na.(binder_relevance) sA sB nf' nA' nB' narg') = true.
+    (nfApp (binder_key na) sA sB nf nA nB narg)
+    (nfApp (binder_key na) sA sB nf' nA' nB' narg') = true.
 Proof.
   intros efn hA hA' hB hB' ha ha'.
   cbn [normal_form_eqb]. rw !eqb_refl ?normal_sort_eqb_refl.
@@ -1980,7 +1980,7 @@ Definition neutral_app_form_property (j : normalization_judgment) : Type :=
   | nj_neutral _ (tApp na sa sb A B f a) n _ _ =>
       isFixApp f = false ->
       ∑ nf nA nB narg,
-        n = nfApp na.(binder_relevance) sa sb nf nA nB narg
+        n = nfApp (binder_key na) sa sb nf nA nB narg
   | _ => unit
   end.
 
@@ -5330,12 +5330,12 @@ Proof.
       (deep_normal_soundness Σ _ _ _ _ _ _ hm) hBs) as [nB2 [m2 hm2]].
     exact (proj1 (normal_sort_eqb_spec _ _ _)
       (deep_normal_unique wfΣ hNorm hInj hm2 hm).2.2). }
-  set (na := {| binder_name := nAnon; binder_relevance := relevance_of_sort s |}).
+  set (na := {| binder_name := nAnon; binder_mult := MMany; binder_relevance := relevance_of_sort s |}).
   set (U := Sort.super Sort.type0).
   set (P := tProd na s U A (tSort Sort.type0)).
   set (P' := tProd na s' U B (tSort Sort.type0)).
   set (S := Sort.sort_of_product s U).
-  set (fn := {| binder_name := nAnon; binder_relevance := relevance_of_sort S |}).
+  set (fn := {| binder_name := nAnon; binder_mult := MMany; binder_relevance := relevance_of_sort S |}).
   set (dd := vass fn S P).
   assert (hj : lift_typing typing Σ Γ (j_vass_s na A s)).
   { split; [exact tt|]. exists s. split; [exact hA|]. constructor; split; reflexivity. }
@@ -5393,7 +5393,7 @@ Proof.
     (tApp na s' U (lift0 1 B) (tSort Sort.type0) (tRel 0) (lift0 1 u))).
   { apply dn_whne_app; [apply dn_whne_rel; reflexivity|reflexivity|reflexivity]. }
   assert (hPn : deep_type Σ (Γ ,, dd) (lift0 1 P)
-    (nfProd na.(binder_relevance) s U (rename_nf (lift_renaming 1 0) nA)
+    (nfProd (binder_key na) s U (rename_nf (lift_renaming 1 0) nA)
       (nfSort Sort.type0)) S).
   { eapply dn_type_red.
     - eapply dn_red_type; [exact hPl|apply dn_red_refl|apply dn_whnf_prod|].
@@ -5401,7 +5401,7 @@ Proof.
     - eapply dn_type_prod; [exact hPl|apply normal_sort_eqb_refl|exact hAl|exact hPropn]. }
   assert (hL : deep_neutral Σ (Γ ,, dd)
     (tApp na s U (lift0 1 A) (tSort Sort.type0) (tRel 0) (lift0 1 t))
-    (nfApp na.(binder_relevance) s U (nfRel 0) (rename_nf (lift_renaming 1 0) nA)
+    (nfApp (binder_key na) s U (nfRel 0) (rename_nf (lift_renaming 1 0) nA)
       (nfSort Sort.type0) (rename_nf (lift_renaming 1 0) n)) (tSort Sort.type0) U).
   { pose proof (htl := normal_derivation_typing Σ _ htn). cbn in htl.
     eapply dn_neutral_app with (na' := na) (sA' := s) (sB' := U) (A' := lift0 1 A) (B' := tSort Sort.type0); [exact hneL|reflexivity|exact hjl| |exact hne0
@@ -5412,7 +5412,7 @@ Proof.
     - exact (type_Sort Σ (Γ ,, dd) Sort.type0 hw (wf_sort_type0 Σ)). }
   assert (hR : deep_neutral Σ (Γ ,, dd)
     (tApp na s' U (lift0 1 B) (tSort Sort.type0) (tRel 0) (lift0 1 u))
-    (nfApp na.(binder_relevance) s' U (nfRel 0) (rename_nf (lift_renaming 1 0) nB)
+    (nfApp (binder_key na) s' U (nfRel 0) (rename_nf (lift_renaming 1 0) nB)
       (nfSort Sort.type0) (rename_nf (lift_renaming 1 0) m)) (tSort Sort.type0) U).
   { pose proof (hul := normal_derivation_typing Σ _ hum). cbn in hul.
     pose proof (hAlT := deep_type_has_type Σ _ _ _ _ hAl).

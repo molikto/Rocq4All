@@ -217,7 +217,7 @@ Qed.
 Lemma inst_case_ind_predicate_context (ind : inductive) mdecl idecl pars u :
   inst_case_context pars u (ind_predicate_context ind mdecl idecl) =
   vass {| binder_name := nNamed (ind_name idecl);
-          binder_relevance := ind_relevance idecl |}
+          binder_mult := MMany; binder_relevance := ind_relevance idecl |}
        idecl.(ind_sort)@[u]
        (subst (List.rev pars) #|expand_lets_ctx (ind_params mdecl) (ind_indices idecl)|
           (subst_instance u

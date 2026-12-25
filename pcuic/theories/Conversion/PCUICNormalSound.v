@@ -1174,7 +1174,7 @@ Lemma deep_type_whnf_product_inv {cf : checker_flags} {gc : GuardChecker}
   deep_type_whnf Σ Γ T (nfProd r sa sb nA nB) S ->
   ∑ na A B,
     T = tProd na sa sb A B ×
-    na.(binder_relevance) = r ×
+    binder_key na = r ×
     Σ ⨾ Γ ⊢ tProd na sa sb A B : tSort S ×
     normal_sort_eqb Σ S (Sort.sort_of_product sa sb) = true ×
     deep_type Σ Γ A nA sa ×
@@ -1964,10 +1964,10 @@ Qed.
 Lemma deep_normal_whnf_product_as_type {cf : checker_flags} {gc : GuardChecker}
     (Σ : global_env_ext) Γ na sa sb Dom Cod S U nDom nCod :
   deep_normal_whnf Σ Γ (tProd na sa sb Dom Cod)
-    (nfProd na.(binder_relevance) sa sb nDom nCod)
+    (nfProd (binder_key na) sa sb nDom nCod)
     (tSort S) (nfSort S) U ->
   deep_type_whnf Σ Γ (tProd na sa sb Dom Cod)
-    (nfProd na.(binder_relevance) sa sb nDom nCod) S.
+    (nfProd (binder_key na) sa sb nDom nCod) S.
 Proof.
   intro h. dependent destruction h; try discriminate; try nf_up_absurd.
   - inversion H; subst. eapply dn_type_prod; eassumption.
@@ -2102,7 +2102,7 @@ Lemma deep_normal_whnf_product_shape {cf : checker_flags} {gc : GuardChecker}
   ∑ na Dom Cod S U,
     t = tProd na sa sb Dom Cod ×
     raises Σ Γ (tSort S) A ×
-    na.(binder_relevance) = r ×
+    binder_key na = r ×
     deep_normal_whnf Σ Γ t (nfProd r sa sb nDom nCod) (tSort S) (nfSort S) U.
 Proof.
   intro h0.
@@ -2126,7 +2126,7 @@ Lemma deep_normal_product_reduction_certificate {cf : checker_flags} {gc : Guard
     deep_red_type Σ Γ A A' s ×
     deep_red_term Σ Γ t t' A' s ×
     t' = tProd na sa sb Dom Cod ×
-    na.(binder_relevance) = r ×
+    binder_key na = r ×
     raises Σ Γ (tSort S) A' ×
     deep_normal_whnf Σ Γ t'
       (nfProd r sa sb nDom nCod) (tSort S) (nfSort S) U.
@@ -2237,7 +2237,7 @@ Lemma normal_derivation_neutral_app_inv {cf : checker_flags} {gc : GuardChecker}
   deep_neutral Σ Γ t (nfApp r sa sb nf nA nB narg) T s ->
   ∑ na A B f a S Tf,
     t = tApp na sa sb A B f a ×
-    na.(binder_relevance) = r ×
+    binder_key na = r ×
     lift_typing typing Σ Γ (j_vass_s na A sa) ×
     (Σ ⨾ Γ ⊢ f : tProd na sa sb A B) ×
     deep_neutral Σ Γ f nf Tf S ×
@@ -3224,7 +3224,7 @@ Lemma deep_normal_whnf_lambda_inv {cf : checker_flags} {gc : GuardChecker}
   ∑ na Dom Cod,
     T = tProd na sa sb Dom Cod ×
     nT = nfProd r sa sb nDom nCod ×
-    na.(binder_relevance) = r ×
+    binder_key na = r ×
     Σ ⨾ Γ ⊢ f : tProd na sa sb Dom Cod ×
     Σ ⨾ Γ ⊢ tProd na sa sb Dom Cod : tSort S ×
     normal_sort_eqb Σ S (Sort.sort_of_product sa sb) = true ×
@@ -4591,17 +4591,17 @@ Proof.
   pose proof (deep_normal_whnf_product_as_type Σ Δ na'
     domain_sort codomain_sort Dom' Cod' S' U' m1 m2 hW') as hB.
   pose proof (deep_type_product_context_comparison wfΣ
-    na.(binder_relevance) sa sb nDom nCod hDom hCodUp
+    (binder_key na) sa sb nDom nCod hDom hCodUp
     Γ Δ (tProd na sa sb Dom Cod)
     (tProd na' domain_sort codomain_sort Dom' Cod')
-    (nfProd na'.(binder_relevance) domain_sort codomain_sort m1 m2) S S'
+    (nfProd (binder_key na') domain_sort codomain_sort m1 m2) S S'
     hm
     (deep_type_whnf_to_type Σ Γ (tProd na sa sb Dom Cod)
-      (nfProd na.(binder_relevance) sa sb nDom nCod) S
+      (nfProd (binder_key na) sa sb nDom nCod) S
       (dn_whnf_prod Σ Γ na sa sb Dom Cod) hA)
     (deep_type_whnf_to_type Σ Δ
       (tProd na' domain_sort codomain_sort Dom' Cod')
-      (nfProd na'.(binder_relevance) domain_sort codomain_sort m1 m2) S'
+      (nfProd (binder_key na') domain_sort codomain_sort m1 m2) S'
       (dn_whnf_prod Σ Δ na' domain_sort codomain_sort Dom' Cod') hB)
     e) as cProd.
   exact (deep_normal_context_conversion_of_reducts wfΣ Γ Δ t w
@@ -4973,12 +4973,12 @@ Definition normal_context_inv_property {cf : checker_flags} {gc : GuardChecker}
       (Δ = [] -> n = nfNil) ×
       (forall na s A Θ, Δ = vass na s A :: Θ ->
         ∑ nA nΘ,
-          n = nfCons (nfAssum na.(binder_relevance) s nA) nΘ ×
+          n = nfCons (nfAssum (binder_key na) s nA) nΘ ×
           deep_context Σ Γ Θ nΘ ×
           deep_type Σ (Γ ,,, Θ) A nA s) ×
       (forall na s b A Θ, Δ = vdef na s b A :: Θ ->
         ∑ nA nb nΘ,
-          n = nfCons (nfDef na.(binder_relevance) s nA nb) nΘ ×
+          n = nfCons (nfDef (binder_key na) s nA nb) nΘ ×
           deep_context Σ Γ Θ nΘ ×
           deep_type Σ (Γ ,,, Θ) A nA s ×
           deep_normal Σ (Γ ,,, Θ) b nb A nA s)
@@ -5203,7 +5203,7 @@ Proof.
                eapply type_Conv; [exact hb'L|exact hA'L|].
                eapply id; exact cA.
              - exists sd. split; [exact (context_conversion_typing hcΞ' hwΞ hA'L)|].
-               constructor. split; [reflexivity|]. cbn. rw -eRel. exact hr. }
+               constructor. split; [reflexivity|]. cbn. rw -(eq_binder_relevance (b := na) (b' := na') eRel). exact hr. }
            exists (Ξ ,, vdef na' sd b' A'). split; [|split].
            ++ constructor; [exact hcΞ|].
               eapply all_decls_alpha_vdef; [exact eRel|apply eq_sort_refl| |].
@@ -5248,7 +5248,7 @@ Proof.
            { apply All_local_env_snoc; [exact hwΞ|].
              cbn. split; [exact tt|].
              exists sd. split; [exact (context_conversion_typing hcΞ' hwΞ hA'L)|].
-             constructor. split; [reflexivity|]. cbn. rw -eRel. exact hr. }
+             constructor. split; [reflexivity|]. cbn. rw -(eq_binder_relevance (b := na) (b' := na') eRel). exact hr. }
            exists (Ξ ,, vass na' sd A'). split; [|split].
            ++ constructor; [exact hcΞ|].
               eapply all_decls_alpha_vass; [exact eRel|apply eq_sort_refl|].
@@ -5945,7 +5945,7 @@ Definition normal_mfix_inv_property {cf : checker_flags} {gc : GuardChecker}
       (defs = [] -> n = nfNil) ×
       (forall d ds, defs = d :: ds ->
         ∑ nty nty_lift nb nds,
-          n = nfCons (nfMfix d.(dname).(binder_relevance) d.(rarg)
+          n = nfCons (nfMfix (binder_key d.(dname)) d.(rarg)
             d.(dsort) nty nb) nds ×
           deep_type Σ Γ d.(dtype) nty d.(dsort) ×
           deep_normal Σ (Γ ,,, Ξ) d.(dbody) nb
@@ -5994,7 +5994,7 @@ Definition normal_spine_inv_property {cf : checker_flags} {gc : GuardChecker}
         n = nfCons (nfArg r sa sb nA nB narg) rest ->
         ∑ a args0 C,
           args = a :: args0 ×
-          r = a.(aa_name).(binder_relevance) ×
+          r = binder_key a.(aa_name) ×
           sa = a.(aa_sdom) × sb = a.(aa_scod) ×
           deep_type Σ Γ a.(aa_dom) nA a.(aa_sdom) ×
           deep_type Σ (Γ ,, vass a.(aa_name) a.(aa_sdom) a.(aa_dom))

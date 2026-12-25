@@ -16,7 +16,7 @@ Fail Check deep_normal_soundness.
 
 Section ConvertedApplication.
 Context {cf : checker_flags} {gc : PCUICGuard.GuardChecker} {Σ : global_env_ext}.
-Definition test_na : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition test_na : aname := {| binder_name := nAnon; binder_mult := MMany; binder_relevance := Relevant |}.
 Definition test_U := Sort.super sSProp.
 Definition test_PS := Sort.sort_of_product test_U test_U.
 Context (hSProp : wf_sort Σ sSProp).
@@ -27,10 +27,10 @@ Definition test_Z := tLetIn test_na (Sort.super test_U)
 Definition test_P := tProd test_na test_U test_U (tSort sSProp) test_Z.
 Definition test_Γ := [vass test_na test_U (tSort sSProp);
                      vass test_na test_PS test_P].
-Definition test_nP := nfProd Relevant test_U test_U (nfSort sSProp) (nfSort sSProp).
+Definition test_nP := nfProd (Relevant, MMany) test_U test_U (nfSort sSProp) (nfSort sSProp).
 Definition test_app := tApp test_na test_U test_U
   (tSort sSProp) (tSort sSProp) (tRel 1) (tRel 0).
-Definition test_napp := nfApp Relevant test_U test_U
+Definition test_napp := nfApp (Relevant, MMany) test_U test_U
   (nfRel 1) (nfSort sSProp) (nfSort sSProp) (nfRel 0).
 
 Lemma test_domain_whnf Γ :

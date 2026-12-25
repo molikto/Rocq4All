@@ -43,7 +43,7 @@ Lemma tImpl_array_instance (u : Universe.t) :
          (Sort.super (sType (Universe.of_level (Level.lvar 0))))
          (tSort (sType (Universe.of_level (Level.lvar 0))))
          (tSort (sType (Universe.of_level (Level.lvar 0)))))@[[u]]
-  = tProd {| binder_name := nAnon; binder_relevance := rel_of_Type |}
+  = tProd {| binder_name := nAnon; binder_mult := MMany; binder_relevance := rel_of_Type |}
       (Sort.super (sType u)) (Sort.super (sType u)) (tSort (sType u)) (tSort (sType u)).
 Proof.
   pose proof (e := subst_instance_array_universe u). unfold tImpl.
@@ -75,7 +75,7 @@ Proof.
   cbn in inv. destruct inv as [hcty hbod huniv].
   set (s := sType a.(array_universe)).
   assert (wfs : wf_sort Σ s) by exact wfl.
-  assert (hj : lift_typing typing Σ Γ (j_vass_s {| binder_name := nAnon; binder_relevance := rel_of_Type |} (tSort s) (Sort.super s))).
+  assert (hj : lift_typing typing Σ Γ (j_vass_s {| binder_name := nAnon; binder_mult := MMany; binder_relevance := rel_of_Type |} (tSort s) (Sort.super s))).
   { refine (tt, (Sort.super s; (type_Sort _ _ _ wfΓ wfs, box (conj eq_refl _)))).
     apply relevance_super. }
   rw prim_type_equation_4. cbn zeta. fold s.

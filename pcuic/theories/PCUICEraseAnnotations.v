@@ -14,7 +14,7 @@ Set Default Goal Selector "!".
 Local Open Scope type_scope.
 
 Definition er_sort : sort := sProp.
-Definition er_name : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition er_name : aname := {| binder_name := nAnon; binder_mult := MMany; binder_relevance := Relevant |}.
 Definition er_ph : term := tSort er_sort.
 Definition erase_context_with (f : term -> term) (Γ : context) : context :=
   map_context_su (fun _ => er_sort) f Γ.

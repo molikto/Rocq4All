@@ -28,13 +28,30 @@ Proof. decide equality. Defined.
 
 #[global] Instance relevance_EqDec : Classes.EqDec relevance := relevance_eqdec.
 
-(** Binders annotated with relevance *)
-Record binder_annot (A : Type) := mkBindAnn { binder_name : A; binder_relevance : relevance }.
-(* Scheme All for binder_annot. *)
+(** Relevance controls proof irrelevance. Multiplicity controls runtime use.
+    In particular a zero-use binder may still have a relevant type. *)
+Inductive mult : Set := MZero | MMany.
+Derive NoConfusion for mult.
 
-Arguments mkBindAnn {_}.
+#[global] Instance mult_EqDec : Classes.EqDec mult.
+Proof. intros x y; decide equality. Defined.
+
+Record binder_annot (A : Type) := mkBindAnnMult {
+  binder_name : A;
+  binder_relevance : relevance;
+  binder_mult : mult
+}.
+
+Arguments mkBindAnnMult {_}.
 Arguments binder_name {_}.
 Arguments binder_relevance {_}.
+Arguments binder_mult {_}.
+
+(** Ordinary PCUIC binders default to unrestricted use. *)
+Definition mkBindAnn {A} (n : A) (r : relevance) := mkBindAnnMult n r MMany.
+
+Definition binder_key {A} (b : binder_annot A) :=
+  (b.(binder_relevance), b.(binder_mult)).
 
 Derive NoConfusion for binder_annot.
 
@@ -42,17 +59,26 @@ Derive NoConfusion for binder_annot.
 Proof. ltac:(Equations.Prop.Tactics.eqdec_proof). Qed.
 
 Definition map_binder_annot {A B} (f : A -> B) (b : binder_annot A) : binder_annot B :=
-  {| binder_name := f b.(binder_name); binder_relevance := b.(binder_relevance) |}.
+  {| binder_name := f b.(binder_name); binder_relevance := b.(binder_relevance);
+     binder_mult := b.(binder_mult) |}.
 
 Definition eq_binder_annot {A B} (b : binder_annot A) (b' : binder_annot B) : Prop :=
-  b.(binder_relevance) = b'.(binder_relevance).
+  binder_key b = binder_key b'.
+
+Lemma eq_binder_relevance {A B} {b : binder_annot A} {b' : binder_annot B} :
+  eq_binder_annot b b' -> b.(binder_relevance) = b'.(binder_relevance).
+Proof. exact (f_equal fst (x := binder_key b) (y := binder_key b')). Qed.
+
+Lemma eq_binder_mult {A B} {b : binder_annot A} {b' : binder_annot B} :
+  eq_binder_annot b b' -> b.(binder_mult) = b'.(binder_mult).
+Proof. exact (f_equal snd (x := binder_key b) (y := binder_key b')). Qed.
 
 (** Type of annotated names *)
 Definition aname := binder_annot name.
 #[global] Instance anqme_eqdec : Classes.EqDec aname := _.
 
 Definition eqb_binder_annot {A} (b b' : binder_annot A) : bool :=
-  match Classes.eq_dec b.(binder_relevance) b'.(binder_relevance) with
+  match Classes.eq_dec (binder_key b) (binder_key b') with
   | left _ => true
   | right _ => false
   end.

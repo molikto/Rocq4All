@@ -376,7 +376,7 @@ Inductive normal_derivation : normalization_judgment -> Type :=
     normal_derivation (nj_type Γ A nA sA) ->
     normal_derivation (nj_type (Γ ,, vass na sA A) B nB sB) ->
     normal_derivation (nj_type_whnf Γ (tProd na sA sB A B)
-      (nfProd na.(binder_relevance) sA sB nA nB) S)
+      (nfProd (binder_key na) sA sB nA nB) S)
 | dn_type_ind Γ i u args mdecl idecl S nargs :
     declared_inductive Σ i mdecl idecl ->
     ind_var i mdecl idecl = None ->
@@ -430,7 +430,7 @@ Inductive normal_derivation : normalization_judgment -> Type :=
     normal_derivation (nj_type Γ A nA sA) ->
     normal_derivation (nj_type (Γ ,, vass na sA A) B nB sB) ->
     normal_derivation (nj_normal_whnf Γ (tProd na sA sB A B)
-      (nfProd na.(binder_relevance) sA sB nA nB)
+      (nfProd (binder_key na) sA sB nA nB)
       (tSort S) (nfSort S) U)
 | dn_normal_fun Γ na sA sB f A B S nA nB nf :
     normal_derivation (nj_whnf Γ f) ->
@@ -442,9 +442,9 @@ Inductive normal_derivation : normalization_judgment -> Type :=
       (tApp na sA sB (lift0 1 A) (lift 1 1 B) (lift0 1 f) (tRel 0))
       nf B nB sB) ->
     normal_derivation (nj_normal_whnf Γ f
-      (nfLambda na.(binder_relevance) sA sB nA nB nf)
+      (nfLambda (binder_key na) sA sB nA nB nf)
       (tProd na sA sB A B)
-      (nfProd na.(binder_relevance) sA sB nA nB) S)
+      (nfProd (binder_key na) sA sB nA nB) S)
 | dn_normal_ind Γ i u args mdecl idecl S U nargs :
     declared_inductive Σ i mdecl idecl ->
     ind_var i mdecl idecl = None ->
@@ -603,11 +603,11 @@ Inductive normal_derivation : normalization_judgment -> Type :=
     normal_derivation (nj_type Γ (tProd na' sA' sB' A' B') nTf S) ->
     normal_derivation (nj_type Γ A nA sA) ->
     normal_derivation (nj_type (Γ ,, vass na sA A) B nB sB) ->
-    normal_form_eqb Σ nTf (nfProd na.(binder_relevance) sA sB nA nB) = true ->
+    normal_form_eqb Σ nTf (nfProd (binder_key na) sA sB nA nB) = true ->
     normal_derivation (nj_normal Γ a narg A nA sA) ->
     normal_derivation (nj_normal Γ a narg' A' nA' sA') ->
     normal_derivation (nj_neutral Γ (tApp na sA sB A B f a)
-      (nfApp na.(binder_relevance) sA sB nf nA nB narg)
+      (nfApp (binder_key na) sA sB nf nA nB narg)
       (B'{0 := a}) sB')
 | dn_neutral_proj Γ p u params s c mdecl idecl cdecl pdecl
     sr nI nparams nc nfield u' args src nTc nfield' :
@@ -746,7 +746,7 @@ Inductive normal_derivation : normalization_judgment -> Type :=
     normal_derivation (nj_type (Γ ,, vass a.(aa_name) a.(aa_sdom) a.(aa_dom))
       a.(aa_cod) nB a.(aa_scod)) ->
     normal_type_el_eqb Σ sT nT (Sort.sort_of_product a.(aa_sdom) a.(aa_scod))
-      (nfProd a.(aa_name).(binder_relevance) a.(aa_sdom) a.(aa_scod) nA nB) = true ->
+      (nfProd (binder_key a.(aa_name)) a.(aa_sdom) a.(aa_scod) nA nB) = true ->
     normal_derivation (nj_normal Γ a.(aa_arg) narg a.(aa_dom) nA a.(aa_sdom)) ->
     (* The spine continues at the codomain of the product the incoming type
        reduces to, as an algorithm that infers the head's type computes it;
@@ -760,7 +760,7 @@ Inductive normal_derivation : normalization_judgment -> Type :=
       (B'{0 := a.(aa_arg)}) args nargs T') ->
     normal_derivation (nj_spine Γ h T
       (a :: args)
-      (nfCons (nfArg a.(aa_name).(binder_relevance)
+      (nfCons (nfArg (binder_key a.(aa_name))
         a.(aa_sdom) a.(aa_scod) nA nB narg) nargs) T')
 
 (* Each step normalizes its incoming type, including a let at its head.
@@ -792,14 +792,14 @@ Inductive normal_derivation : normalization_judgment -> Type :=
     normal_derivation (nj_context Γ Δ nΔ) ->
     normal_derivation (nj_type (Γ ,,, Δ) A nA s) ->
     normal_derivation (nj_context Γ (vass na s A :: Δ)
-      (nfCons (nfAssum na.(binder_relevance) s nA) nΔ))
+      (nfCons (nfAssum (binder_key na) s nA) nΔ))
 | dn_context_def Γ Δ na s b A nΔ nA nb :
     isSortRel s na.(binder_relevance) ->
     normal_derivation (nj_context Γ Δ nΔ) ->
     normal_derivation (nj_type (Γ ,,, Δ) A nA s) ->
     normal_derivation (nj_normal (Γ ,,, Δ) b nb A nA s) ->
     normal_derivation (nj_context Γ (vdef na s b A :: Δ)
-      (nfCons (nfDef na.(binder_relevance) s nA nb) nΔ))
+      (nfCons (nfDef (binder_key na) s nA nb) nΔ))
 | dn_branches_nil Γ ci mdecl idecl p k :
     normal_derivation (nj_branches Γ ci mdecl idecl p k [] [] nfNil)
 | dn_branches_cons Γ ci mdecl idecl p k cdecl ctors br brs
@@ -823,7 +823,7 @@ Inductive normal_derivation : normalization_judgment -> Type :=
       (lift0 #|Ξ| d.(dtype)) nty_lift d.(dsort)) ->
     normal_derivation (nj_mfix Γ Ξ ds nds) ->
     normal_derivation (nj_mfix Γ Ξ (d :: ds)
-      (nfCons (nfMfix d.(dname).(binder_relevance) d.(rarg)
+      (nfCons (nfMfix (binder_key d.(dname)) d.(rarg)
         d.(dsort) nty nb) nds))
 (** Explicit universe lifts (see the design sketch in [pcuic/PCUICLiftDesign.txt]). A lift between equal
     sorts is dropped, two lifts merge, and a lift on a product moves into the

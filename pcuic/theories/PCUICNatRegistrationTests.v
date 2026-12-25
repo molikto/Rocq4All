@@ -14,7 +14,7 @@ Definition nr_ctor name args result arity : constructor_body :=
     cstr_type := result; cstr_arity := arity |}.
 Definition nr_zero := nr_ctor "zero" [] nr_Nat 0.
 Definition nr_arg : context_decl :=
- {| decl_name := {| binder_name := nNamed "n"; binder_relevance := Relevant |};
+ {| decl_name := {| binder_name := nNamed "n"; binder_mult := MMany; binder_relevance := Relevant |};
     decl_body := None; decl_type := nr_Nat; decl_sort := Sort.type1 |}.
 Definition nr_succ := nr_ctor "succ" [nr_arg]
  (tProd nr_arg.(decl_name) Sort.type1 Sort.type1 nr_Nat nr_Nat) 1.

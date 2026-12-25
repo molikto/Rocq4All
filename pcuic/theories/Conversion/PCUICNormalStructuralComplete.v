@@ -143,7 +143,7 @@ Qed.
 
 Lemma deep_type_whnf_product_parts {Γ na sa sb A B m S} :
   deep_type_whnf Σ Γ (tProd na sa sb A B) m S ->
-  ∑ nA nB, m = nfProd na.(binder_relevance) sa sb nA nB ×
+  ∑ nA nB, m = nfProd (binder_key na) sa sb nA nB ×
     deep_type Σ Γ A nA sa × deep_type Σ (Γ ,, vass na sa A) B nB sb.
 Proof.
   intro cert. unfold deep_type_whnf in cert. depelim cert.
@@ -734,7 +734,8 @@ Proof.
       pose proof (vass_tip_relevance wfL) as relL.
       pose proof (vass_tip_relevance wfR) as relR.
       assert (binders : eq_binder_annot na na').
-      { unfold eq_binder_annot. rw -relL -relR. exact domRel. }
+      { unfold eq_binder_annot, binder_key.
+        now rw -relL -relR domRel (chain_product_mult wfΣ hNorm hInj tyProd ch0). }
       pose proof (normal_ctx_bridge_vass_chain wfΣ bridge wfL wfR domains)
         as extended.
       pose proof (normal_ctx_bridge_typing wfΣ extended

@@ -1185,7 +1185,7 @@ Qed.
 (** ** Skeletons of spines, recursive blocks and iota reducts *)
 
 Definition skeleton_annot (a : app_annot) : app_annot :=
-  mk_app_annot {| binder_name := nAnon; binder_relevance := Relevant |} Sort.type0 Sort.type0
+  mk_app_annot (mkBindAnn nAnon Relevant) Sort.type0 Sort.type0
     (tSort Sort.type0) (tSort Sort.type0) (annotation_skeleton a.(aa_arg)).
 
 Lemma skeleton_mkApps f args :

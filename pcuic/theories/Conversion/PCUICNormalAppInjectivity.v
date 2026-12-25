@@ -294,7 +294,7 @@ Proof.
   assert (equalDomainSort :
     (relevance_of_sort sa == relevance_of_sort sa') = true).
   { now rw domainSort eqb_refl. }
-  assert (equalBinder : (na.(binder_relevance) == na'.(binder_relevance)) = true).
+  assert (equalBinder : (binder_key na == binder_key na') = true).
   { unfold eq_binder_annot in binders. now rw binders eqb_refl. }
   destruct (normal_derivation_neutral_app_form _ left ordinary)
     as [nf [nA [nB [narg shape]]]].
@@ -417,7 +417,7 @@ Proof.
   assert (equalCodomainRel :
     (relevance_of_sort sb == relevance_of_sort sb') = true).
   { now rw codomainSort eqb_refl. }
-  assert (equalBinder : (na.(binder_relevance) == na'.(binder_relevance)) = true).
+  assert (equalBinder : (binder_key na == binder_key na') = true).
   { unfold eq_binder_annot in binders. now rw binders eqb_refl. }
   destruct (normal_derivation_neutral_app_form _ left ordinary)
     as [nf [nA [nB [narg shape]]]].
@@ -513,9 +513,9 @@ Lemma neutral_app_structural_comparison
   Σ ⨾ Γ ⊢
     tApp na sa sb A B f a ≡ tApp na' sa' sb' A' B' f b : tSort r ->
   deep_neutral Σ Γ (tApp na sa sb A B f a)
-    (nfApp na.(binder_relevance) sa sb nf nA nB narg) Tx sx ->
+    (nfApp (binder_key na) sa sb nf nA nB narg) Tx sx ->
   deep_neutral Σ Γ (tApp na' sa' sb' A' B' f b) m Ty sy ->
-  normal_form_eqb Σ (nfApp na.(binder_relevance) sa sb nf nA nB narg) m = true.
+  normal_form_eqb Σ (nfApp (binder_key na) sa sb nf nA nB narg) m = true.
 Proof.
   intros ordinary annotationAgreement domainShape codomainShape argumentShape converted left right.
   destruct (normal_derivation_neutral_app_inv left)

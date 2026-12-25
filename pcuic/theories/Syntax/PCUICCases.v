@@ -25,7 +25,7 @@ Definition ind_predicate_context ind mdecl idecl : context :=
        (to_extended_list (smash_context [] mdecl.(ind_params) ,,, ictx)) in
   let inddecl :=
     {| decl_name :=
-      {| binder_name := nNamed (ind_name idecl); binder_relevance := idecl.(ind_relevance) |};
+      {| binder_name := nNamed (ind_name idecl); binder_mult := MMany; binder_relevance := idecl.(ind_relevance) |};
        decl_body := None;
        decl_type := indty;
        decl_sort := idecl.(ind_sort) |}
@@ -192,7 +192,7 @@ Qed.
 Definition idecl_binder idecl :=
   {| decl_name :=
     {| binder_name := nNamed idecl.(ind_name);
-        binder_relevance := idecl.(ind_relevance) |};
+        binder_mult := MMany; binder_relevance := idecl.(ind_relevance) |};
      decl_body := None;
      decl_type := idecl.(ind_type);
      decl_sort := idecl.(ind_type_sort) |}.

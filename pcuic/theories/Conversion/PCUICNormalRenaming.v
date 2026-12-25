@@ -842,7 +842,7 @@ Proof.
   apply All_local_env_snoc; [exact w0'|].
   destruct r; cbn in hj |- *;
     match goal with H : eq_binder_annot ?x ?y |- _ =>
-      assert (hr : x.(binder_relevance) = y.(binder_relevance)) by exact H end;
+      assert (hr : x.(binder_relevance) = y.(binder_relevance)) by exact (eq_binder_relevance H) end;
     rw -hr; eapply lift_typing_impl; try exact hj; exact tr.
 Qed.
 

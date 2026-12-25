@@ -114,7 +114,7 @@ Proof.
   - inversion blocked.
 Qed.
 
-Definition obstruction_name : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition obstruction_name : aname := {| binder_name := nAnon; binder_mult := MMany; binder_relevance := Relevant |}.
 Definition obstruction_kn s : kername := (MPfile ["UniformObstruction"], s).
 Definition obstruction_ind s := mkInd (obstruction_kn s) 0.
 Definition obstruction_type := tSort Sort.type0.

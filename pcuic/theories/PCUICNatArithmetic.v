@@ -10,7 +10,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICNatLiteralShape
  PCUICAnnotatedCumulTyping PCUICSubstitution PCUICConversionBoundary PCUICClosedTyp
  PCUICInstTyp PCUICInstConv PCUICInstDef PCUICSigmaCalculus PCUICWeakeningTyp.
 
-Definition arithmetic_binder : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition arithmetic_binder : aname := {| binder_name := nAnon; binder_mult := MMany; binder_relevance := Relevant |}.
 Definition arithmetic_unary_type key :=
  tProd arithmetic_binder Sort.type1 Sort.type1 (literal_nat_type key) (literal_nat_type key).
 Definition arithmetic_binary_type key :=

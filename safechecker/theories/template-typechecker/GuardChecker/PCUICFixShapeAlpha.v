@@ -31,7 +31,7 @@ Proof. apply Forall2_eq_eq. Qed.
 
 Local Lemma anonymize_eq (na na' : aname) :
   eq_binder_annot na na' -> anonymize na = anonymize na'.
-Proof. rw /eq_binder_annot /anonymize /map_binder_annot => e. now rw e. Qed.
+Proof. intro e. unfold anonymize, map_binder_annot. now rw (eq_binder_relevance e) (eq_binder_mult e). Qed.
 
 Local Lemma nl_erased_context Γ Δ :
   eq_context_upto_names Γ Δ ->
