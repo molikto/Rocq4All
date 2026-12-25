@@ -13,7 +13,7 @@ From MetaRocq.Template Require Ast AstUtils TemplateBasicAst.
 From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
 From MetaRocq.SafeChecker Require Import TemplateConversion TemplateConversionPartial
   TemplateConversionTwoContexts TemplateConversionFoundations TemplateConversionBackend
-  TemplateConversionEnvironmentModel TemplateConversionSimulations TemplateDirectConversionModel TemplateDirectCheck TemplateDirectCheckApplication.
+  TemplateConversionEnvironmentModel TemplateConversionSimulations TemplateDirectConversionModel TemplateDirectCheck TemplateDirectCheckApplication TemplateDirectCheckEliminations.
 From Partial Require Import Util Partial.
 From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
@@ -53,6 +53,7 @@ Fixpoint direct_graded_static (raw : T.term) (Γ : E.context) : partial (option 
       else direct_spine declarations universes Γ inputs (direct_graded_static head Γ)
   | T.tInd _ _ | T.tConstruct _ _ _ =>
       direct_global_application declarations universes valid_instance Γ raw []
+  | T.tProj p c => direct_projection declarations universes Γ p c (direct_graded_static c Γ)
   | _ => template_direct_infer declarations universes valid_sort valid_instance raw Γ
   end.
 End Algorithm.
@@ -128,5 +129,7 @@ Proof.
       cbn [map fst] in checked. rw map_map in checked. cbn in checked. now rw map_id in checked.
   - exact (global Γ (T.tInd ind u) [] wfΓ All_nil).
   - exact (global Γ (T.tConstruct ind idx u) [] wfΓ All_nil).
+  - apply (direct_projection_correct wfΣ hInj hNorm hComparison translated conversion).
+    now apply ih.
 Qed.
 End Correctness.

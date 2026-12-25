@@ -13,7 +13,8 @@ From MetaRocq.Template Require Ast AstUtils TemplateBasicAst.
 From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
 From MetaRocq.SafeChecker Require Import TemplateConversion TemplateConversionPartial
   TemplateConversionTwoContexts TemplateConversionFoundations TemplateConversionBackend
-  TemplateConversionEnvironmentModel TemplateConversionSimulations TemplateDirectConversionModel TemplateDirectCheck TemplateDirectGradedStatic.
+  TemplateConversionEnvironmentModel TemplateConversionSimulations TemplateDirectConversionModel TemplateDirectCheck TemplateDirectGradedStatic
+  TemplateDirectCheckEliminations TemplateDirectGradedProjection.
 From Partial Require Import Util Partial.
 From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
@@ -116,6 +117,10 @@ Fixpoint template_direct_runtime (raw : T.term) (Γ : E.context) : partial (opti
     else direct_runtime_spine Γ inputs (template_direct_runtime f Γ)
   | T.tInd _ _ | T.tConstruct _ _ _ =>
       direct_graded_data declarations valid_instance raw []
+  | T.tProj p c =>
+    if direct_projection_allowed declarations p then
+      direct_projection declarations universes Γ p c (template_direct_runtime c Γ)
+    else p_ret None
   | T.tConst kn u =>
     if direct_runtime_constant declarations kn then direct_constant declarations valid_instance kn u
     else p_ret None
@@ -455,6 +460,11 @@ Proof.
     + exists None. split; [apply hasdef_ret|exact I].
   - exact (data Γ (T.tInd ind u) [] wfΓ All_nil).
   - exact (data Γ (T.tConstruct ind idx u) [] wfΓ All_nil).
+  - match goal with |- context [direct_projection_allowed declarations ?p] =>
+      destruct (direct_projection_allowed declarations p) eqn:slot end.
+    + apply (direct_runtime_projection_correct wfΣ hInj hNorm hComparison translated conversion);
+        [exact slot|now apply ih].
+    + exists None. split; [apply hasdef_ret|exact I].
 Qed.
 
 Corollary template_direct_runtime_total raw Γ (wfΓ : wf_local Σ Γ) :
