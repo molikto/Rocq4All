@@ -181,7 +181,7 @@ Definition head_default Γ t' u' : action bool :=
  end)).
 
 Definition context_relevances (xs ys : list aname) :=
- lazy_forallb2 (fun x y => eqb x.(binder_relevance) y.(binder_relevance)) xs ys.
+ lazy_forallb2 (fun x y => eqb (binder_key x) (binder_key y)) xs ys.
 
 (** Binder contexts come from the left operand: the right one is typed in a
     convertible context (5.2), so its bodies are compared under the left's. *)
@@ -190,7 +190,7 @@ Definition recursive_block Γ (ds es : B.mfixpoint T.term) : action bool :=
  and_then
    (all_pairs (fun d e =>
      if Nat.eqb d.(B.rarg) e.(B.rarg) &&
-       eqb d.(B.dname).(binder_relevance) e.(B.dname).(binder_relevance)
+       eqb (binder_key d.(B.dname)) (binder_key e.(B.dname))
      then conv Γ d.(B.dtype) e.(B.dtype) else pure (Some false)) ds es)
    (fun _ => all_pairs (fun d e =>
      conv (template_fix_context ds ++ Γ) d.(B.dbody) e.(B.dbody)) ds es)
@@ -311,7 +311,7 @@ Definition head_step Γ t' u' : action bool :=
  match t',u' with
  | T.tSort a,T.tSort b => pure (universes.(template_sort_compare) a b)
  | T.tProd na A B,T.tProd nb A' B' =>
-   if eqb na.(binder_relevance) nb.(binder_relevance) then
+   if eqb (binder_key na) (binder_key nb) then
      and_then (conv Γ A A') (fun _ => conv (E.vass na A :: Γ) B B')
    else pure (Some false)
  | T.tLambda na A b,T.tLambda _ _ b' => conv (E.vass na A :: Γ) b b'

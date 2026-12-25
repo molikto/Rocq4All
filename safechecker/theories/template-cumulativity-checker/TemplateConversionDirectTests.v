@@ -39,7 +39,7 @@ Local Open Scope string_scope.
 Module R := Ast.
 Module RE := Ast.Env.
 Module RB := TemplateBasicAst.
-Definition direct_name : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition direct_name : aname := mkBindAnn nAnon Relevant.
 Definition direct_bool := mkInd (MPfile [],"DirectBool") 0.
 Definition direct_wrapper := mkInd (MPfile [],"DirectWrapper") 0.
 Definition direct_record := mkInd (MPfile [],"DirectRecord") 0.
@@ -73,7 +73,7 @@ Definition direct_axiom_kn := (MPfile [],"DirectAxiom").
 Definition direct_alias_kn := (MPfile [],"DirectAlias").
 Definition direct_global_constant body : RE.constant_body :=
  {| RE.cst_type := direct_B; RE.cst_body := body;
-    RE.cst_universes := Monomorphic_ctx; RE.cst_relevance := Relevant;
+    RE.cst_universes := Monomorphic_ctx; RE.cst_relevance := Relevant; RE.cst_mult := MMany;
     RE.cst_quot := None ; RE.cst_height := 0; RE.cst_abbrev := false; RE.cst_opaque := false  |}.
 Definition direct_env : RE.global_declarations :=
  [(direct_bool.(inductive_mind), RE.InductiveDecl (direct_block Finite
@@ -159,7 +159,7 @@ Import ssreflect ssrbool Lia.
 Set Default Goal Selector "!".
 Local Open Scope type_scope.
 
-Definition typed_test_name : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition typed_test_name : aname := mkBindAnn nAnon Relevant.
 Definition typed_test_decl := vass typed_test_name (Sort.super Sort.type0) (tSort Sort.type0).
 Definition typed_test_context := [typed_test_decl;typed_test_decl].
 
