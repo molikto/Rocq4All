@@ -12,7 +12,7 @@
    Trusted here, as for the other exact reference-result tables:
    - a key match implies Rocq equality of the four inputs: the declarations
      and the universe comparison by physical identity, the local context
-     field by field (binder name and relevance by value, type and body by
+     field by field (binder name, grade and relevance by value, type and body by
      physical identity), the term by physical identity;
    - the request body in force is the reference one for these inputs, or the
      staged one of [TemplateStaged.staged_split_step], which answers the
@@ -134,6 +134,7 @@ let same_answer (a : Ast.term option) (b : Ast.term option) = match a, b with
 module Declaration = struct
   type t = int * Ast.term TemplateBasicAst.context_decl
   let names a b = a.BasicAst.binder_relevance = b.BasicAst.binder_relevance &&
+    a.BasicAst.binder_mult = b.BasicAst.binder_mult &&
     match a.BasicAst.binder_name, b.BasicAst.binder_name with
     | BasicAst.Rocq_nAnon, BasicAst.Rocq_nAnon -> true
     | BasicAst.Rocq_nNamed x, BasicAst.Rocq_nNamed y -> Byte_string.eqb x y

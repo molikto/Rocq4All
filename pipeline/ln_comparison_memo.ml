@@ -57,7 +57,7 @@
    - the operand guard, fuel, unfolding predicate and both validity tests by
      physical identity;
    - the covered declarations of the local context, field by field
-     ([Whnf_memo.context]: binder name and relevance by value, type and
+     ([Whnf_memo.context]: binder name, grade and relevance by value, type and
      body by physical identity);
    - the two terms: by physical identity, in order.
    Trusted, as for argument_memo.ml: a key match implies Rocq equality of

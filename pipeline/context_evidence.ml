@@ -6,6 +6,7 @@
 module Context = struct
   type t = Ast.Env.context
   let names a b = a.BasicAst.binder_relevance = b.BasicAst.binder_relevance &&
+    a.BasicAst.binder_mult = b.BasicAst.binder_mult &&
     match a.binder_name, b.binder_name with
     | BasicAst.Rocq_nAnon, BasicAst.Rocq_nAnon -> true
     | BasicAst.Rocq_nNamed x, BasicAst.Rocq_nNamed y -> Byte_string.eqb x y

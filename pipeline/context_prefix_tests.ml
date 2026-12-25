@@ -4,7 +4,7 @@ let check x=if not x then failwith "context prefix sharing"
 let calls=ref 0
 let token()=ref 0
 let ds,us,signatures,backend,vs,vi,guard=token(),token(),token(),token(),token(),token(),token()
-let name={BasicAst.binder_name=BasicAst.Rocq_nAnon;binder_relevance=BasicAst.Relevant}
+let name={BasicAst.binder_name=BasicAst.Rocq_nAnon;binder_relevance=BasicAst.Relevant; binder_mult=BasicAst.MMany}
 let term=Ast.cached_Rocq_tRel Datatypes.O
 let decl={TemplateBasicAst.decl_name=name;decl_body=None;decl_type=term}
 let raw=[decl]

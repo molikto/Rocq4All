@@ -69,8 +69,8 @@
      none of these closures needs an entry of its own. A backend rebuilt
      for the same arguments is another record: its comparisons are done
      again, never shared wrongly;
-   - the local context: field by field ([Whnf_memo.context]: binder name
-     and relevance by value, type and body by physical identity). The
+   - the local context: field by field ([Whnf_memo.context]: binder name,
+     grade and relevance by value, type and body by physical identity). The
      comparers take one context; the two-context requests they send are
      built below them from these inputs;
    - the two terms: by physical identity, in order (the comparison is not

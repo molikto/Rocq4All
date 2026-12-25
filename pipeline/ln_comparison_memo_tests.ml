@@ -3,7 +3,7 @@ let check b = if not b then failwith "ln comparison sharing"
 let rec nat n = if n = 0 then Datatypes.O else Datatypes.S (nat (n - 1))
 let raw n = Ast.cached_Rocq_tRel (nat n)
 let zero = raw 0 and one = raw 1 and two = raw 2
-let name = {BasicAst.binder_name=BasicAst.Rocq_nAnon; binder_relevance=BasicAst.Relevant}
+let name = {BasicAst.binder_name=BasicAst.Rocq_nAnon; binder_relevance=BasicAst.Relevant; binder_mult=BasicAst.MMany}
 let decl ty = {TemplateBasicAst.decl_name=name; decl_body=None; decl_type=ty}
 let a = decl zero and b = decl one and c = decl two
 let fuel = ref 0 and env = ref 0 and uni = ref 0 and unf = ref 0 and vs = ref 0 and vi = ref 0

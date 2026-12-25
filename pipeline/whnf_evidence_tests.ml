@@ -5,7 +5,7 @@ let raw n = Ast.cached_Rocq_tRel n
 let zero = raw Datatypes.O
 let one = raw (Datatypes.S Datatypes.O)
 let head = one
-let name = {BasicAst.binder_name=BasicAst.Rocq_nAnon; binder_relevance=BasicAst.Relevant}
+let name = {BasicAst.binder_name=BasicAst.Rocq_nAnon; binder_relevance=BasicAst.Relevant; binder_mult=BasicAst.MMany}
 let declaration = {TemplateBasicAst.decl_name=name; decl_body=None; decl_type=zero}
 let whnf g t = TemplateConversionTwoContexts.Rocq_split_local (TemplateConversionPartial.Rocq_request_whnf(g,t))
 let infer g t = TemplateConversionTwoContexts.Rocq_split_local (TemplateConversionPartial.Rocq_request_infer(g,t))

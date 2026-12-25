@@ -3,7 +3,7 @@ let check b = if not b then failwith "WHNF answer replay"
 let raw n = Ast.cached_Rocq_tRel n
 let zero = raw Datatypes.O
 let one = raw (Datatypes.S Datatypes.O)
-let name = {BasicAst.binder_name=BasicAst.Rocq_nAnon; binder_relevance=BasicAst.Relevant}
+let name = {BasicAst.binder_name=BasicAst.Rocq_nAnon; binder_relevance=BasicAst.Relevant; binder_mult=BasicAst.MMany}
 let declaration = {TemplateBasicAst.decl_name=name; decl_body=None; decl_type=zero}
 let environment = ref 0 and universes = ref 0
 let calls = ref 0
@@ -50,7 +50,7 @@ let check_registration_prefix () =
   let poly = Universes.Polymorphic_ctx ([BasicAst.Rocq_nAnon], Universes.UnivConstraintSet.empty) in
   let extend kn u ds =
     (kn, ConstantDecl { cst_type = zero; cst_body = None; cst_universes = u;
-        cst_relevance = BasicAst.Relevant; cst_quot = None; cst_height = Datatypes.O;
+        cst_relevance = BasicAst.Relevant; cst_mult = BasicAst.MMany; cst_quot = None; cst_height = Datatypes.O;
         cst_abbrev = false; cst_opaque = false }) :: ds in
   let full = { flag_add = true; flag_mul = true; flag_pow = true; flag_shl = true;
     flag_sub = true; flag_beq = true; flag_ble = true; flag_div = true;
@@ -239,6 +239,9 @@ let () =
     let clone : Ast.term = Obj.obj (Obj.dup (Obj.repr app)) in
     ignore (finish (ask [] app (Some zero))); ignore (finish (ask [] clone (Some zero)));
     check (!calls = 11);
+    let erased = {declaration with TemplateBasicAst.decl_name=
+      {name with BasicAst.binder_mult=BasicAst.MZero}} in
+    ignore (finish (ask [erased] one (Some zero))); check (!calls = 12);
     (* Equal names in two native representations, and rebuilt contexts, match. *)
     let named n = {declaration with TemplateBasicAst.decl_name={name with BasicAst.binder_name=BasicAst.Rocq_nNamed n}} in
     let x = Byte_string.of_string "x" and y = Byte_string.Cons ('x', Byte_string.of_string "") in

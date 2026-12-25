@@ -3,7 +3,7 @@ let check b = if not b then failwith "argument comparison sharing"
 let raw n = Ast.cached_Rocq_tRel n
 let zero = raw Datatypes.O
 let one = raw (Datatypes.S Datatypes.O)
-let name = {BasicAst.binder_name=BasicAst.Rocq_nAnon; binder_relevance=BasicAst.Relevant}
+let name = {BasicAst.binder_name=BasicAst.Rocq_nAnon; binder_relevance=BasicAst.Relevant; binder_mult=BasicAst.MMany}
 let declaration = {TemplateBasicAst.decl_name=name; decl_body=None; decl_type=zero}
 let environment = ref 0 and universes = ref 0 and backend = ref 0
 let calls = ref 0

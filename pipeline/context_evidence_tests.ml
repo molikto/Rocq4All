@@ -8,7 +8,7 @@ let ns () = ref 0
 let env, universes, sorts, instances = ns (), ns (), ns (), ns ()
 let term n = Ast.cached_Rocq_tRel n
 let zero=term Datatypes.O and one=term(Datatypes.S Datatypes.O)
-let name relevance={BasicAst.binder_name=BasicAst.Rocq_nAnon; binder_relevance=relevance}
+let name relevance={BasicAst.binder_name=BasicAst.Rocq_nAnon; binder_relevance=relevance; binder_mult=BasicAst.MMany}
 let decl ?(relevance=BasicAst.Relevant) ?(body=None) typ =
  {TemplateBasicAst.decl_name=name relevance; decl_body=body; decl_type=typ}
 let context=[decl zero]
@@ -45,12 +45,17 @@ let () =
  let ()=let transient=[decl ~body:(Some one) one]in Weak.set saved 0(Some transient);ignore(run transient (Some()))in
  for _=1 to 3 do Gc.full_major()done;check(Weak.get saved 0=None);
  let named bytes = [{(decl zero) with TemplateBasicAst.decl_name=
-   {BasicAst.binder_name=BasicAst.Rocq_nNamed bytes;binder_relevance=BasicAst.Relevant}}] in
+   {BasicAst.binder_name=BasicAst.Rocq_nNamed bytes;binder_relevance=BasicAst.Relevant; binder_mult=BasicAst.MMany}}] in
  let first=named(Byte_string.of_string "same")in
  let second=named(Byte_string.Cons('s',Byte_string.of_string "ame"))in
  let before= !calls in
  check(run first (Some())=Some());check(run second (Some())=Some());check(!calls=before+1);
  check(run (named(Byte_string.of_string "different")) None=None);
+ let erased = { (decl zero) with TemplateBasicAst.decl_name =
+   { (name BasicAst.Relevant) with BasicAst.binder_mult = BasicAst.MZero } } in
+ check(run context (Some())=Some());
+ let before= !calls in
+ check(run [erased] None=None);check(!calls=before+1);
  let weak_environment=Weak.create 1 in
  let ()=let temporary=ref 7 in
    let capturing_sort ()=ignore(Sys.opaque_identity temporary);true in
