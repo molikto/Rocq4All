@@ -272,6 +272,7 @@ theories/template-typechecker/TemplateDirectGradedProjection.v
 theories/template-typechecker/TemplateDirectGradedCase.v
 theories/template-typechecker/TemplateDirectGradedFix.v
 theories/template-typechecker/TemplateDirectGradedInductive.v
+theories/template-typechecker/TemplateDirectGradedProof.v
 theories/template-typechecker/TemplateDirectGraded.v
 theories/template-typechecker/TemplateDirectGradedBlock.v
 theories/template-typechecker/TemplateDirectGradedEnv.v
