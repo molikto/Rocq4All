@@ -398,6 +398,7 @@ theories/pipeline/TemplateGradedExportPipeline.v
 theories/pipeline/TemplateGradedKernel.v
 theories/pipeline/TemplateGradedCanonicity.v
 theories/pipeline/TemplateGradedElimGuard.v
+theories/pipeline/TemplateGradedCompleteness.v
 theories/pipeline/TemplateGradedObservation.v
 theories/pipeline/TemplateExportPipelineTests.v
 theories/pipeline/TemplateExportSupport.v
