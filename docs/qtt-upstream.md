@@ -30,7 +30,7 @@ two obligations in a monomorphic ambient universe context.
 
 The proof reuse is visible in the diff. Of 213 original PCUIC theory files,
 172 are unchanged. The other 41 have 229 added and 172 removed lines against
-the base. Thirty-five new PCUIC files contain the checks, proofs and tests. These
+the base. Forty-four new PCUIC files contain the checks, proofs and tests. These
 counts exclude changes to shared definitions, the guard checker, the set
 model and build metadata. The first commit after the base isolates five
 Rocq 9.4 compatibility changes.
@@ -75,7 +75,8 @@ Two boolean checks use this comparator after static inference.
   monomorphic environment. Acceptance is equivalent to
   `∥ graded_program env t B ∥`. For observable `B`,
   `check_graded_program_machine_soundness` gives squashed machine safety
-  at every fuel budget.
+  at every fuel budget. `check_graded_program_guarantee` gives the
+  complete classification and preservation statement under squash.
 
 The [regression tests](../safechecker/theories/pcuic-typechecker/PCUICGradedCheckTests.v)
 construct the typing derivations. They separate renaming from changing
@@ -275,9 +276,10 @@ Prop instead of the default SProp. This mode takes no output path.
   `graded_kernel_certificate`, acceptance gives a successful
   parse and a squashed witness. Its PCUIC environment, program and type
   translate to the parsed declarations, selected entry and inferred type.
-  The witness satisfies `graded_program` and, if its result type is
-  observable, `machine_safe` at every fuel budget. The checker does not
-  decide observability or return the inferred type. The annotated witness lives in the proof.
+  The same witness satisfies `graded_program` and `program_guarantee`.
+  This gives preservation at the result grade, plus safety at every fuel
+  budget and convergence for computational results. Classification and
+  the inferred type live in the proof. The executable returns a verdict.
   The OCaml shell and extraction remain trusted.
 * [The kernel theorems](../safechecker/theories/pipeline/TemplateGradedKernel.v)
   `graded_kernel_sound` and `graded_kernel_total` keep the checker flags
@@ -324,8 +326,12 @@ Prop instead of the default SProp. This mode takes no output path.
 Runtime terms include variables, sorts, products, lambdas, lets, constants,
 fully applied inductive types and constructors, projections, dependent
 matches with explicit inversion indices, closed eliminators and flattened
-application spines. A runtime lambda body and function position must pass
-runtime checking even when the result could be a proof in SProp.
+application spines. If runtime inference rejects a lambda or an ordinary
+application, [`retry_proof`](../safechecker/theories/template-typechecker/TemplateDirectGradedProof.v)
+tries static inference on the term and then checks the sort of the
+inferred type. This fallback succeeds only for `SProp`. The public
+certificate tests cover both forms and reject the corresponding `Prop`
+examples that use an erased variable computationally.
 
 **Rejection can mean unsupported syntax.** ElimGuard compares the whole
 closed recursive block with the generated dependent eliminator up to
@@ -383,22 +389,34 @@ pipeline/checker.exe --runtime pipeline/fixtures/qtt/nat_eliminator.ndjson     #
 
 ## Runtime soundness
 
-The main result is
-[`graded_program_machine_soundness`](../pcuic/theories/Conversion/PCUICRecursiveSoundness.v).
-For any fuel budget, running a checked closed program produces code that
-represents a PCUIC reduct at the original graded type. The source and
-target are both values or can take matching steps. The program may use
-mutual recursion and corecursion. No trace, `core_term` or `core_globals`
-check is a premise of this theorem.
+[`graded_program_guarantee`](../pcuic/theories/Conversion/PCUICResultSafety.v)
+covers every closed `graded_program`. Both the typed checker and the raw
+export checker carry this guarantee through to their acceptance proofs.
+It gives a unique grade for the assigned result type, graded typing at
+that grade and preservation along every PCUIC weak-head reduction.
+For computational results it also gives safety at every fuel budget and
+convergence at the exact length of a source reduction to a value. Mutual
+recursion and corecursion are allowed.
 
-The result type must be **observable**. In this development that means
-the assigned type is syntactically a product or an inductive application,
-with a typing derivation in a non-`SProp` sort. A caller starting with
-another type expression needs to supply the converted typing derivation.
+[`classify_result`](../pcuic/theories/Conversion/PCUICResultClassification.v)
+uses upstream normalization to distinguish two cases.
+
+* **Static** (`MZero`) covers proofs whose type lives in `SProp`, and
+  type codes whose assigned type is related to a sort by a PCUIC chain
+  of conversions and arity lifts.
+* **Observable** (`MMany`) means the assigned type lives in a non-`SProp`
+  sort and none of its inhabitants can also be typed at a sort.
+  [`observable_from_head`](../pcuic/theories/Conversion/PCUICRuntimeObservation.v)
+  covers well-sorted products and inductive applications outside `SProp`.
+  Classification also handles neutral type variables and types that
+  reduce to a computational head. The original assigned type is preserved.
+
 The proofs use the upstream positivity and guard interfaces, ordinary
 well-formedness, global usage checking, `DeepNormalizationIn` and
-`DeepTypeCtorInjStatement`. Normalization and injectivity remain explicit
-hypotheses. Even finite-step safety uses them.
+`DeepTypeCtorInjStatement`. Even finite-step machine safety uses these
+hypotheses. The theorem covering both grades also takes
+`DeclarativeNeutralInjectivity` for upstream computational reduction
+soundness in the static case.
 
 | Question | Result |
 | --- | --- |
@@ -407,7 +425,7 @@ hypotheses. Even finite-step safety uses them.
 | Does execution finish? | `machine_convergence` gives a fuel threshold and a source value. All larger budgets return its erasure. The proof uses the normalization hypothesis. |
 | Which data does it return? | `machine_canonicity` gives the same constructor tag and erased field vector for a computational inductive whose block is not cofinite. A cofixpoint can be a suspended value. |
 | Can changing a zero-use input change execution? | `machine_zero_input` proves identical target states at every budget for two statically typed inputs, with safety at both substituted result types. Those types may differ. |
-| What happens to metavariables? | `resolved_machine_soundness` uses a valid solution store, successful graded resolution, and PCUIC typing of the resolved syntax. The machine executes the resolved program. |
+| What happens to metavariables? | [`resolved_program_guarantee`](../pcuic/theories/Conversion/PCUICResolvedSafety.v) derives the same closed guarantee from a typed body and local hole obligations. For arbitrary raw syntax, `resolved_machine_soundness` requires kernel typing after resolution. |
 
 [`constructor_noninterference`](../pcuic/theories/Conversion/PCUICRuntimeNoninterference.v)
 compares two executions of the same open program after substitution of
@@ -424,8 +442,27 @@ propagate the result-type condition into function positions, scrutinees
 and decreasing arguments. [Value classification](../pcuic/theories/Conversion/PCUICRuntimeValues.v)
 excludes stuck neutral terms except a fixpoint that still awaits its
 decreasing argument. Such a partial application cannot have an inductive
-result. Upstream determinism transfers the constructed step to any PCUIC
-step with the same source.
+result.
+
+### Open programs
+
+[`open_progress`](../pcuic/theories/Conversion/PCUICOpenSoundness.v)
+allows weak-head normal forms blocked on local variables. With
+`check_lets` for the local context, the machine uses `compile_locals`
+to retain the bodies of computational definitions. Lookup lifts a body
+past newer entries, including erased slots. Closed execution uses an
+empty local table.
+
+For an observable result, `simulate_open_trace` follows any source trace.
+`reflect_open_steps` recovers a source trace of exactly the requested
+length whenever `advance` succeeds. `reflect_open_stop` recovers a
+source weak-head normal form when the machine stops. These proofs count
+transitions even when the erased syntax is unchanged.
+
+`match_open_trace` compares prefixes across two environments whose
+compiled globals, locals and input code agree. For two complete source
+runs, `open_noninterference` gives equal erased results and identical
+weak-head step counts. Neither running time nor allocation is measured.
 
 ## What runs after erasure
 
@@ -461,7 +498,21 @@ constant with a proved PCUIC typing derivation and well-formed signature.
 
 ## Graded weak-head preservation
 
-[PCUICGradedReduction.v](../pcuic/theories/Conversion/PCUICGradedReduction.v)
+[`classify_preservation`](../pcuic/theories/Conversion/PCUICResultSafety.v)
+works in open contexts. Given `graded_typing Σ Γ σ t T`, it chooses
+the result grade `ρ` before reduction and preserves the effective mode
+`σ · ρ`, the assigned type `T` and conversion at `T`. Every finite
+upstream `whred` trace is covered. In particular, an observable result
+keeps the original mode. [`open_preservation`](../pcuic/theories/Conversion/PCUICOpenPreservation.v)
+derives the trace check for the caller's exact reduction in runtime mode.
+
+**Why the effective mode matters.** Two [checked counterexamples](../pcuic/theories/Conversion/PCUICResultTests.v)
+show that preserving `MMany` unconditionally would be false. A reflexive
+arity lift and a proof-valued beta redex can each expose a zero-use
+variable in one ordinary PCUIC step. Both redexes pass runtime usage.
+Their reducts have static typing and fail runtime usage.
+
+The underlying [PCUICGradedReduction.v](../pcuic/theories/Conversion/PCUICGradedReduction.v)
 proves **`graded_whred`** for any finite trace of the upstream
 [weak-head reduction relation](../pcuic/theories/Conversion/PCUICDeepNormal.v)
 accepted by `runtime_path`. Given a graded source at type `T` and mode
@@ -486,8 +537,8 @@ and discharges the local check on the empty context.
 
 The trace check examines rule tags and annotations. It does not run the
 usage checker on the reduct. It excludes irrelevant iota, quotient, lift
-and literal steps. At closed observable types the runtime soundness proof
-constructs the required trace internally.
+and literal steps. At observable types `open_paths` proves that every
+runtime trace passes. Static preservation uses the upstream theorem directly.
 
 ## Closed core safety and evaluation
 
@@ -684,10 +735,37 @@ syntactic operations. Their outputs alone are no typing certificate.
 The development checks proposed solutions. Automatic unification,
 constraint scheduling and inference of solutions are still open.
 
-[PCUICEvarTests.v](../pcuic/theories/Typing/PCUICEvarTests.v) contains 21
+[Store stability](../pcuic/theories/Typing/PCUICEvarStability.v)
+covers extensions by declarations and assignments. Successful graded
+resolution keeps its result. A prepared candidate stays ready while its
+key remains unassigned. `solve_commutes` proves that two independently
+ready, typed assignments at distinct keys can be installed in either
+order. The resulting stores agree pointwise and produce the same
+resolution answer, including failure.
+
+[`resolve_telescope`](../pcuic/theories/Typing/PCUICEvarSubstitution.v)
+starts with a ground graded body in a dependent telescope. At each
+position, `hole_spine` supplies a ground argument or a contextual
+occurrence with checked expanded arguments. Local definitions must
+expand to the prescribed body. With a valid store, a well-formed caller
+and the executable open usage check, the theorem proves that resolution
+succeeds and derives graded typing at the substituted result type. It
+requires no kernel typing premise for the expanded body. For arbitrary
+raw terms outside this construction, `resolve_graded_typing` still needs
+kernel typing of the output.
+
+[`resolved_noninterference`](../pcuic/theories/Conversion/PCUICResolvedSafety.v)
+compares two stores for the same raw instantiation. If the expanded
+arguments agree after erasure at retained positions and both results
+are observable, complete weak-head executions of the resolver outputs
+have equal lengths and equal erased results.
+
+[PCUICEvarTests.v](../pcuic/theories/Typing/PCUICEvarTests.v) contains 22
 examples including a dependent typing derivation, nested occurrences,
 capture avoidance, blocked dependencies, an occurs check inside a type
-annotation and rejection of static-to-runtime promotion.
+annotation and rejection of static-to-runtime promotion. The
+`nested_under_binder` test uses the telescope theorem to keep a reference
+to the outer variable beneath a new lambda.
 
 ## Proofs and assumptions
 
@@ -698,7 +776,7 @@ annotation and rejection of static-to-runtime promotion.
 | [Global rules](../pcuic/theories/Typing/PCUICGlobalTyping.v) | Graded constant, inductive, constructor and projection rules. `graded_constructor_inv` recovers a graded argument derivation at an arbitrary assigned type. `graded_constructor_substitution` relates the check to PCUIC's full typed telescope substitution, including computed lets. |
 | [Global weakening](../pcuic/theories/Typing/PCUICGlobalWeakening.v) | `graded_weakening_env` transports typing across well-formed extensions. `graded_wf_add` requires ordinary well-formedness of the extended environment and a usage check of the new declaration there. Earlier declarations retain their permissions. |
 | [Open terms](../pcuic/theories/Typing/PCUICEvars.v) | Open usage is stable under lifting and substitution. `graded_parallel` handles full telescopes. `assigned_evar` proves the instantiated solution has its occurrence type. `fill_head_lift` and `fill_head_subst` prove capture avoidance. |
-| [Whole-term resolution](../pcuic/theories/Typing/PCUICEvars.v) | For a valid solution store, `resolve_graded_usage` proves successful resolution preserves usage and leaves no holes or free names. `resolve_graded_typing` combines this with ordinary kernel typing of the output. Whole-term typing still needs that check. |
+| [Whole-term resolution](../pcuic/theories/Typing/PCUICEvars.v) | For a valid solution store, `resolve_graded_usage` proves successful resolution preserves usage and leaves no holes or free names. `resolve_graded_typing` combines this with ordinary kernel typing of the output. |
 | [Comparison and tests](../pcuic/theories/Typing/PCUICUsageTests.v) | Successful finite product comparison implies equal grades without a normalization hypothesis. Tests include a closed identity with actual PCUIC typing derivations, rejection of runtime zero use, and static dependencies. |
 | [Chain collapse](../pcuic/theories/Conversion/PCUICChainCollapse.v) | `chain_product_mult` transports grade agreement across chains of conversions and explicit lifts under upstream normalization and constructor agreement hypotheses. |
 | [Reduction](../pcuic/theories/Conversion/PCUICUsageReduction.v) | `conv_product_mult` projects grade agreement from upstream constructor injectivity. `beta_binders` derives agreement even when lambda and application have different annotations. `graded_beta` preserves the assigned type at the effective result mode. `graded_zeta` preserves the ambient mode. |
@@ -739,13 +817,11 @@ The set-model consistency corollaries do not need these comparison hypotheses.
   them requires usage evidence for their values. The global telescope
   checks provide such evidence for constructor and branch substitution.
   Weak-head preservation requires the corresponding local check.
-* The two closed safety theorems have different domains. The recursive
-  theorem restricts the assigned result type. The core theorem restricts
-  the syntax. Other preservation results require accepted traces.
-  General subject reduction under arbitrary reductions and full
-  checker equivalence remain open. The
-  annotation erasure used by conversion has a different purpose from
-  runtime erasure of zero arguments.
+* Preservation covers upstream weak-head reduction at the effective
+  grade. Arbitrary strong reduction under binders and full equivalence
+  for the raw checker remain open. Machine safety concerns observable
+  results. The separate core evaluator restricts syntax. Conversion
+  erases annotations for a different purpose from runtime erasure.
 * The typed usage checks still require PCUIC derivations. The default
   static checker enforces grade agreement in conversion. Use the separate
   `--runtime` path for usage checking in the supported fragment. The set-model
@@ -773,7 +849,7 @@ make -C setmodel Makefile.rocq
 ```
 
 These are normal `.vo` targets with proof checking enabled. They cover
-the full Template and export builds, all 514 safechecker modules and
+the full Template and export builds, all 515 safechecker modules and
 115 current set-model modules, including `CheckerConsistency`, `Assumptions` and
 `SetModelInstantiation`. The pipeline suite runs its optional external
 Lean reader test only if a separate `lean4export` checkout is available.
@@ -792,6 +868,7 @@ The following modules also passed independent kernel checking.
 cd safechecker
 rocq check -silent $(grep '^-R' _RocqProject) \
   -norec MetaRocq.SafeChecker.TemplateDirectCheck \
+  -norec MetaRocq.SafeChecker.TemplateDirectGradedProof \
   -norec MetaRocq.SafeChecker.TemplateDirectGradedCase \
   -norec MetaRocq.SafeChecker.TemplateDirectGradedFix \
   -norec MetaRocq.SafeChecker.TemplateDirectGradedInductive \
@@ -1004,17 +1081,42 @@ Check constructor_noninterference.
 Print Assumptions erase_same_inputs.
 Print Assumptions result_noninterference.
 Print Assumptions constructor_noninterference.
+From MetaRocq.PCUIC Require Import PCUICEvarStability PCUICEvarSubstitution PCUICEvarTests
+  PCUICOpenPreservation PCUICOpenSoundness PCUICResultClassification PCUICResultSafety
+  PCUICResolvedSafety PCUICRuntimeSimulation.
+Print Assumptions resolve_graded_stable.
+Print Assumptions prepare_stable.
+Print Assumptions solve_commutes.
+Print Assumptions resolve_subst.
+Print Assumptions resolve_telescope.
+Print Assumptions EvarTests.nested_under_binder.
+Print Assumptions open_preservation.
+Print Assumptions simulate_open_trace.
+Print Assumptions reflect_open_steps.
+Print Assumptions reflect_open_stop.
+Print Assumptions open_convergence.
+Print Assumptions match_open_trace.
+Print Assumptions open_noninterference.
+Print Assumptions classify_result.
+Print Assumptions result_grade_unique.
+Print Assumptions result_preservation.
+Print Assumptions classify_preservation.
+Print Assumptions graded_program_guarantee.
+Print Assumptions resolved_program_guarantee.
+Print Assumptions resolved_noninterference.
 ```
 
-On this build the 123 assumption queries above reported only Rocq's
+On this build the 143 assumption queries above reported only Rocq's
 primitive integer, string and float modules and their specifications.
 The type signatures still contain the explicit hypotheses described above.
-An additional kernel recheck of the 35 new modules can be run from
+An additional kernel recheck of the 44 new modules can be run from
 `pcuic/` after the build. The `-norec` options use already compiled
 dependencies without recursively rechecking them.
 
 ```sh
 rocq check -silent $(grep '^-R' _RocqProject) \
+  -norec MetaRocq.PCUIC.Typing.PCUICEvarStability \
+  -norec MetaRocq.PCUIC.Typing.PCUICEvarSubstitution \
   -norec MetaRocq.PCUIC.Typing.PCUICUsage \
   -norec MetaRocq.PCUIC.Typing.PCUICUsageTyping \
   -norec MetaRocq.PCUIC.Typing.PCUICUsageTests \
@@ -1025,6 +1127,13 @@ rocq check -silent $(grep '^-R' _RocqProject) \
   -norec MetaRocq.PCUIC.Typing.PCUICGlobalWeakening \
   -norec MetaRocq.PCUIC.Typing.PCUICGlobalUsageTests \
   -norec MetaRocq.PCUIC.Typing.PCUICGlobalTypingTests \
+  -norec MetaRocq.PCUIC.Conversion.PCUICOpenNormal \
+  -norec MetaRocq.PCUIC.Conversion.PCUICOpenPreservation \
+  -norec MetaRocq.PCUIC.Conversion.PCUICOpenSoundness \
+  -norec MetaRocq.PCUIC.Conversion.PCUICResolvedSafety \
+  -norec MetaRocq.PCUIC.Conversion.PCUICResultClassification \
+  -norec MetaRocq.PCUIC.Conversion.PCUICResultSafety \
+  -norec MetaRocq.PCUIC.Conversion.PCUICResultTests \
   -norec MetaRocq.PCUIC.Conversion.PCUICUsageIota \
   -norec MetaRocq.PCUIC.Conversion.PCUICUsageIotaTests \
   -norec MetaRocq.PCUIC.Conversion.PCUICUsageFix \
@@ -1081,9 +1190,10 @@ proofs of definedness. This is a metatheoretic assumption in Rocq.
 ```coq
 From MetaRocq.SafeChecker Require Import TemplateConversionCumulSound
   TemplateConversionSplitInferred TemplateDirectCheck
-  TemplateDirectCheckEliminations TemplateDirectCheckCompleteness
+  TemplateDirectCheckEliminations TemplateDirectCheckCompleteness TemplateDirectGradedProof
   TemplateDirectEnvCheck TemplateDirectEnvCheckCompleteness
   TemplateDirectUsageTests TemplateLNKernelConversion TemplateLNSealedKernel.
+Print Assumptions retry_proof_correct.
 Print Assumptions direct_identity_inference.
 Print Assumptions run_template_ln_sealed_kernel_environment_full_sound.
 Print Assumptions template_cumul_sound.
