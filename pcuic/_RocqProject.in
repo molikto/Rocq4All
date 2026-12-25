@@ -209,6 +209,7 @@ theories/Conversion/PCUICRecursiveSafety.v
 theories/Conversion/PCUICRuntimeSimulation.v
 theories/Conversion/PCUICRuntimeSoundness.v
 theories/Conversion/PCUICRecursiveSoundness.v
+theories/Conversion/PCUICRuntimeTests.v
 theories/Conversion/PCUICComputationalReductionTyping.v
 theories/Conversion/PCUICComputationalNormalComparison.v
 theories/Conversion/PCUICAlphaCase.v
