@@ -30,10 +30,88 @@ two obligations in a monomorphic ambient universe context.
 
 The proof reuse is visible in the diff. Of 213 original PCUIC theory files,
 174 are unchanged. The other 39 have 172 added and 148 removed lines against
-the base. Twenty new PCUIC files contain the checks, proofs and tests. These
+the base. Thirty-five new PCUIC files contain the checks, proofs and tests. These
 counts exclude changes to shared definitions, the guard checker, the set
 model and build metadata. The first commit after the base isolates five
 Rocq 9.4 compatibility changes.
+
+## Runtime soundness
+
+The main result is
+[`graded_program_machine_soundness`](../pcuic/theories/Conversion/PCUICRecursiveSoundness.v).
+For any fuel budget, running a checked closed program produces code that
+represents a PCUIC reduct at the original graded type. The source and
+target are both values or can take matching steps. The program may use
+mutual recursion and corecursion. No trace, `core_term` or `core_globals`
+check is a premise of this theorem.
+
+The result type must be **observable**. In this development that means
+the assigned type is syntactically a product or an inductive application,
+with a typing derivation in a non-`SProp` sort. A caller starting with
+another type expression needs to supply the converted typing derivation.
+The proofs use the upstream positivity and guard interfaces, ordinary
+well-formedness, global usage checking, `DeepNormalizationIn` and
+`DeepTypeCtorInjStatement`. Normalization and injectivity remain explicit
+hypotheses. Even finite-step safety uses them.
+
+| Question | Result |
+| --- | --- |
+| Can a closed program get stuck after a PCUIC step? | [`observed_safety`](../pcuic/theories/Conversion/PCUICRecursiveSafety.v) proves progress and graded preservation after any finite PCUIC weak-head reduction at an observable type. |
+| Can the erased machine take a different step? | [`simulate_observed_step`](../pcuic/theories/Conversion/PCUICRuntimeSimulation.v) maps each source step to one machine step. [`machine_reflection`](../pcuic/theories/Conversion/PCUICRecursiveSoundness.v) recovers a typed PCUIC step from each machine step. |
+| Does execution finish? | `machine_convergence` gives a fuel threshold and a source value. All larger budgets return its erasure. The proof uses the normalization hypothesis. |
+| Which data does it return? | `machine_canonicity` gives the same constructor tag and erased field vector for a computational inductive whose block is not cofinite. A cofixpoint can be a suspended value. |
+| Can changing a zero-use input change execution? | `machine_zero_input` proves identical target states at every budget for two statically typed inputs, with safety at both substituted result types. Those types may differ. |
+| What happens to metavariables? | `resolved_machine_soundness` uses a valid solution store, successful graded resolution, and PCUIC typing of the resolved syntax. The machine executes the resolved program. |
+
+[`constructor_noninterference`](../pcuic/theories/Conversion/PCUICRuntimeNoninterference.v)
+compares two executions of the same open program after substitution of
+two well-typed, usage-checked argument vectors. Only retained positions
+must agree after erasure. If both instantiated result types are observable
+and both source executions reach constructors, the inductive names and
+constructor indices coincide, and the erased field vectors are equal.
+The original types and universe instances may differ.
+
+The [proof of progress](../pcuic/theories/Conversion/PCUICRuntimeCertificate.v)
+reads an upstream normalization certificate and reconstructs a computational
+trace. [Observation lemmas](../pcuic/theories/Conversion/PCUICRuntimeObservation.v)
+propagate the result-type condition into function positions, scrutinees
+and decreasing arguments. [Value classification](../pcuic/theories/Conversion/PCUICRuntimeValues.v)
+excludes stuck neutral terms except a fixpoint that still awaits its
+decreasing argument. Such a partial application cannot have an inductive
+result. Upstream determinism transfers the constructed step to any PCUIC
+step with the same source.
+
+## What runs after erasure
+
+The [machine](../pcuic/theories/Conversion/PCUICRuntimeMachine.v) evaluates
+`run_code (compile_globals Σ) fuel (erase_runtime Σ t)`. The abbreviation
+`execute Σ fuel t` includes compilation. The target uses PCUIC term
+constructors as untyped syntax and keeps a closed inert marker in dropped
+slots. This preserves de Bruijn indices, arities and field offsets.
+Types, universe instances and zero-use payloads are discarded. This is
+weak-head evaluation. A constructor can still contain unevaluated fields.
+
+* [Erasure](../pcuic/theories/Conversion/PCUICRuntimeErasure.v) commutes
+  with lifting and parallel substitution. The target vector need only
+  agree at retained positions. `zero_irrelevance` works for arbitrary
+  replacements under a usage-checked binder without type or normalization
+  assumptions.
+* [Global compilation](../pcuic/theories/Conversion/PCUICRuntimeGlobals.v)
+  produces a table of runtime bodies and erased constructor telescopes.
+  The machine has no access to source declarations. [Matches](../pcuic/theories/Conversion/PCUICRuntimeCases.v)
+  use the predicate's parameters for computed lets and the constructor's
+  fields for explicit arguments. Projections preserve field offsets.
+* [Mutual blocks](../pcuic/theories/Conversion/PCUICRuntimeFix.v) retain
+  recursive indices and guard positions. The machine reduces the decreasing
+  argument until it exposes a constructor and forces cofixpoints under
+  projection.
+
+The [runtime tests](../pcuic/theories/Conversion/PCUICRuntimeTests.v)
+include a countdown that reaches zero in nine steps, guard evaluation,
+cofixpoint forcing, field selection, a parameter-dependent branch let,
+and pairs of erased and retained payloads. These are direct machine tests.
+`MachineTests.checked_run` separately applies the soundness theorem to a
+constant with a proved PCUIC typing derivation and well-formed signature.
 
 ## Graded weak-head preservation
 
@@ -62,13 +140,15 @@ and discharges the local check on the empty context.
 
 The trace check examines rule tags and annotations. It does not run the
 usage checker on the reduct. It excludes irrelevant iota, quotient, lift
-and literal steps. The wider fragment, including recursion, still needs
-progress and a proof that evaluation can follow accepted steps.
+and literal steps. At closed observable types the runtime soundness proof
+constructs the required trace internally.
 
 ## Closed core safety and evaluation
 
 **`core_safety` covers every finite PCUIC weak-head reduction from a
-checked closed core program.** At the endpoint the term still has its
+checked closed core program.** This alternative theorem also covers
+results outside the observable types, including type codes.
+At the endpoint the term still has its
 original graded type and is either a weak-head value or can take another
 step of the same type. Callers supply no `runtime_path` proof. The result
 uses the same environment, guard, positivity, normalization and constructor
@@ -94,6 +174,9 @@ injectivity assumptions as graded preservation, plus the syntactic
   `run_head_trace` constructs a PCUIC reduction and `run_head_sound`
   proves graded typing, core membership and conversion. This evaluator
   operates on annotated syntax and assumes the input has been checked.
+  [`run_code_exact`](../pcuic/theories/Conversion/PCUICRuntimeSimulation.v)
+  proves that erasing its result agrees with running erased code at the
+  same fuel budget.
 
 The core includes functions, lets, defined runtime constants, constructors,
 relevant matches and projections. It checks lambda bodies, application
@@ -134,8 +217,10 @@ substitution of the whole block, including any application spine, without
 normalization or injectivity assumptions. These lemmas do not authorize
 a reduction by themselves. The operational proof uses the upstream
 reduction guard and checks the actual decreasing slot as well as the
-declared slot. Agreement of those slots for every possible converted
-application is not established here.
+declared slot. [`fix_actual_retained`](../pcuic/theories/Conversion/PCUICRuntimeSpine.v)
+derives retention at the application node from the checked block and
+ordinary typing. It follows the product telescope through conversion and
+substitution of preceding arguments.
 
 The [20 examples](../pcuic/theories/Conversion/PCUICGradedReductionTests.v)
 include a closed, typed zeta-then-beta trace and an application of the
@@ -308,10 +393,13 @@ The set-model consistency corollaries do not need these comparison hypotheses.
   them requires usage evidence for their values. The global telescope
   checks provide such evidence for constructor and branch substitution.
   Weak-head preservation requires the corresponding local check.
-* Outside the closed core, preservation still requires accepted traces.
-  General subject reduction, runtime erasure simulation, an extracted checker and
-  end-to-end checker equivalence remain open. The original annotation erasure used
-  by conversion has a different purpose from erasing zero arguments.
+* The two closed safety theorems have different domains. The recursive
+  theorem restricts the assigned result type. The core theorem restricts
+  the syntax. Other preservation results require accepted traces.
+  General subject reduction under arbitrary reductions, an extracted
+  graded checker and end-to-end checker equivalence remain open. The
+  annotation erasure used by conversion has a different purpose from
+  runtime erasure of zero arguments.
 * Other packages still contain binder and constant literals that lack
   the new multiplicity fields. Only the guard-checking and set-model
   dependencies listed below have been ported outside common and PCUIC.
@@ -455,12 +543,66 @@ Print Assumptions CoreTests.source_safe.
 Print Assumptions CoreTests.source_converges.
 Print Assumptions CoreTests.discard_typed.
 Print Assumptions CoreTests.discard_safe.
+From MetaRocq.PCUIC Require Import
+  PCUICRuntimeErasure PCUICRuntimeGlobals PCUICRuntimeCases
+  PCUICRuntimeMachine PCUICRuntimeFix PCUICRuntimeSpine
+  PCUICRuntimeObservation PCUICRuntimeCertificate PCUICRuntimeValues
+  PCUICRecursiveSafety PCUICRuntimeSimulation PCUICRuntimeSoundness
+  PCUICRecursiveSoundness PCUICRuntimeTests.
+Check erase_parallel.
+Check zero_irrelevance.
+Check observed_safety.
+Check observed_canonicity.
+Check machine_soundness.
+Check machine_convergence.
+Check machine_canonicity.
+Check graded_program_machine_soundness.
+Check resolved_machine_soundness.
+Check machine_zero_input.
+Print Assumptions erase_lift.
+Print Assumptions erase_instance.
+Print Assumptions erase_parallel.
+Print Assumptions zero_irrelevance.
+Print Assumptions compile_context_subst.
+Print Assumptions compiled_constant.
+Print Assumptions erase_iota.
+Print Assumptions erase_projection.
+Print Assumptions erase_unfold_fix.
+Print Assumptions erase_unfold_cofix.
+Print Assumptions fix_actual_retained.
+Print Assumptions observe_guard.
+Print Assumptions read_certificate.
+Print Assumptions observed_reduction.
+Print Assumptions classify_certificate.
+Print Assumptions observed_progress.
+Print Assumptions observed_preservation.
+Print Assumptions observed_safety.
+Print Assumptions observed_canonicity.
+Print Assumptions code_step_exact.
+Print Assumptions run_code_exact.
+Print Assumptions runtime_soundness.
+Print Assumptions zero_noninterference.
+Print Assumptions simulate_observed_step.
+Print Assumptions machine_reflection.
+Print Assumptions machine_trace.
+Print Assumptions machine_soundness.
+Print Assumptions machine_convergence.
+Print Assumptions machine_canonicity.
+Print Assumptions graded_program_machine_soundness.
+Print Assumptions resolved_machine_soundness.
+Print Assumptions machine_zero_input.
+Print Assumptions MachineTests.checked_run.
+From MetaRocq.PCUIC Require Import PCUICRuntimeNoninterference.
+Check constructor_noninterference.
+Print Assumptions erase_same_inputs.
+Print Assumptions result_noninterference.
+Print Assumptions constructor_noninterference.
 ```
 
-On this build the 87 assumption queries above reported only Rocq's
+On this build the 123 assumption queries above reported only Rocq's
 primitive integer, string and float modules and their specifications.
 The type signatures still contain the explicit hypotheses described above.
-An additional kernel recheck of the twenty new modules can be run from
+An additional kernel recheck of the 35 new modules can be run from
 `pcuic/` after the build. The `-norec` options use already compiled
 dependencies without recursively rechecking them.
 
@@ -485,5 +627,20 @@ rocq check -silent $(grep '^-R' _RocqProject) \
   -norec MetaRocq.PCUIC.Conversion.PCUICGradedSafety \
   -norec MetaRocq.PCUIC.Conversion.PCUICGradedEval \
   -norec MetaRocq.PCUIC.Conversion.PCUICGradedSafetyTests \
+  -norec MetaRocq.PCUIC.Conversion.PCUICRuntimeErasure \
+  -norec MetaRocq.PCUIC.Conversion.PCUICRuntimeGlobals \
+  -norec MetaRocq.PCUIC.Conversion.PCUICRuntimeCases \
+  -norec MetaRocq.PCUIC.Conversion.PCUICRuntimeMachine \
+  -norec MetaRocq.PCUIC.Conversion.PCUICRuntimeFix \
+  -norec MetaRocq.PCUIC.Conversion.PCUICRuntimeSpine \
+  -norec MetaRocq.PCUIC.Conversion.PCUICRuntimeObservation \
+  -norec MetaRocq.PCUIC.Conversion.PCUICRuntimeCertificate \
+  -norec MetaRocq.PCUIC.Conversion.PCUICRuntimeValues \
+  -norec MetaRocq.PCUIC.Conversion.PCUICRecursiveSafety \
+  -norec MetaRocq.PCUIC.Conversion.PCUICRuntimeSimulation \
+  -norec MetaRocq.PCUIC.Conversion.PCUICRuntimeSoundness \
+  -norec MetaRocq.PCUIC.Conversion.PCUICRecursiveSoundness \
+  -norec MetaRocq.PCUIC.Conversion.PCUICRuntimeNoninterference \
+  -norec MetaRocq.PCUIC.Conversion.PCUICRuntimeTests \
   -norec MetaRocq.PCUIC.Conversion.PCUICUsageReduction
 ```
