@@ -45,6 +45,7 @@ def check(case):
                     label, 'raw replay', replay.stdout, replay.stderr)
         assert answers[0] == answers[1], (label, 'checked output differs')
     print(f'PASS Rocq incremental {label}: {verdict}', flush=True)
+    return answers[0]
 
 
 with tempfile.TemporaryDirectory(prefix='rocq-incremental-corpus-') as directory:
@@ -57,6 +58,18 @@ with tempfile.TemporaryDirectory(prefix='rocq-incremental-corpus-') as directory
         # The generator currently emits one sort mode per fixture.
         code = {'ACCEPT': 0, 'REJECT': 1, 'PARSE ERROR': 2}[verdict]
         cases.append((name, (corpus / (name + '.ndjson')).read_bytes(), flags, code, verdict))
+
+    # Batch and incremental checking could agree while both lose a field.
+    # Inspect the constant itself independently of its internal binders.
+    graded = [json.loads(line) for line in (corpus / 'graded_nat.ndjson').read_bytes().splitlines()]
+    grades = ('zero', 'many')
+    for grade in grades:
+        graded[-1]['rconst']['mult'] = grade
+        output = check((f'constant grade {grade}', encode(graded), ('--sprop',), 0, 'ACCEPT'))
+        constant = json.loads(output.splitlines()[-1])['rconst']
+        assert constant.get('mult', 'many') == grade, constant
+    graded[-1]['rconst']['mult'] = 'unknown'
+    cases.append(('unknown constant grade', encode(graded), ('--sprop',), 2, 'PARSE ERROR'))
 
     base = (corpus / 'add.ndjson').read_bytes()
     rows = [json.loads(line) for line in base.splitlines()]
@@ -88,4 +101,4 @@ with tempfile.TemporaryDirectory(prefix='rocq-incremental-corpus-') as directory
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
         for result in pool.map(check, cases):
             pass
-print(f'PASS Rocq incremental pipeline ({len(cases)} cases, exact outputs and accepted raw replay)')
+print(f'PASS Rocq incremental pipeline ({len(cases) + len(grades)} cases, exact outputs and accepted raw replay)')
