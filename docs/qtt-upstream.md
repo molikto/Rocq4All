@@ -160,7 +160,7 @@ an unknown grade. The
 [context evidence](../pipeline/context_evidence.ml) and
 [weak-head result](../pipeline/whnf_memo.ml) caches include multiplicity
 when matching declarations. These OCaml optimizations are outside the
-Rocq proof. The command-line checker still implements static checking.
+Rocq proof. The default command-line mode implements static checking.
 
 [Direct identity tests](../safechecker/theories/template-typechecker/TemplateDirectUsageTests.v)
 pin down the difference using a type variable in a well-formed context.
@@ -190,6 +190,76 @@ with tempfile.NamedTemporaryFile(mode="w") as example:
     example.flush()
     for flags in ([], ["--incremental"]):
         subprocess.run(["pipeline/checker.exe", "--sprop", *flags, example.name], check=True)
+```
+
+## Raw runtime checking
+
+Run `pipeline/checker.exe --runtime INPUT.ndjson` on a rocq4all export.
+The checker validates the declarations in dependency order and treats
+the **last declaration** as the program entry. It checks a reference to
+that constant with an empty universe instance. A zero-grade constant or
+an axiom can appear earlier, but neither can serve as a runtime entry.
+The command checks the program without executing it. Use `--prop` for
+Prop instead of the default SProp. This mode takes no output path.
+
+* [Raw term inference](../safechecker/theories/template-typechecker/TemplateDirectGraded.v)
+  reuses the direct checker's certificate, sort checking, dependent
+  substitution, head exposure and conversion. It receives a raw term and
+  context. It never asks for the input's PCUIC typing derivation.
+  `direct_local_grade` recovers the grade of a well-formed local declaration
+  after translation drops its sort. `runtime_apply_correct` reads the slot
+  from the exposed product and substitutes the argument into the codomain
+  in both modes. A static slot uses the original cumulative checker.
+  A retained slot requires runtime inference and conversion without inserting
+  a potentially unsupported arity lift.
+* [Environment checking](../safechecker/theories/template-typechecker/TemplateDirectGradedEnv.v)
+  reconstructs one annotated declaration for both typing and usage.
+  `direct_graded_environment_correct` derives `graded_wf`, including
+  `check_globals`, from accepted raw declarations. The proof extends
+  earlier usage results using `graded_wf_add`. The closed program
+  theorem `check_template_graded_program_sound` does not take a separate
+  proof that the input satisfies the global usage policy.
+* [The export entry point](../safechecker/theories/pipeline/TemplateGradedExportPipeline.v)
+  proves `run_graded_main_total` and `run_graded_main_sound`. With the
+  original `direct_environment_certificate`, acceptance gives a successful
+  parse and a squashed witness. Its PCUIC environment, program and type
+  translate to the parsed declarations, selected entry and inferred type.
+  The witness satisfies `graded_program` and, if its result type is
+  observable, `machine_safe` at every fuel budget. The checker does not
+  decide observability or return the inferred type. The annotated witness lives in the proof.
+  The OCaml shell and extraction remain trusted.
+* [The kernel theorems](../safechecker/theories/pipeline/TemplateGradedKernel.v)
+  `graded_kernel_sound` and `graded_kernel_total` use the production
+  positivity criterion and keep the chosen checker flags fixed. They assume
+  `GuardCheckerCorrect` and the same `direct_kernel_assumptions` as the
+  direct checker, covering injectivity, normalization and comparison
+  for every well-formed environment. This fragment requires no external
+  validator for recursion or inductive declarations.
+
+The raw path currently checks ordinary constants. Runtime terms include
+variables, sorts, products, lambdas, lets, constants and flattened
+application spines. A runtime lambda body and function position must
+pass runtime checking even when the result could be a proof in SProp.
+This is a sufficient check. Rejection may also mean unsupported syntax.
+Inductive blocks, recursive declarations, cases, projections, quotient
+registrations, registered primitives and Lean imports are outside this entry point. For example,
+the earlier `graded_nat` fixture contains an inductive block and should
+only be used to illustrate the static path. Contextual metavariables
+still require resolution before this final program check.
+
+The [Rocq tests](../safechecker/theories/template-typechecker/TemplateDirectUsageTests.v)
+exercise grade-sensitive identity, application and let checking with the
+same direct certificate. The [extracted tests](../pipeline/test_graded_runtime.py)
+construct closed exports with and without runtime access. The two fixtures
+below differ only in the grade of the inner lambda. Both pass static
+checking. The outer parameter has grade zero, so passing it to an erased
+slot succeeds and passing it to a retained slot fails. Run these commands
+from the repository root after building the pipeline.
+
+```sh
+python3 pipeline/test_graded_runtime.py ./pipeline/checker.exe
+pipeline/checker.exe --runtime pipeline/fixtures/qtt/erased_argument.ndjson    # ACCEPT
+pipeline/checker.exe --runtime pipeline/fixtures/qtt/retained_argument.ndjson  # REJECT (exit 1)
 ```
 
 ## Runtime soundness
@@ -553,14 +623,13 @@ The set-model consistency corollaries do not need these comparison hypotheses.
 * The two closed safety theorems have different domains. The recursive
   theorem restricts the assigned result type. The core theorem restricts
   the syntax. Other preservation results require accepted traces.
-  General subject reduction under arbitrary reductions, an extracted
-  graded checker and end-to-end checker equivalence remain open. The
+  General subject reduction under arbitrary reductions and full
+  checker equivalence remain open. The
   annotation erasure used by conversion has a different purpose from
   runtime erasure of zero arguments.
-* The typed usage checks still require PCUIC derivations. The raw
-  checker enforces grade agreement in conversion, but acceptance alone
-  does not exclude computational use of a zero variable. Connecting raw
-  inference to usage checking and extraction remains open. The set-model
+* The typed usage checks still require PCUIC derivations. The default
+  static checker enforces grade agreement in conversion. Use the separate
+  `--runtime` path for usage checking in the supported fragment. The set-model
   build below excludes the historical `Legacy` tree and its test suites.
 
 ## Reproduce
@@ -585,14 +654,28 @@ make -C setmodel Makefile.rocq
 ```
 
 These are normal `.vo` targets with proof checking enabled. They cover
-the full Template and export builds, all 500 safechecker modules and
+the full Template and export builds, all 504 safechecker modules and
 114 current set-model modules, including `CheckerConsistency`, `Assumptions` and
 `SetModelInstantiation`. The pipeline suite runs its optional external
 Lean reader test only if a separate `lean4export` checkout is available.
-That test was skipped here. The pipeline suite passed. All 449 streaming
+That test was skipped here. The full suite passed before the addition of
+`--runtime`. With the rebuilt executable, the runtime tests passed for
+19 exports and four conflicting options. All 449 streaming
 cases matched the reference verdict, diagnostics and output. All 130
 Rocq cases passed the batch and incremental checks, including exact
 output agreement and replay of accepted outputs.
+
+The five runtime modules also passed independent kernel checking.
+
+```sh
+cd safechecker
+rocq check -silent $(grep '^-R' _RocqProject) \
+  -norec MetaRocq.SafeChecker.TemplateDirectGraded \
+  -norec MetaRocq.SafeChecker.TemplateDirectUsageTests \
+  -norec MetaRocq.SafeChecker.TemplateDirectGradedEnv \
+  -norec MetaRocq.SafeChecker.TemplateGradedExportPipeline \
+  -norec MetaRocq.SafeChecker.TemplateGradedKernel
+```
 
 Additional `rocq check -norec` runs passed for the 24 typed-checker
 modules, the 11 modules in the Template cumulativity group through
@@ -875,4 +958,14 @@ Print Assumptions infer_template_direct_guarded_complete.
 Print Assumptions check_template_direct_environment_sound.
 Print Assumptions check_template_direct_environment_complete.
 Print Assumptions TemplateLNKernelConversion.run_cached_sorted_cumul_exact_from_typed_oracle_accessibility.
+
+From MetaRocq.SafeChecker Require Import TemplateDirectGraded
+  TemplateDirectGradedEnv TemplateGradedExportPipeline TemplateGradedKernel.
+Print Assumptions infer_template_direct_runtime_sound.
+Print Assumptions infer_template_direct_runtime_machine_sound.
+Print Assumptions check_template_graded_program_sound.
+Print Assumptions run_graded_main_sound.
+Print Assumptions run_graded_main_total.
+Print Assumptions graded_kernel_sound.
+Print Assumptions graded_kernel_total.
 ```
