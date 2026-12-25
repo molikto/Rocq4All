@@ -41,6 +41,21 @@ Fixpoint direct_retained_slot (i : nat) (A : T.term) {struct A} :=
 
 Definition retains_slots raw A := forall i,
   direct_retained_slot i raw = true -> retained_slot i A = true.
+Definition direct_rec_grade (d : TB.def T.term) := direct_grade d.(TB.dname).
+
+Definition direct_rec_guards (ds : TB.mfixpoint T.term) :=
+  forallb (fun d => at_grade (direct_rec_grade d)
+    (direct_retained_slot d.(TB.rarg) d.(TB.dtype))) ds.
+
+Definition direct_rec_allowed (is_cofix : bool) ds n :=
+  available (map direct_rec_grade ds) n && (is_cofix || direct_rec_guards ds).
+
+Definition direct_graded_recursive declarations universes
+    `{backend : template_split_driver declarations universes} guard Γ is_cofix inputs n :=
+  if direct_rec_allowed is_cofix (direct_recursive_definitions inputs) n
+  then direct_recursive declarations universes guard Γ is_cofix inputs n
+  else p_ret None.
+
 
 Section Correctness.
 Context {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
@@ -146,4 +161,139 @@ Proof.
         rw rel. apply hasdef_ret.
     + exists None. split; [now apply direct_bind_none|exact I].
 Qed.
+
+Lemma graded_recursive_bodies_correct Γ Ξ inputs ds
+    (wfΞ : wf_local Σ (Γ ,,, Ξ))
+    (same : All2 direct_recursive_signature (direct_recursive_definitions inputs) ds)
+    (types : All (on_def_type (lift_typing1 (typing Σ)) Γ) ds)
+    (slots : All recursive_slots ds)
+    (correct : All (fun i => direct_check_at (Σ := Σ) (Γ ,,, Ξ)
+      (direct_grade i.1.(TB.dname))
+      i.1.(TemplateBasicAst.dbody) (i.2.2 (trans_local (Γ ,,, Ξ)))) inputs) :
+  exists result, direct_recursive_bodies declarations universes (trans_local Γ) (trans_local Ξ) inputs ↦ result /\
+    match result with
+    | None => True
+    | Some _ => ∥ ∑ out, ProofProduct
+        (map template_erased_definition out = direct_recursive_definitions inputs)
+        (All2 recursive_signature ds out *
+          (All (on_def_type (lift_typing1 (typing Σ)) Γ) out *
+           All (on_def_body (lift_typing1 (typing Σ)) Ξ Γ) out) *
+          All recursive_slots out *
+          (forallb (fun d => usage Σ (context_grades (Γ ,,, Ξ)) (rec_grade d) d.(dbody)) out = true)) ∥
+    end.
+Proof.
+  induction inputs as [|[raw [inferred body]] rest ih] in ds, same, types, slots, correct |- *.
+  - depelim same. exists (Some tt). split; [apply hasdef_ret|].
+    apply sq. exists []. split; [reflexivity|]. repeat split; constructor.
+  - depelim same. depelim types. depelim correct. depelim slots.
+    destruct d as [[names [erased argument]]].
+    pose proof (sorted := recursive_lifted_type wfΣ wfΞ o).
+    destruct (d0 _ _ sorted)
+      as [result [computed sound]].
+    cbn [direct_recursive_bodies].
+    assert (ctx : trans_local (Γ ,,, Ξ) = trans_local Ξ ++ trans_local Γ).
+    { apply map_app. }
+    rw ctx trans_lift in computed. rw trans_local_length erased.
+    destruct result as [accepted|].
+    + destruct (ih _ same types slots correct) as [result [executed spec]].
+      exists result. split; [eapply direct_bind_some; eassumption|].
+      destruct result; [|exact I]. destruct sound as [[b [[typed used] erasedb]]].
+      destruct spec as [[out [erasedout [[[sameTypes [outTypes outBodies]] outSlots] outUsage]]]].
+      apply sq. exists ({| dname := y.(dname); dtype := y.(dtype); dsort := y.(dsort);
+        dbody := b; rarg := y.(rarg) |} :: out).
+      split.
+      * cbn [map direct_recursive_definitions]. rw erasedout.
+        f_equal. unfold template_erased_definition. destruct raw; cbn in *.
+        now rw -names -erased -argument erasedb.
+      * split; [split; [split|constructor; assumption]|].
+        -- constructor; [apply box; repeat split; reflexivity|exact sameTypes].
+        -- split; constructor; try assumption.
+           exact (recovered_body sorted (recursive_declaration_relevance o) typed).
+        -- cbn [forallb]. apply andb_true_iff. split; [|exact outUsage].
+           cbn [fst] in used. rw names (direct_grade_spec _ _ (recursive_declaration_relevance o)) in used.
+           exact used.
+    + exists None. split; [now apply direct_bind_none|exact I].
+Qed.
+
+Lemma direct_rec_grades_sound Γ ds
+    (types : All (on_def_type (lift_typing1 (typing Σ)) Γ) ds) :
+    map direct_rec_grade (map template_erased_definition ds) = rec_grades ds.
+Proof.
+  induction types as [|d ds ok tail ih]; [reflexivity|].
+  cbn [map]. rw ih. unfold rec_grades. cbn [map]. f_equal. exact (direct_grade_spec _ _ (recursive_declaration_relevance ok)).
+Qed.
+
+Lemma direct_rec_guards_sound Γ ds
+    (types : All (on_def_type (lift_typing1 (typing Σ)) Γ) ds)
+    (slots : All recursive_slots ds) :
+    direct_rec_guards (map template_erased_definition ds) = true -> rec_guards ds = true.
+Proof.
+  induction types as [|d ds ok tail ih] in slots |- *; [reflexivity|].
+  depelim slots. unfold direct_rec_guards, rec_guards. cbn [forallb map].
+  move/andP=> [hd rest]. apply andb_true_iff. split; [|now apply ih].
+  change (at_grade (direct_grade d.(dname))
+    (direct_retained_slot d.(rarg) (trans d.(dtype))) = true) in hd.
+  rw (direct_grade_spec _ _ (recursive_declaration_relevance ok)) in hd.
+  unfold rec_grade. destruct (runtime_grade d.(dname) d.(dsort)); [reflexivity|].
+  apply r. exact hd.
+Qed.
+
+Theorem direct_graded_recursive_correct Γ is_cofix inputs n
+    (wfΓ : wf_local Σ Γ)
+    (types_correct : All (fun i : direct_recursive_input =>
+      i.2.1 tt = infer i.1.(TB.dtype) (trans_local Γ)) inputs)
+    (bodies_correct : forall Ξ, wf_local Σ (Γ ,,, Ξ) ->
+      All (fun i => direct_check_at (Σ := Σ) (Γ ,,, Ξ) (direct_grade i.1.(TB.dname))
+        i.1.(TB.dbody) (i.2.2 (trans_local (Γ ,,, Ξ)))) inputs) :
+  direct_runtime_correct (Σ := Σ) Γ
+    (if is_cofix then Ast.tCoFix (direct_recursive_definitions inputs) n
+     else Ast.tFix (direct_recursive_definitions inputs) n)
+    (direct_graded_recursive declarations universes guard (trans_local Γ) is_cofix inputs n).
+Proof.
+  unfold direct_graded_recursive.
+  destruct (direct_rec_allowed is_cofix (direct_recursive_definitions inputs) n) eqn:allowed;
+    [|exists None; split; [apply hasdef_ret|exact I]].
+  unfold direct_recursive.
+  destruct (graded_recursive_types_correct _ _ wfΓ types_correct) as [[accepted|] [computed sound]].
+  - destruct sound as [[ds [[same types] slots]]].
+    pose proof (wfΞ := recursive_context_certificate wfΣ Γ ds types wfΓ).
+    pose proof (ctx := direct_recursive_context _ _ same). rw ctx.
+    destruct (graded_recursive_bodies_correct _ _ _ _ wfΞ same types slots (bodies_correct _ wfΞ))
+      as [[checked|] [executed spec]].
+    + destruct spec as [[out [erased [[[signature [outTypes outBodies]] outSlots] outUsage]]]].
+      assert (body_types : All (on_def_body (lift_typing1 (typing Σ)) (fix_context out) Γ) out).
+      { now rw -(recursive_signature_context _ _ signature). }
+      destruct (guard is_cofix (trans_local Γ) (direct_recursive_definitions inputs)) eqn:guarded.
+      * exists (option_map TemplateBasicAst.dtype (nth_error (direct_recursive_definitions inputs) n)).
+        split.
+        -- eapply direct_bind_some; [exact computed|].
+           eapply direct_bind_some; [exact executed|]. try rw guarded; apply hasdef_ret.
+        -- rw -erased nth_error_map.
+           destruct (nth_error out n) as [d|] eqn:selected; [|exact I]. cbn [option_map].
+           rw -erased in guarded.
+           pose proof (valid := guard_sound is_cofix Γ out wfΓ outTypes body_types guarded).
+           rw (recursive_signature_context _ _ signature) in outUsage.
+           rw grades_app grades_fix_context in outUsage.
+           unfold direct_rec_allowed in allowed. rw -erased (direct_rec_grades_sound Γ _ outTypes) in allowed.
+           move/andP: allowed=> [available_d guards].
+           unfold available, rec_grades in available_d. rw nth_error_map selected in available_d.
+           assert (kept : rec_grade d = MMany).
+           { cbn [option_map] in available_d. destruct (rec_grade d); [discriminate|reflexivity]. }
+           destruct is_cofix.
+           ++ destruct valid as [guarded' wellformed].
+              apply sq. exists (tCoFix out n), d.(dtype). split; [split|reflexivity]; [|reflexivity].
+              eapply graded_cofix; eauto.
+           ++ destruct valid as [guarded' [wellformed [obligations]]].
+              apply sq. exists (tFix out n), d.(dtype). split; [split|reflexivity]; [|reflexivity].
+              eapply graded_fix; first [eassumption|solve [eauto]|idtac].
+              intro. split; [exact kept|]. split; [|exact outUsage].
+              exact (direct_rec_guards_sound Γ _ outTypes outSlots guards).
+      * exists None. split; [|exact I].
+        eapply direct_bind_some; [exact computed|].
+        eapply direct_bind_some; [exact executed|]. try rw guarded; apply hasdef_ret.
+    + exists None. split; [|exact I]. eapply direct_bind_some; [exact computed|].
+      now apply direct_bind_none.
+  - exists None. split; [now apply direct_bind_none|exact I].
+Qed.
+
 End Correctness.
