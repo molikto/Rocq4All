@@ -279,6 +279,7 @@ theories/template-typechecker/TemplateDirectGradedAgreement.v
 theories/template-typechecker/TemplateDirectGradedDataComplete.v
 theories/template-typechecker/TemplateDirectGradedComplete.v
 theories/template-typechecker/TemplateDirectGradedGuarded.v
+theories/template-typechecker/TemplateDirectGradedCompleteTests.v
 theories/template-typechecker/TemplateDirectGradedBlock.v
 theories/template-typechecker/TemplateDirectGradedEnv.v
 theories/template-typechecker/TemplateDirectUsageTests.v
