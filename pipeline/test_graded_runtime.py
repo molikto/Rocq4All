@@ -165,6 +165,22 @@ def main(checker, corpus=None):
             check(data, "ACCEPT")
             check(data, outcome, "--runtime")
 
+        # A static axiom can inhabit an empty data type. No runtime
+        # program may return that axiom. The empty declaration itself is
+        # valid, as witnessed by the independent identity entry below.
+        data = with_field_grade(fixtures / "erased_axiom.ndjson", "zero")
+        member = next(row["rinductive"]["bodies"][0] for row in data if "rinductive" in row)
+        member["ctors"] = []
+        data = [row for row in data if row.get("ie") not in (9, 10)]
+        entry = data.pop()["rconst"]
+        entry["body"] = 8
+        check(data + [{"rconst": entry}], "ACCEPT")
+        check(data + [{"rconst": entry}], "REJECT", "--runtime")
+        identity = data + [{"ie": 9, **binder("forallE", 7, 7, None)},
+                           {"ie": 10, **binder("lam", 7, 0, None)},
+                           {"rconst": {**entry, "type": 9, "body": 10}}]
+        check(identity, "ACCEPT", "--runtime")
+
         # pack : (0 A : Type) -> A -> Box A. The second argument's
         # type depends on the first even though the first is erased.
         data = [json.loads(line) for line in
