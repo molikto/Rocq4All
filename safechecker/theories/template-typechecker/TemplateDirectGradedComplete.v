@@ -23,7 +23,8 @@ From MetaRocq.PCUIC Require Import PCUICAnnotatedTypingUnique PCUICArityRaise
 From MetaRocq.SafeChecker Require Import TemplateDirectGradedProof TemplateDirectGraded
   TemplateDirectGradedAgreement TemplateDirectGradedLeaves TemplateCheckCompleteness TemplateRecovery.
 From Stdlib Require Import Lia.
-From MetaRocq.PCUIC Require Import PCUICSubstitution PCUICFixArgumentRelevance.
+From MetaRocq.PCUIC Require Import PCUICSubstitution PCUICFixArgumentRelevance PCUICCtxInst PCUICInduction.
+From MetaRocq.SafeChecker Require Import TemplateDirectGradedDataComplete.
 Import ComputationalSoundness.
 
 Section Runtime.
@@ -65,6 +66,7 @@ Fixpoint runtime_fragment (t : term) : bool :=
   match t with
   | tRel _ | tConst _ _ | tSort _ => true
   | tProd _ _ _ _ _ => supported t
+  | tInd _ _ args => forallb (fun t => supported t) args
   | tUp _ _ A => runtime_fragment A
   | tLambda _ _ sb A _ b =>
     negb (Sort.is_sprop sb) && supported A && runtime_fragment b
@@ -318,6 +320,36 @@ Proof.
     ws le (chain_nil _ _ _) (raise_chain_right Σ raised (typing_unique wfΣ _ _ _ _ tx st))).
 Qed.
 
+Definition check_input Γ x := (input (trans_local Γ) x).2.
+
+Lemma static_slots Γ Δ args (typed : ctx_inst (typing Σ) Γ args Δ)
+    (ok : forallb (fun t => supported t) args = true) :
+  slots_ready (Σ := Σ) Γ (check_input Γ) (argument_grades MZero Δ) args.
+Proof.
+  induction typed as [|na s A a args Δ ha tail ih|na s b A args Δ tail ih].
+  - exact I.
+  - cbn [forallb] in ok. apply Bool.andb_true_iff in ok as [head rest].
+    split.
+    + exact (static_argument ha head).
+    + rw grades_subst_telescope in ih. now apply ih.
+  - rw grades_subst_telescope in ih. now apply ih.
+Qed.
+
+Lemma prefix_inductive {Γ ind inst args A}
+    (typed : Σ ⨾ Γ ⊢ tInd ind inst args : A)
+    (ok : forallb (fun t => supported t) args = true) :
+  prefix_ready Γ (tInd ind inst args).
+Proof.
+  destruct (inversion_tInd typed) as [md [id [hw [decl [consistent spine]]]]].
+  pose proof (tind := type_Ind Σ Γ ind inst args md id hw decl consistent spine).
+  pose proof (run := graded_inductive_complete wfΣ translated instances
+    settings.(direct_complete_instances) Γ (check_input Γ) ind inst md id args hw decl
+    consistent spine (static_slots _ _ _ spine ok)).
+  destruct (annotated_typing_boundary (wfΣ := wfΣ) tind) as [s sorted].
+  eexists _, _, s. split; [exact (sq ((tind, sorted), raise_refl Σ Γ _))|].
+  destruct args; exact run.
+Qed.
+
 Lemma fragment_prefix_complete {Γ t A} (ht : graded_typing Σ Γ MMany t A)
     (ok : runtime_fragment t = true) : prefix_ready Γ t.
 Proof.
@@ -354,6 +386,7 @@ Proof.
     + exact (static_argument ha argok).
     + apply Bool.andb_true_iff in argok as [data argok].
       exact (retained_argument_complete ha data (prefix_finish (IHt4 _ _ (ha, ua) argok))).
+  - exact (prefix_inductive ht.1 ok).
 Qed.
 
 Theorem runtime_fragment_complete {Γ t A} (ht : graded_typing Σ Γ MMany t A)
