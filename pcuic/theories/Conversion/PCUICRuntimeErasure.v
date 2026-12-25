@@ -124,12 +124,15 @@ Proof.
   - intros e. apply ih. now injection e.
 Qed.
 
-(** Substitution erases only the entries allowed to be read by the body.
-    No condition on the terms substituted into zero slots is needed. *)
-Lemma erase_parallel δ ts (len : #|δ| = #|ts|) :
+(** The target substitution can use any representation at zero slots.
+    This covers both masked argument vectors and PCUIC's recursive
+    substitution, which generates a reference for every sibling. *)
+Lemma erase_parallel_with δ ts (vs : list term)
+    (len : #|δ| = #|ts|) (size : #|vs| = #|ts|)
+    (agree : forall i, available δ i = true ->
+      nth_error vs i = option_map erase_runtime (nth_error ts i)) :
   forall t pre γ, runtime_usage Σ t (pre ++ δ ++ γ) = true ->
-    erase_runtime (subst ts #|pre| t) =
-    subst (erased_args δ ts) #|pre| (erase_runtime t).
+    erase_runtime (subst ts #|pre| t) = subst vs #|pre| (erase_runtime t).
 Proof.
   fix IH 1. destruct t; intros pre γ;
     cbn [subst erase_runtime runtime_usage runtime_usage_in no_evars]; try discriminate; try reflexivity.
@@ -137,12 +140,12 @@ Proof.
     unfold available. rewrite List.nth_error_app2 by lia.
     destruct (Nat.lt_ge_cases (n - #|pre|) #|δ|) as [lt|ge].
     + rewrite List.nth_error_app1 by lia. intro a.
-      rewrite (erased_args_nth δ ts _ len a), (erased_args_length _ _ len).
+      rewrite (agree _ a), size.
       destruct (nth_error ts (n - #|pre|)); [apply erase_lift|reflexivity].
     + rewrite (proj2 (List.nth_error_None ts (n - #|pre|)) ltac:(lia) : nth_error ts (n - #|pre|) = None).
-      rewrite (proj2 (List.nth_error_None (erased_args δ ts) (n - #|pre|)) ltac:(rewrite erased_args_length by auto; lia) :
-        nth_error (erased_args δ ts) (n - #|pre|) = None).
-      rewrite erased_args_length by auto. reflexivity.
+      rewrite (proj2 (List.nth_error_None vs (n - #|pre|)) ltac:(lia) :
+        nth_error vs (n - #|pre|) = None).
+      rewrite size. reflexivity.
   - destruct (Sort.is_sprop sB); [reflexivity|]. intro h.
     cbn [subst]. f_equal. exact (IH _ (runtime_grade na sA :: pre) γ h).
   - rewrite Bool.andb_true_iff. intros [arg body]. cbn [subst]. f_equal.
@@ -197,6 +200,15 @@ Proof.
     destruct (runtime_grade (dname d) (dsort d)); [reflexivity|].
     pose proof (IH d.(dbody) (Δ ++ pre) γ) as hb.
     rewrite List.length_app, <- List.app_assoc in hb. now rewrite (hb use).
+Qed.
+
+Lemma erase_parallel δ ts (len : #|δ| = #|ts|) :
+  forall t pre γ, runtime_usage Σ t (pre ++ δ ++ γ) = true ->
+    erase_runtime (subst ts #|pre| t) =
+    subst (erased_args δ ts) #|pre| (erase_runtime t).
+Proof.
+  apply erase_parallel_with; [exact len|now apply erased_args_length|].
+  intros i. now apply erased_args_nth.
 Qed.
 
 Corollary erase_one ρ b a γ :
