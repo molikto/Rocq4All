@@ -171,3 +171,99 @@ Definition direct_check_at {cf : checker_flags} {gc : GuardChecker} {Σ : global
       | None => True
       | Some _ => ∥ ∑ t, graded_typing Σ Γ σ t A * (trans t = raw) ∥
       end.
+
+Section Correctness.
+Context {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
+  {pst : PositivityStable} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+  {Σ : global_env_ext} (wfΣ : wf Σ)
+  (hInj : DeepTypeCtorInjStatement Σ) (hNorm : TypingCertificates.DeepNormalizationIn Σ)
+  (hComparison : DeclarativeComparisonInjectivity Σ) {declarations}
+  `{signatures : direct_signature_backend declarations}
+  `{backend : template_split_backend declarations (template_universes Σ)}
+  (translated : direct_environment_contract Σ declarations signatures)
+  (conversion : direct_conversion_contract Σ declarations backend).
+Local Abbreviation universes := (template_universes Σ).
+
+(** The same branch body and local declarations must witness both
+    typing and usage, even for branches that are never selected. *)
+Lemma graded_case_branches_correct σ Γ ci md id p rawmd rawid cds (k : nat) inputs
+    (wfΓ : wf_local Σ Γ)
+    (declared : declared_inductive Σ ci.(ci_ind) md id)
+    (side : case_side_conditions (fun Σ Γ => wf_local Σ Γ) typing Σ Γ ci p p.(psort) md id p.(pindices)
+      (case_predicate_context ci.(ci_ind) md id p))
+    (block : trans_minductive_body ci.(ci_ind).(inductive_mind) md = Some rawmd)
+    (body : trans_one_ind_body ci.(ci_ind).(inductive_mind) #|md.(ind_bodies)| #|md.(ind_params)|
+      (Instance.of_level_instance (abstract_instance md.(ind_universes))) id = Some rawid)
+    (returns : Σ ⨾ Γ ,,, case_predicate_context ci.(ci_ind) md id p ⊢ p.(preturn) : tSort p.(psort))
+    (constructors : forall j cd, nth_error cds j = Some cd -> declared_constructor Σ (ci.(ci_ind), Nat.add k j) md id cd)
+    (correct : All (fun i : direct_case_branch => forall Δ, wf_local Σ (Γ ,,, Δ) ->
+      direct_check_at (Σ := Σ) (Γ ,,, Δ) σ i.1.(Ast.bbody) (i.2 (trans_local (Γ ,,, Δ)))) inputs) :
+  exists result,
+    direct_case_branches declarations universes (trans_local Γ) ci rawmd rawid (template_erased_predicate p)
+      (map (trans_constructor_body ci.(ci_ind).(inductive_mind) #|md.(ind_bodies)| #|md.(ind_params)|
+        (Instance.of_level_instance (abstract_instance md.(ind_universes)))) cds) k inputs ↦ result /\
+    match result with
+    | None => True
+    | Some _ => ∥ ∑ brs,
+        (All2i (metadata_branch_condition (Σ := Σ) Γ ci p p.(psort) md id
+          (case_motive (case_predicate_context ci.(ci_ind) md id p) p)) k cds brs *
+         All2 (fun cd br => wf_branch cd br) cds brs) *
+        (map template_erased_branch brs = map fst inputs) *
+        (forall br, In br brs ->
+          usage Σ (context_grades br.(bcontext) ++ context_grades Γ) σ br.(bbody) = true) ∥
+    end.
+Proof.
+  induction cds as [|cd cds ih] in k, inputs, constructors, correct |- *;
+    destruct inputs as [|[rawbr infer] inputs]; cbn [map direct_case_branches fst snd];
+    try solve [exists None; split; [apply hasdef_ret|exact I]].
+  - exists (Some tt). split; [apply hasdef_ret|]. apply sq. exists []. repeat split; try constructor. intros br [].
+  - depelim correct.
+    destruct (direct_case_names rawbr.(Ast.bcontext)
+      (trans_constructor_body ci.(ci_ind).(inductive_mind) #|md.(ind_bodies)| #|md.(ind_params)|
+        (abstract_instance md.(ind_universes)) cd).(Ast.Env.cstr_args)) eqn:names;
+      [|exists None; split; [apply hasdef_ret|exact I]].
+    destruct (direct_branch_names_certificate ci.(ci_ind) md cd _ names) as [[cache erased_names] shape].
+    pose (br := {| bcontext := map2 set_binder_name rawbr.(Ast.bcontext) (cstr_branch_context ci.(ci_ind) md cd);
+      bbody := tRel 0 |}).
+    pose proof (parameters := template_case_parameters wfΣ declared side).
+    pose proof side as side0. destruct side0 as [_ predicate_shape instance _ predcache _ _ _ _ _ _ _].
+    assert (declared_cd : declared_constructor Σ (ci.(ci_ind), k) md id cd).
+    { replace k with (Nat.add k 0) by lia. apply constructors. reflexivity. }
+    pose proof (wfBranch := recovered_constructor_context_wf wfΣ wfΓ declared_cd instance parameters (br := br) cache).
+    pose proof (sorted := direct_branch_type_sorting wfΣ Γ ci md id p k cd br wfΓ declared_cd
+      predicate_shape instance predcache parameters returns cache wfBranch).
+    pose proof (computed := template_case_branch_application wfΣ declared_cd side block body (br := br) cache).
+    change (forget_types br.(bcontext) = rawbr.(Ast.bcontext)) in erased_names.
+    change (template_branch_application ci rawmd rawid (template_erased_predicate p)
+      (trans_constructor_body ci.(ci_ind).(inductive_mind) #|md.(ind_bodies)| #|md.(ind_params)|
+        (abstract_instance md.(ind_universes)) cd) k (forget_types br.(bcontext)) = Some (trans_local (inst_case_branch_context p br),
+        trans (case_branch_type ci.(ci_ind) md id p br
+          (case_motive (case_predicate_context ci.(ci_ind) md id p) p) k cd).2)) in computed.
+    rw erased_names -(case_branch_context_eq (p := p) (br := br) cache) in computed.
+    rw computed. cbn.
+    destruct (d _ wfBranch _ _ sorted) as [[[]|] [checked typed]].
+    + rw /trans_local /app_context !map_app in checked.
+      destruct typed as [[b [[typed use] erased]]].
+      assert (constructors_tail : forall j cd', nth_error cds j = Some cd' ->
+        declared_constructor Σ (ci.(ci_ind), Nat.add (S k) j) md id cd').
+      { intros j cd' found. replace (Nat.add (S k) j) with (Nat.add k (S j)) by lia. exact (constructors (S j) cd' found). }
+      destruct (ih (S k) inputs constructors_tail correct) as [result [tail tail_spec]].
+      exists result. split.
+      * eapply direct_bind_some; [exact checked|exact tail].
+      * destruct result; [|exact I]. destruct tail_spec as [[brs [[[conditions shapes] erased_brs] used_brs]]].
+        apply sq. exists ({| bcontext := br.(bcontext); bbody := b |} :: brs).
+        split; [split; [split|]|].
+        -- constructor; [split; [exact cache|split; [exact wfBranch|split; assumption]]|exact conditions].
+        -- constructor; [change (wf_branch_gen cd (forget_types br.(bcontext))); now rw erased_names|exact shapes].
+        -- change ({| Ast.bcontext := forget_types br.(bcontext); Ast.bbody := trans b |} :: map template_erased_branch brs =
+          rawbr :: map fst inputs).
+          rw erased erased_names erased_brs. now destruct rawbr.
+        -- intros br' [<-|member]; [|now apply used_brs].
+           rw grades_app (case_branch_context_eq (p := p) (br := br) cache) in use.
+           unfold inst_case_branch_context, inst_case_context in use.
+           rw grades_subst_context grades_instance in use. exact use.
+    + rw /trans_local /app_context !map_app in checked.
+      exists None. split; [now apply direct_bind_none|exact I].
+Qed.
+
+End Correctness.
