@@ -1032,9 +1032,9 @@ Lemma er_cert_binders X Y : List.length X = List.length Y ->
 Proof.
   unfold cert_binders.
   induction X as [|x X ih] in Y |- *; destruct Y as [|y Y]; try discriminate; [reflexivity|].
-  intros e en. cbn [map combine] in en |- *. injection en as en1 en2.
+  intros e en. cbn [map combine] in en |- *. injection en as en1 mult_eq en2.
   rewrite ih; [|now injection e|exact en2].
-  unfold er_decl, erase_aname. cbn. now rewrite en1.
+  unfold er_decl, erase_aname. cbn. now rewrite en1, mult_eq.
 Qed.
 
 Lemma map_vass_norm_idem (Z : Env.context) : Forall (fun d => plainb (decl_type d) = true) Z ->
@@ -1535,7 +1535,7 @@ Proof.
   pose proof (f_equal (fun t => nth_error (fst (products t)) (List.length (fst (products TY)) - 1)) heY) as hn.
   cbv beta in hn. rewrite !products_erase in hn. cbn [fst] in hn. rewrite !nth_error_map, hdd in hn.
   destruct (nth_error (fst (products TY)) (List.length (fst (products TY)) - 1)) as [dY|] eqn:hdY; [|discriminate hn].
-  injection hn as _ _ hn.
+  injection hn as _ _ _ hn.
   assert (hhY : fst (deapp (decl_type dY)) = tInd (ind (kn (xi_name i) (sort_mask ius))) u).
   { apply er_ind_inv. rewrite <- deapp_erase, hn, deapp_erase, hde. reflexivity. }
   destruct (plain_products TY hpY) as [hpds _].
