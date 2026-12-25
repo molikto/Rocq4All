@@ -33,8 +33,8 @@ Set Default Goal Selector "!".
 Section ProofVariables.
 Context {gc:GuardChecker}.
 Let Σ:global_env_ext:=empty_ext {|universes:=ContextSet.empty;declarations:=[];retroknowledge:=Retroknowledge.empty|}.
-Definition proof_type_name:aname:={|binder_name:=nAnon;binder_relevance:=Relevant|}.
-Definition proof_value_name:aname:={|binder_name:=nAnon;binder_relevance:=Irrelevant|}.
+Definition proof_type_name:aname:={|binder_name:=nAnon;binder_relevance := Relevant; binder_mult := MMany |}.
+Definition proof_value_name:aname:={|binder_name:=nAnon;binder_relevance := Irrelevant; binder_mult := MMany |}.
 Definition proof_type_decl:=vass proof_type_name (Sort.super sSProp)(tSort sSProp).
 Definition proof_first_decl:=vass proof_value_name sSProp(tRel 0).
 Definition proof_second_decl:=vass proof_value_name sSProp(tRel 1).
@@ -107,8 +107,8 @@ Module NestedSPropCycle.
 #[local] Instance loop_guard : GuardChecker := {|PCUICGuard.guard:=fun _ _ _ _=>True; PCUICGuard.guard_obligations:=fun _ _=>[]|}.
 #[local] Instance loop_guard_correct : GuardCheckerCorrect.
 Proof. constructor;constructor;intros;try exact I;first [reflexivity|constructor]. Qed.
-Definition cycle_name : aname := {|binder_name:=nAnon;binder_relevance:=Relevant|}.
-Definition cycle_irrelevant_name : aname := {|binder_name:=nAnon;binder_relevance:=Irrelevant|}.
+Definition cycle_name : aname := {|binder_name:=nAnon;binder_relevance := Relevant; binder_mult := MMany |}.
+Definition cycle_irrelevant_name : aname := {|binder_name:=nAnon;binder_relevance := Irrelevant; binder_mult := MMany |}.
 Definition cycle_N : inductive := mkInd (MPfile [],"CycleInput") 0.
 Definition cycle_P : inductive := mkInd (MPfile [],"CycleProof") 0.
 Definition cycle_B := tInd cycle_N [] [].

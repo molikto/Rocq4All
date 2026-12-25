@@ -46,7 +46,7 @@ Definition inductive_test_negative := inductive_test_body [] [inductive_test_cto
 Definition inductive_test_mutual := [
   inductive_test_body [] [inductive_test_ctor 2 0 [Ast.Env.vass declaration_test_name (inductive_test_ref 1)]] [];
   inductive_test_body [] [inductive_test_ctor 2 1 [Ast.Env.vass declaration_test_name (inductive_test_ref 0)]] []].
-Definition inductive_test_field_name := {| binder_name := nNamed "field"; binder_relevance := Relevant |}.
+Definition inductive_test_field_name := {| binder_name := nNamed "field"; binder_relevance := Relevant; binder_mult := MMany |}.
 Definition inductive_test_record := inductive_test_body_sort (Sort.super Sort.sProp) []
   [inductive_test_ctor 1 0 [Ast.Env.vass inductive_test_field_name (Ast.tSort Sort.sProp)]]
   [{| Ast.Env.proj_name := "field"; Ast.Env.proj_relevance := Relevant; Ast.Env.proj_type := Ast.tSort Sort.sProp |}].
@@ -57,7 +57,7 @@ Definition inductive_test_user_constant : Ast.Env.constant_body :=
   {| Ast.Env.cst_type := inductive_test_ref 0;
      Ast.Env.cst_body := Some (Ast.tConstruct (mkInd inductive_test_kn 0) 0 []);
      Ast.Env.cst_universes := Monomorphic_ctx;
-     Ast.Env.cst_relevance := Relevant;
+     Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := MMany;
      Ast.Env.cst_quot := None ; Ast.Env.cst_height := 0; Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false  |}.
 
 Example direct_mutual_rejects_missing_raw_body ds levels constraints sort guard kn signature i body :
@@ -321,7 +321,7 @@ Definition sort_test_named args indices := constructor_test_raw args indices 1.
 Definition sort_test_data := sort_test_named constructor_test_args [].
 Definition sort_test_indexed := sort_test_named constructor_test_args [Ast.tRel 0].
 Definition sort_test_proof := sort_test_named
-  [Ast.Env.vass {| binder_name := nAnon; binder_relevance := Irrelevant |} (Ast.tRel 0)] [].
+  [Ast.Env.vass {| binder_name := nAnon; binder_relevance := Irrelevant; binder_mult := MMany |} (Ast.tRel 0)] [].
 Definition sort_test_let := sort_test_named block_test_let_args [].
 Definition sort_test_run := direct_inductive_sorts UnivConstraintSet.empty.
 Definition sort_test_block := direct_block_sorts heads_box.(inductive_mind) 1 1 [] UnivConstraintSet.empty.

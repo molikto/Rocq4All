@@ -6,9 +6,9 @@ From MetaRocq.SafeChecker Require Import TemplateDirectInductive
 From Stdlib Require Import ssreflect ssrbool.
 Local Open Scope bs_scope.
 
-Definition field_test_type_name := {| binder_name := nNamed "field_type"; binder_relevance := Relevant |}.
-Definition field_test_value_name := {| binder_name := nNamed "field_value"; binder_relevance := Relevant |}.
-Definition field_test_alias_name := {| binder_name := nNamed "alias"; binder_relevance := Relevant |}.
+Definition field_test_type_name := {| binder_name := nNamed "field_type"; binder_relevance := Relevant; binder_mult := MMany |}.
+Definition field_test_value_name := {| binder_name := nNamed "field_value"; binder_relevance := Relevant; binder_mult := MMany |}.
+Definition field_test_alias_name := {| binder_name := nNamed "alias"; binder_relevance := Relevant; binder_mult := MMany |}.
 Definition field_test_type := Ast.tSort Sort.type0.
 Definition field_test_args :=
   [Ast.Env.vass field_test_value_name (Ast.tRel 0); Ast.Env.vass field_test_type_name field_test_type].
