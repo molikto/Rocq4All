@@ -83,6 +83,38 @@ a grade, test the zero-use identity in both modes, rule out raising ω
 to zero, and reject an otherwise valid program when a global definition
 violates its usage contract.
 
+## Template conversion and direct inference
+
+[Template constants](../template/theories/Ast.v) carry `cst_mult`.
+Translation from PCUIC preserves it. Quotation of ordinary Rocq terms
+defaults to ω. The plugin refuses to silently discard a zero binder
+when unquoting into Rocq. The [quotation tests](../template/theories/QuoteTests.v)
+cover these boundaries.
+
+* [Template cumulativity](../safechecker/theories/template-cumulativity-checker/TemplateConversionCumulSound.v)
+  proves soundness of accepted plans for translated, sorted types.
+  [Certified completeness and totality](../safechecker/theories/template-cumulativity-checker/TemplateConversionSplitInferred.v)
+  give a plan for a `Raise` derivation and a defined answer for sorted inputs,
+  respectively. The comparison proofs track the binder keys of the
+  argument telescope through substitution and universe instantiation.
+  Local definitions do not consume an argument.
+* The [direct checker](../safechecker/theories/template-typechecker/TemplateDirectCheck.v)
+  checks relevance and grade before checking a lambda against an exposed
+  product. `direct_check_lambda_grade_mismatch` proves rejection independently
+  of the body and fallback computations. `infer_template_direct_sound`
+  recovers a squashed PCUIC typing whose term and type translate to the
+  input and output.
+* [Guarded inference](../safechecker/theories/template-typechecker/TemplateDirectCheckEliminations.v)
+  allows the upstream `template_adaptation` relation on the input, including
+  cast removal. [Guarded completeness](../safechecker/theories/template-typechecker/TemplateDirectCheckCompleteness.v)
+  starts with a PCUIC typing, runs on its translation and returns the
+  translation of a sorted type that raises to the assigned type.
+
+These theorems retain the upstream certificates, including well-formedness,
+normalization, injectivity, universe checks and the corresponding backend
+contracts. The direct result is **static typing**. A squashed existence
+proof cannot supply executable annotations to the PCUIC usage check.
+
 ## Runtime soundness
 
 The main result is
@@ -448,12 +480,11 @@ The set-model consistency corollaries do not need these comparison hypotheses.
   graded checker and end-to-end checker equivalence remain open. The
   annotation erasure used by conversion has a different purpose from
   runtime erasure of zero arguments.
-* The typed checks require static derivations. The upstream
-  `isconv_template_view_iff` compares retained typed PCUIC sources.
-  Raw Template inference, environment checking and extraction still
-  need porting. In particular Template constant declarations do not yet
-  carry `cst_mult`. Other packages still contain old record literals.
-  The builds below cover specific targets in those packages.
+* The typed usage checks still require PCUIC derivations. The raw
+  checker enforces grade agreement in conversion, but acceptance alone
+  does not exclude computational use of a zero variable. Connecting raw
+  inference to usage checking and extraction remains open. Other packages
+  still contain old record literals. The builds below cover specific targets.
 
 ## Reproduce
 
@@ -466,10 +497,13 @@ eval "$(opam env)"
 make -C utils -j6
 make -C common -j6
 make -C pcuic -j7
-make -C template Makefile.rocq
-make -C template -f Makefile.rocq -j5 translation/PCUICToTemplate.vo
+export OCAMLPATH="$PWD/template:${OCAMLPATH:-}"
+make -C template -j5
 make -C safechecker -j5 pcuic-typechecker
 make -C safechecker -f Makefile.safechecker -j5 \
+  theories/template-cumulativity-checker/TemplateConversionGradeTests.vo \
+  theories/template-typechecker/TemplateDirectCheckCompleteness.vo \
+  theories/template-typechecker/TemplateDirectCheckTests.vo \
   theories/template-cumulativity-checker/PCUICRaiseConversion.vo \
   theories/template-typechecker/PCUICNestedPositivitySyntax.vo \
   theories/template-typechecker/GuardChecker/PCUICStructuralGuardCorrect.vo
@@ -715,4 +749,26 @@ rocq check -silent $(grep '^-R' _RocqProject) \
   -norec MetaRocq.PCUIC.Conversion.PCUICRuntimeNoninterference \
   -norec MetaRocq.PCUIC.Conversion.PCUICRuntimeTests \
   -norec MetaRocq.PCUIC.Conversion.PCUICUsageReduction
+```
+
+For Template I also checked the comparison, split comparison, direct
+inference and direct declaration proofs with `rocq check -norec`.
+The following queries additionally report
+`ProofIrrelevance.proof_irrelevance`. The existing
+[partial computations](../utils/partial/Partial.v) and
+[partial fixpoints](../utils/partial/PFix.v) use that axiom to identify
+proofs of definedness. This is a metatheoretic assumption in Rocq.
+
+```coq
+From MetaRocq.SafeChecker Require Import TemplateConversionCumulSound
+  TemplateConversionSplitInferred TemplateDirectCheck
+  TemplateDirectCheckEliminations TemplateDirectCheckCompleteness.
+Print Assumptions template_cumul_sound.
+Print Assumptions template_cumul_policy_sound.
+Print Assumptions template_cumul_certified_complete.
+Print Assumptions template_cumul_certified_total.
+Print Assumptions direct_check_lambda_grade_mismatch.
+Print Assumptions infer_template_direct_sound.
+Print Assumptions infer_template_direct_guarded_sound.
+Print Assumptions infer_template_direct_guarded_complete.
 ```
