@@ -54,17 +54,21 @@ def example(grade, *, use=True, global_grade=None, follow=None,
     return rows
 
 
-def field_example(fixtures, field_grade, parameter_grade):
-    """The constructor argument is the lambda parameter. Its declared
-    field and the corresponding product must have the same grade."""
-    rows = [json.loads(line) for line in
-            (fixtures / "erased_field.ndjson").read_text().splitlines()]
+def with_field_grade(path, field_grade):
+    """Update both the constructor field and its corresponding product."""
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
     by_id = {row["ie"]: row for row in rows if "ie" in row}
     block = next(row["rinductive"] for row in rows if "rinductive" in row)
     ctor = block["bodies"][0]["ctors"][1]
     ctor["args"][0]["mult"] = field_grade
     by_id[ctor["type"]]["forallE"]["mult"] = field_grade
+    return rows
+
+
+def field_example(fixtures, field_grade, parameter_grade):
+    rows = with_field_grade(fixtures / "erased_field.ndjson", field_grade)
     entry = rows[-1]["rconst"]
+    by_id = {row["ie"]: row for row in rows if "ie" in row}
     by_id[entry["type"]]["forallE"]["mult"] = parameter_grade
     by_id[entry["body"]]["lam"]["mult"] = parameter_grade
     return rows
@@ -121,6 +125,13 @@ def main(checker):
         block = next(row["rinductive"] for row in data if "rinductive" in row)
         block["bodies"][0]["ctors"][1]["args"][0]["mult"] = "many"
         check(data, "REJECT", "--runtime")  # field and constructor type disagree
+
+        # A closed data entry can put an axiom in an erased field.
+        # Its retained twin must fail even though both have the same type.
+        for grade, outcome in (("zero", "ACCEPT"), ("many", "REJECT")):
+            data = with_field_grade(fixtures / "erased_axiom.ndjson", grade)
+            check(data, "ACCEPT")
+            check(data, outcome, "--runtime")
 
         # pack : (0 A : Type) -> A -> Box A. The second argument's
         # type depends on the first even though the first is erased.
