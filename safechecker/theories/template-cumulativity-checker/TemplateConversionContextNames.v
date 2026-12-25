@@ -319,7 +319,7 @@ Local Definition split_compare_exposed declarations universes Γ Δ A B t u :=
     match t',u' with
     | Ast.tSort x,Ast.tSort y => TS.pure (universes.(template_sort_compare) x y)
     | Ast.tProd na dom cod,Ast.tProd nb dom' cod' =>
-      if ReflectEq.eqb na.(binder_relevance) nb.(binder_relevance) then
+      if ReflectEq.eqb (binder_key na) (binder_key nb) then
         TS.and_then (TS.types Γ Δ dom dom') (fun _ =>
           TS.types (E.vass na dom :: Γ) (E.vass nb dom' :: Δ) cod cod')
       else TS.pure (Some false)

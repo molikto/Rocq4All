@@ -503,7 +503,7 @@ Proof.
     destruct typed as [_ [s [sorted [[equals relevance]]]]]. cbn in equals, relevance.
     split; [exact tt|]. exists d.(dsort). split; [exact new_sort|].
     constructor. split; [symmetry; exact sorts|].
-    change (d.(dname).(binder_relevance) = e.(dname).(binder_relevance)) in names.
+    apply eq_binder_relevance in names.
     now rw -names equals. }
   pose proof (alpha_wf_local_fix_context local bodies) as old_local.
   pose proof (wf_recursive_prefix Γ es [] local new_types) as new_local.

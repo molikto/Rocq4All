@@ -535,7 +535,7 @@ Definition direct_universe_decl univs : Ast.Env.global_declarations :=
   [(direct_universe_kn, Ast.Env.ConstantDecl
     {| Ast.Env.cst_type := Ast.tSort (Sort.sType direct_universe_var);
        Ast.Env.cst_body := None; Ast.Env.cst_universes := univs;
-       Ast.Env.cst_relevance := Relevant; Ast.Env.cst_quot := None ; Ast.Env.cst_height := 0; Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false  |})].
+       Ast.Env.cst_relevance := Relevant; Ast.Env.cst_mult := MMany; Ast.Env.cst_quot := None ; Ast.Env.cst_height := 0; Ast.Env.cst_abbrev := false; Ast.Env.cst_opaque := false  |})].
 Definition direct_universe_run univs inst :=
   direct_constant (direct_universe_decl univs)
     (direct_instanceb direct_universe_levels UnivConstraintSet.empty) direct_universe_kn inst.
@@ -1396,15 +1396,16 @@ Local Lemma direct_lambda_product_exec declarations universes
     `{backend : template_split_driver declarations universes}
     Γ na D domain body fallback A nb E B s result :
   direct_head declarations universes Γ A ↦ Some (Ast.tProd nb E B) ->
+  eqb (binder_key na) (binder_key nb) = true ->
   direct_sort declarations universes Γ domain ↦ Some s ->
   eqb (relevance_of_sort s) na.(binder_relevance) = true ->
   infer_template_backend_conversion declarations universes Γ D E ↦ Some true ->
   body (Ast.Env.vass na D :: Γ) B ↦ result ->
   direct_check_lambda declarations universes Γ na D domain body fallback A ↦ result.
 Proof.
-  intros head sorted relevant converted checked.
+  intros head keys sorted relevant converted checked.
   unfold direct_check_lambda.
-  eapply direct_bind_some; [exact head|].
+  eapply direct_bind_some; [exact head|]. cbv beta iota. rw keys.
   eapply direct_bind_some; [exact sorted|].
   rw relevant.
   eapply direct_bind_some; [exact converted|exact checked].
@@ -1450,7 +1451,7 @@ Ltac hs :=
   | |- direct_check_lambda _ _ _ _ _ _ _ _ _ ↦ _ => 
       first
       [ eapply direct_lambda_product_exec;
-        [hs|hs|vm_compute; reflexivity|hs|hs]
+        [hs|vm_compute; reflexivity|hs|vm_compute; reflexivity|hs|hs]
       | unfold direct_check_lambda; dbind; [hs|cbv beta iota; hs] ]
   | |- p_bind _ _ ↦ _ => pbind; [hs|hs]
   | |- infer_template_backend_conversion _ _ _ _ _ ↦ _ =>
