@@ -253,3 +253,93 @@ Proof.
   apply sq. exists (mk_global_env univs ds retro). split; [split; [exact wfds|]|exact valid].
   unfold trans_global_env. cbn [PCUICEnvironment.declarations]. now rw translated.
 Qed.
+
+From MetaRocq.PCUIC.Conversion Require Import PCUICRuntimeObservation
+  PCUICRuntimeSoundness PCUICRecursiveSoundness.
+
+(** No annotated input, global usage premise or hand-supplied type for
+    the entry term. The term is checked only after validating the prefix. *)
+Definition direct_graded_program sprop (raw : E.global_env) (input : T.term) :=
+  let* _ := direct_graded_environment sprop raw in
+  let levels := direct_ext_levels raw.(E.universes) Monomorphic_ctx in
+  let constraints := direct_ext_constraints raw.(E.universes) Monomorphic_ctx in
+  let ds := raw.(E.declarations) in
+  template_direct_runtime ds
+    (template_environment_universes constraints raw.(E.retroknowledge) (template_summary_of ds))
+    (direct_sortb sprop levels) (direct_instanceb levels constraints) input [].
+
+Definition direct_program_witness {cf : checker_flags} {gc : GuardChecker}
+    {pc : PositivityCriterion} (raw : E.global_env) input A :=
+  ∑ env t T, graded_program env t T * (trans_global_env env = Some raw) *
+    (trans t = input) * (trans T = A) *
+    (observable (Σ := (env, Monomorphic_ctx)) [] T -> forall fuel,
+      machine_safe (Σ := (env, Monomorphic_ctx)) t T (execute env fuel t)).
+
+Theorem direct_graded_program_correct
+    {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
+    {pst : PositivityStable} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+    {guard check_ind} (resources : direct_environment_resources guard check_ind) raw input :
+  exists result, direct_graded_program use_sprop raw input ↦ result /\
+    match result with
+    | None => True
+    | Some A => ∥ direct_program_witness raw input A ∥
+    end.
+Proof.
+  unfold direct_graded_program.
+  destruct (direct_graded_environment_correct resources raw) as [[[]|] [run spec]].
+  2: { exists None. split; [now apply direct_bind_none|exact I]. }
+  destruct spec as [[env [[[wfenv globals] translated] hretro]]].
+  pose (Σ := (env, Monomorphic_ctx) : global_env_ext).
+  assert (wfΣ : wf Σ) by exact wfenv.
+  destruct (resources.(direct_env_injectivity) _ wfΣ) as [hInj].
+  destruct (resources.(direct_env_normalization) _ wfΣ) as [hNorm].
+  destruct (resources.(direct_env_comparison) _ wfΣ) as [hComparison].
+  pose proof (retroI := retroknowledge_wellformed_of_env Σ hretro).
+  pose proof (original := translated). unfold trans_global_env in translated.
+  destruct (trans_global_decls env.(PCUICEnvironment.declarations)) as [ds|] eqn:decls;
+    [|discriminate]. injection translated as <-.
+  cbn [E.universes E.declarations E.retroknowledge].
+  rw (TemplateConversionEnvironment.template_summary_translated _ _ decls).
+  destruct (template_direct_runtime_correct (Σ := Σ) wfΣ hInj hNorm hComparison
+    (completed_direct_environment_contract (Σ := Σ) wfΣ ds decls)
+    (completed_direct_conversion_contract (Σ := Σ) wfΣ hInj
+      (comparison_neutral_injectivity hComparison) hNorm hComparison ds decls)
+    (direct_sortb use_sprop (global_ext_levels Σ)) (direct_instanceb (global_ext_levels Σ) Σ)
+    (direct_sortb_spec Σ) (direct_instanceb_spec _ _) input [] localenv_nil)
+    as [[A|] [computed sound]].
+  - exists (Some A). split; [eapply direct_bind_some; [exact run|exact computed]|].
+    destruct sound as [[t [T [[typed erasedt] erasedT]]]].
+    assert (program : graded_program env t T) by exact ((wfenv, globals), typed).
+    apply sq. exists env, t, T.
+    split; [exact (((program, original), erasedt), erasedT)|].
+    exact (graded_program_machine_soundness hNorm hInj program).
+  - exists None. split; [eapply direct_bind_some; [exact run|exact computed]|exact I].
+Qed.
+
+Definition direct_graded_program_domain {gc : GuardChecker} {pc : PositivityCriterion}
+    {pst : PositivityStable} sprop guard check_ind raw input
+    (certificate : direct_environment_certificate sprop guard check_ind) :
+  defined (direct_graded_program sprop raw input).
+Proof.
+  destruct certificate as [cf gcc -> resources].
+  destruct (direct_graded_program_correct resources raw input) as [result [[domain _] _]].
+  exact domain.
+Qed.
+
+Definition check_template_graded_program {gc : GuardChecker} {pc : PositivityCriterion}
+    {pst : PositivityStable} sprop guard check_ind raw input
+    (certificate : direct_environment_certificate sprop guard check_ind) :=
+  value (direct_graded_program sprop raw input)
+    (direct_graded_program_domain sprop guard check_ind raw input certificate).
+
+Theorem check_template_graded_program_sound {gc : GuardChecker} {pc : PositivityCriterion}
+    {pst : PositivityStable} sprop guard check_ind raw input certificate A :
+  check_template_graded_program sprop guard check_ind raw input certificate = Some A ->
+  ∥ ∑ cf : checker_flags, @direct_program_witness cf gc pc raw input A ∥.
+Proof.
+  intro accepted. pose proof (computed := proj2 (hasdef_equiv _ _ _) accepted).
+  destruct certificate as [cf gcc -> resources].
+  destruct (direct_graded_program_correct resources raw input) as [result [actual sound]].
+  pose proof (same := direct_hasdef_unique _ _ _ actual computed). subst result.
+  destruct sound as [w]. apply sq. now exists cf.
+Qed.
