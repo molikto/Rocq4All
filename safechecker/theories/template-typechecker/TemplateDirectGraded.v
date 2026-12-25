@@ -14,7 +14,7 @@ From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
 From MetaRocq.SafeChecker Require Import TemplateConversion TemplateConversionPartial
   TemplateConversionTwoContexts TemplateConversionFoundations TemplateConversionBackend
   TemplateConversionEnvironmentModel TemplateConversionSimulations TemplateDirectConversionModel TemplateDirectCheck TemplateDirectGradedStatic
-  TemplateDirectCheckEliminations TemplateDirectGradedProof TemplateDirectGradedProjection TemplateDirectGradedCase TemplateDirectGradedFix.
+  TemplateDirectCheckEliminations TemplateDirectGradedSort TemplateDirectGradedProof TemplateDirectGradedProjection TemplateDirectGradedCase TemplateDirectGradedFix.
 From Partial Require Import Util Partial.
 From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
@@ -63,7 +63,7 @@ Definition direct_mode_check Γ (static runtime : unit -> partial (option T.term
   | MMany =>
     let* B := runtime tt in
     let* equal := infer_template_backend_conversion declarations universes Γ B A in
-    p_ret (if equal then Some tt else None)
+    if equal then p_ret (Some tt) else check_runtime_sort declarations universes Γ B A
   end.
 
 Definition direct_runtime_apply Γ a (function_type : partial (option T.term))
@@ -203,11 +203,18 @@ Proof.
       destruct (annotated_typing_boundary (wfΣ := wfΣ) typed) as [r sortedX].
       destruct (@direct_model_types_total cf gc pc pst Σ declarations backend conversion
         Γ X A r s sortedX sorted) as [answer [compared same]].
-      exists (if answer then Some tt else None). split.
-      * cbn [direct_mode_check]. eapply direct_bind_some; [exact computed|].
-        eapply direct_bind_some; [exact compared|apply hasdef_ret].
-      * destruct answer; [|exact I]. destruct (proj1 same eq_refl) as [chain].
-        apply sq. exists t. split; [split; [exact (chain_retype wfΣ chain typed)|exact used]|exact erased].
+      destruct answer.
+      * exists (Some tt). split.
+        -- cbn [direct_mode_check]. eapply direct_bind_some; [exact computed|].
+           eapply direct_bind_some; [exact compared|apply hasdef_ret].
+        -- destruct (proj1 same eq_refl) as [chain].
+           apply sq. exists t. split; [split; [exact (chain_retype wfΣ chain typed)|exact used]|exact erased].
+      * destruct (check_runtime_sort_correct wfΣ hInj hNorm hComparison translated conversion
+          (t := t) (X := X) (typed, used) sorted) as [r' [run ok]].
+        exists r'. split.
+        -- cbn [direct_mode_check]. eapply direct_bind_some; [exact computed|].
+           eapply direct_bind_some; [exact compared|exact run].
+        -- now subst raw.
     + exists None. split; [apply direct_bind_none; exact computed|exact I].
 Qed.
 
