@@ -45,10 +45,12 @@ Lemma reached_value_stable {t T v} :
   ∑ n, forall more, execute Σ (n + more) t = erase_runtime Σ v.
 Proof.
   intros obs typed red val.
-  destruct (machine_follows wfΣ hNorm hInj globals _ red eq_refl T obs typed) as [n follow].
+  pose proof (simulate_open_trace wfΣ hNorm hInj globals red eq_refl obs typed) as follow.
   pose proof (observed_preservation wfΣ hNorm hInj globals obs typed red).1 as tv.
   pose proof (erased_result wfΣ hNorm hInj obs tv val) as hv.
-  exists n. intro more. rewrite follow. destruct more; [reflexivity|].
+  exists (trace_length red). intro more. specialize (follow more).
+  change (execute Σ (trace_length red + more) t = execute Σ more v) in follow. rewrite follow.
+  destruct more; [reflexivity|].
   unfold execute. rewrite run_code_S. now rewrite (runtime_value_stops _ _ hv).
 Qed.
 

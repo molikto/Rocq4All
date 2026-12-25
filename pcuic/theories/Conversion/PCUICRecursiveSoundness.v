@@ -111,27 +111,6 @@ Qed.
 
 (** In the other direction, every source trace can be followed by the
     machine. The continuation permits an arbitrary extra fuel budget. *)
-Definition follow_source j : Type :=
-  match j with
-  | nj_red Γ t u => Γ = [] -> forall T, observable (Σ := Σ) [] T ->
-      graded_typing Σ [] MMany t T ->
-      ∑ n, forall more, execute Σ (n + more) t = execute Σ more u
-  | _ => unit
-  end.
-
-Lemma machine_follows j (h : normal_derivation Σ j) : follow_source j.
-Proof.
-  induction h; cbn [follow_source] in *; try exact tt.
-  - intros. exists 0. reflexivity.
-  - intros -> Ty obs typed.
-    destruct (observed_next wfΣ hNorm hInj globals obs typed h1) as [step ok].
-    pose proof (graded_whred1 wfΣ hNorm hInj globals step ok eq_refl typed).1 as tu.
-    destruct (IHh2 eq_refl Ty obs tu) as [n follow].
-    exists (S n). intro more. unfold execute. cbn [Nat.add]. rewrite run_code_S.
-    rewrite (simulate_observed_step wfΣ hNorm hInj globals obs typed h1).
-    exact (follow more).
-Qed.
-
 Theorem machine_convergence {t T} :
   observable (Σ := Σ) [] T -> graded_typing Σ [] MMany t T ->
   ∑ u n, whred Σ [] t u × graded_typing Σ [] MMany u T ×
@@ -141,10 +120,12 @@ Proof.
   intros obs typed.
   destruct (observed_convergence wfΣ hNorm hInj globals obs typed)
     as [u [trace [val [tu conv]]]].
-  destruct (machine_follows _ trace eq_refl T obs typed) as [n follow].
+  pose proof (simulate_open_trace wfΣ hNorm hInj globals trace eq_refl obs typed) as follow.
   pose proof (erased_result obs tu val) as v.
-  exists u, n. repeat first [exact trace|exact tu|exact conv|exact val|exact v|split].
-  intro more. rewrite follow. unfold execute. destruct more; [reflexivity|].
+  exists u, (trace_length trace). repeat first [exact trace|exact tu|exact conv|exact val|exact v|split].
+  intro more. specialize (follow more).
+  change (execute Σ (trace_length trace + more) t = execute Σ more u) in follow. rewrite follow.
+  unfold execute. destruct more; [reflexivity|].
   rewrite run_code_S. now rewrite (runtime_value_stops _ _ v).
 Qed.
 
