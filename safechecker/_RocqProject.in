@@ -267,6 +267,7 @@ theories/template-typechecker/TemplateDirectCheckEliminations.v
 theories/template-cumulativity-checker/TemplateConversionBinderNames.v
 theories/template-typechecker/TemplateDirectCheckTests.v
 theories/template-typechecker/TemplateDirectGraded.v
+theories/template-typechecker/TemplateDirectGradedEnv.v
 theories/template-typechecker/TemplateDirectUsageTests.v
 theories/template-typechecker/TemplateDirectConstructorCheck.v
 theories/template-typechecker/TemplateDirectConstructorCheckCompleteness.v
