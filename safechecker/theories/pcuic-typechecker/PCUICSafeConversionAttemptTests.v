@@ -87,7 +87,7 @@ Definition attempt_poly_context :=
 Definition attempt_poly_value_context :=
   vass component_name (sType view_univ_a) (tRel 0) :: attempt_poly_context.
 
-Definition attempt_branch_name : aname := {| binder_name := nNamed "renamed"; binder_relevance := Relevant |}.
+Definition attempt_branch_name : aname := mkBindAnn (nNamed "renamed") Relevant.
 Definition attempt_alpha_param_case A last :=
   tCase {| ci_ind := component_param; ci_npar := 1; ci_relevance := Relevant |}
     {| pparams := [A]; pindices := []; puinst := []; psort := Sort.type0;

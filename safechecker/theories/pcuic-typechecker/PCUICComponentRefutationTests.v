@@ -9,7 +9,7 @@ From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
 Set Default Goal Selector "!".
 Local Open Scope string_scope.
 
-Definition component_name : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition component_name : aname := mkBindAnn nAnon Relevant.
 Definition component_bool : inductive := {| inductive_mind := (MPfile [], "ComponentBool"); inductive_ind := 0 |}.
 Definition component_indexed : inductive := {| inductive_mind := (MPfile [], "ComponentIndexed"); inductive_ind := 0 |}.
 Definition component_B := tInd component_bool [] [].
@@ -199,7 +199,7 @@ Definition component_observe c := tProj (mkProjection component_observed 0 0) []
 
 (** Singleton SProp elimination can observe a stuck proof when the branch
     result type agrees with the motive at that proof. *)
-Definition component_irrelevant_name : aname := {| binder_name := nAnon; binder_relevance := Irrelevant |}.
+Definition component_irrelevant_name : aname := mkBindAnn nAnon Irrelevant.
 Definition component_sunit : inductive :=
   {| inductive_mind := (MPfile [], "ComponentSUnit"); inductive_ind := 0 |}.
 Definition component_U := tInd component_sunit [] [].

@@ -10,7 +10,7 @@ From MetaRocq.SafeChecker Require Import PCUICSafeConversionComplete.
 From MetaRocq.PCUIC Require Import PCUICPositivityDefault.
 Set Default Goal Selector "!".
 
-Definition view_name := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition view_name := mkBindAnn nAnon Relevant.
 Definition view_identity := tLambda view_name Sort.type1 Sort.type1
   (tSort Sort.type0) (tSort Sort.type0) (tRel 0).
 Definition view_beta := tApp view_name Sort.type1 Sort.type1
@@ -42,7 +42,7 @@ Definition view_duplicating_type binder := view_duplicating_type_at binder 0.
     [true] answer is a proof that no normal form was built. Before the
     congruence and eta views, every pair below reached the deep checker. *)
 
-Definition view_other_name := {| binder_name := nNamed "x"; binder_relevance := Relevant |}.
+Definition view_other_name := mkBindAnn (nNamed "x") Relevant.
 
 (** A context in which both are stuck: the head is a variable without a body,
     so no shallow step applies and the pair reaches the congruence. *)
@@ -265,7 +265,7 @@ Definition view_const_env : global_env_ext := empty_ext
        ConstantDecl {| cst_type := tSort Sort.type0; cst_body := None;
          cst_universes := Polymorphic_ctx ([nNamed "u"],
            UnivConstraintSet.empty);
-         cst_relevance := Relevant; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |})];
+         cst_relevance := Relevant; cst_mult := MMany; cst_quot := None ; cst_height := 0; cst_abbrev := false; cst_opaque := false  |})];
      retroknowledge := Retroknowledge.empty |}.
 
 (** The instance names differ, but the environment equates them. These
