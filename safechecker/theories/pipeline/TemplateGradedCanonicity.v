@@ -1,0 +1,72 @@
+(* Distributed under the terms of the MIT license. *)
+(** Recover the exact entry constant selected by the exported checker.
+    Inverting its successful lookup avoids assuming that translation is
+    injective on terms with erased universe lifts. *)
+From Partial Require Import Util Partial.
+From MetaRocq.Utils Require Import utils.
+From MetaRocq.Common Require Import config BasicAst Kernames Universes.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICPositivityDefault
+  PCUICWeakeningEnvTyp PCUICAnnotatedTypingBoundary PCUICWfUniverses
+  PCUICGlobalTyping PCUICUsage PCUICUsageTyping.
+From MetaRocq.PCUIC.Conversion Require Import PCUICDeepNormal PCUICRuntimeErasure
+  PCUICRuntimeSoundness PCUICRecursiveSoundness.
+From MetaRocq.Template Require Ast AstUtils.
+From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
+From MetaRocq.SafeChecker Require Import TemplateConversion TemplateConversionFoundations TemplateConversionAgreements
+  TemplateConversionSimulations TemplateDirectCheck TemplateDirectConversionModel
+  TemplateDirectEnvCheck TemplateDirectInductiveCorrectness TemplateDirectGraded
+  TemplateDirectGradedEnv TemplateExportPipeline TemplateGradedExportPipeline.
+From MetaRocq.Export Require ExportJsonEnv ImportUnified.
+Import ImportUnified(hasdef_ret_inv, hasdef_bind_inv, hasdef_fun).
+Import TemplateConversionTranslation TemplateConversionSimulation.
+From Stdlib Require Import ssreflect ssrbool.
+Local Open Scope type_scope.
+Set Default Goal Selector "!".
+
+Section Kernel.
+Context {cf : checker_flags} {gc : GuardChecker}
+  {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+  (assumptions : direct_kernel_assumptions).
+
+Lemma graded_kernel_entry source out raw kn cb :
+  run_graded_main use_sprop source ↦ CheckAccepted out ->
+  ExportJsonEnv.parse_env source = Some raw ->
+  graded_entry raw = Some (Ast.tConst kn []) ->
+  template_lookup raw.(E.declarations) kn = Some (E.ConstantDecl cb) ->
+  ∥ ∑ env T, graded_program env (tConst kn []) T *
+      (trans_global_env env = Some raw) *
+      (trans T = subst_instance [] cb.(E.cst_type)) ∥.
+Proof.
+  unfold run_graded_main. intros accepted parsed entry found.
+  rw parsed entry in accepted.
+  destruct (hasdef_bind_inv _ _ _ accepted) as [[A|] [run returned]].
+  2: { apply hasdef_ret_inv in returned. discriminate. }
+  unfold direct_graded_program, direct_bind in run.
+  destruct (hasdef_bind_inv _ _ _ run) as [[[]|] [checked inferred]].
+  2: { apply hasdef_ret_inv in inferred. discriminate. }
+  destruct (direct_graded_environment_correct assumptions raw) as [r [computed sound]].
+  pose proof (same := hasdef_fun _ _ _ computed checked). subst r.
+  destruct sound as [[env [[graded erased] _]]].
+  pose (Σ := (env, Monomorphic_ctx) : global_env_ext).
+  assert (wfΣ : wf Σ) by exact graded.1.
+  pose proof (original := erased). unfold trans_global_env in erased.
+  destruct (trans_global_decls env.(PCUICEnvironment.declarations)) as [ds|] eqn:decls;
+    [|discriminate]. injection erased as <-.
+  cbn [E.declarations] in found.
+  cbn [E.declarations E.universes E.retroknowledge template_direct_runtime] in inferred.
+  destruct (direct_runtime_constant ds kn) eqn:allowed.
+  2: { apply hasdef_ret_inv in inferred. discriminate. }
+  unfold direct_constant in inferred. rw found in inferred.
+  apply hasdef_ret_inv in inferred.
+  destruct (direct_instanceb _ _ _ _) eqn:valid; [|discriminate].
+  pose proof (contract := completed_direct_environment_contract (Σ := Σ) wfΣ ds decls).
+  destruct (direct_global_lookup contract kn _ found) as [[cd|md] [declared translated]].
+  2: { cbn [trans_global_decl] in translated. destruct (trans_minductive_body kn md); discriminate. }
+  cbn [trans_global_decl] in translated. injection translated as <-.
+  apply sq. exists env, (subst_instance [] cd.(cst_type)).
+  split; [split; [split; [exact graded|]|exact original]|apply trans_subst_instance].
+  split; [|exact (direct_runtime_constant_sound contract kn allowed)].
+  apply type_Const; [exact localenv_nil|now apply declared_constant_from_gen|].
+  exact (proj1 (direct_instanceb_spec _ _ _ _) valid).
+Qed.
+End Kernel.
