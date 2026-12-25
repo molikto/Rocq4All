@@ -1,0 +1,196 @@
+(* Distributed under the terms of the MIT license. *)
+(** Runtime inference on raw Template terms. Use the ordinary direct checker
+    for static subterms and the same product exposure and conversion backend
+    for computational applications. No annotated source term is required. *)
+From MetaRocq.Utils Require Import utils PartialFixpoint.
+From MetaRocq.Common Require Import config BasicAst Kernames Universes Reflect.
+From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICPrimitiveFree
+  PCUICCumulativitySpec PCUICAnnotatedTypingBoundary PCUICAnnotatedCumulTyping
+  PCUICAlphaAdmissible PCUICWfUniverses PCUICConversionChain PCUICUsage PCUICUsageTyping.
+From MetaRocq.PCUIC.Conversion Require Import PCUICNormalCertificate
+  PCUICNormalInjectivity PCUICNormalComparisonInduction PCUICChainCollapse PCUICProductChains.
+From MetaRocq.Template Require Ast AstUtils TemplateBasicAst.
+From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
+From MetaRocq.SafeChecker Require Import TemplateConversion TemplateConversionPartial
+  TemplateConversionTwoContexts TemplateConversionFoundations TemplateConversionBackend
+  TemplateConversionEnvironmentModel TemplateConversionSimulations TemplateDirectConversionModel TemplateDirectCheck.
+From Partial Require Import Util Partial.
+From Equations Require Import Equations.
+From Stdlib Require Import ssreflect ssrbool.
+Import TemplateConversionTranslation.
+Set Default Goal Selector "!".
+Local Open Scope type_scope.
+Arguments existT {A P}.
+
+Definition direct_grade (na : aname) : mult :=
+  match na.(binder_relevance) with
+  | Irrelevant => MZero
+  | Relevant => na.(binder_mult)
+  end.
+
+Lemma direct_grade_spec na s :
+  isSortRel s na.(binder_relevance) -> direct_grade na = runtime_grade na s.
+Proof. intro rel. unfold direct_grade, runtime_grade. rw -rel. destruct s; reflexivity. Qed.
+
+Lemma direct_local_grade {cf : checker_flags} {gc : GuardChecker} {Σ : global_env_ext}
+    Γ n d (wfΓ : wf_local Σ Γ) (found : nth_error Γ n = Some d) :
+  direct_grade (trans_decl d).(TB.decl_name) = declaration_grade d.
+Proof.
+  pose proof (typed := All_local_env_nth_error wfΓ found).
+  destruct typed as [_ [s [_ [[same rel]]]]].
+  cbn in same, rel. subst s. now apply direct_grade_spec.
+Qed.
+
+Local Notation "'let*' x ':=' p 'in' q" :=
+  (direct_bind p (fun x => q)) (at level 10, x pattern, p at level 100, q at level 200).
+
+Definition direct_runtime_constant declarations kn :=
+  match template_lookup declarations kn with
+  | Some (E.ConstantDecl cb) =>
+      match cb.(E.cst_mult), cb.(E.cst_relevance), cb.(E.cst_body) with
+      | MMany, Relevant, Some _ => true
+      | _, _, _ => false
+      end
+  | _ => false
+  end.
+
+Section Algorithm.
+Context (declarations : E.global_declarations) (universes : template_universe_comparison)
+    (valid_sort : sort -> bool) (valid_instance : universes_decl -> Instance.t -> bool).
+Context `{backend : template_split_driver declarations universes}.
+
+(** A retained term must check without inserting a computational arity
+    lift. Static arguments use the original cumulative check. Thunks
+    prevent eager extraction from running the unused inference. *)
+Definition direct_mode_check Γ (static runtime : unit -> partial (option T.term))
+    (ρ : mult) (A : T.term) : partial (option unit) :=
+  match ρ with
+  | MZero => direct_check declarations universes Γ (static tt) A
+  | MMany =>
+    let* B := runtime tt in
+    let* equal := infer_template_backend_conversion declarations universes Γ B A in
+    p_ret (if equal then Some tt else None)
+  end.
+
+Definition direct_runtime_apply Γ a (function_type : partial (option T.term))
+    (argument : mult -> T.term -> partial (option unit)) : partial (option T.term) :=
+  let* F := function_type in
+  let* H := direct_product_view declarations universes Γ F in
+  match H with
+  | T.tProd na A B =>
+      let* _ := argument (direct_grade na) A in
+      p_ret (Some (TemplateSyntaxSharing.shared_subst0 [a] B))
+  | _ => p_ret None
+  end.
+
+Fixpoint direct_runtime_spine Γ
+    (arguments : list (T.term * (mult -> T.term -> partial (option unit))))
+    (function_type : partial (option T.term)) : partial (option T.term) :=
+  match arguments with
+  | [] => function_type
+  | (a, check) :: rest =>
+      direct_runtime_spine Γ rest (direct_runtime_apply Γ a function_type check)
+  end.
+
+Local Abbreviation static :=
+  (template_direct_infer declarations universes valid_sort valid_instance).
+
+Fixpoint template_direct_runtime (raw : T.term) (Γ : E.context) : partial (option T.term) :=
+  match raw with
+  | T.tRel n =>
+    match nth_error Γ n with
+    | Some d =>
+      match direct_grade d.(TB.decl_name) with
+      | MMany => p_ret (Some (TemplateSyntaxSharing.shared_lift0 (S n) d.(TB.decl_type)))
+      | MZero => p_ret None
+      end
+    | None => p_ret None
+    end
+  | T.tSort _ | T.tProd _ _ _ => static raw Γ
+  | T.tLambda na A b =>
+    direct_lambda declarations universes Γ na A (static A Γ)
+      (fun _ => template_direct_runtime b (E.vass na A :: Γ))
+  | T.tLetIn na b A t =>
+    direct_let declarations universes Γ na b A (static A Γ)
+      (direct_mode_check Γ (fun _ => static b Γ) (fun _ => template_direct_runtime b Γ)
+        (direct_grade na))
+      (fun _ => template_direct_runtime t (E.vdef na b A :: Γ))
+  | T.tApp f (a :: args) =>
+    if T.isApp f then p_ret None else
+    direct_runtime_spine Γ
+      (map (fun x => (x, direct_mode_check Γ (fun _ => static x Γ)
+        (fun _ => template_direct_runtime x Γ))) (a :: args))
+      (template_direct_runtime f Γ)
+  | T.tConst kn u =>
+    if direct_runtime_constant declarations kn then direct_constant declarations valid_instance kn u
+    else p_ret None
+  | _ => p_ret None
+  end.
+End Algorithm.
+
+Section Correctness.
+Context {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
+    {pst : PositivityStable} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+    {Σ : global_env_ext} (wfΣ : wf Σ) {retro : RetroknowledgeWellformed Σ}
+    (hInj : DeepTypeCtorInjStatement Σ) (hNorm : TypingCertificates.DeepNormalizationIn Σ)
+    (hComparison : DeclarativeComparisonInjectivity Σ)
+    {declarations : E.global_declarations}
+    `{signatures : direct_signature_backend declarations}
+    `{backend : template_split_backend declarations (template_universes Σ)}
+    (translated : direct_environment_contract Σ declarations signatures)
+    (conversion : direct_conversion_contract Σ declarations backend).
+Local Abbreviation universes := (template_universes Σ).
+
+Lemma direct_runtime_constant_sound kn :
+  direct_runtime_constant declarations kn = true -> runtime_constant Σ kn = true.
+Proof.
+  unfold direct_runtime_constant, runtime_constant, lookup_env.
+  destruct (template_lookup declarations kn) as [[raw|]|] eqn:found; try discriminate.
+  destruct (direct_global_lookup translated kn (E.ConstantDecl raw) found)
+    as [[cb|md] [declared erased]].
+  - rw declared. cbn [trans_global_decl] in erased. injection erased as <-.
+    destruct cb as [A [b|] univs relevance grade quot height abbrev opaque]; reflexivity || trivial.
+  - cbn [trans_global_decl] in erased. destruct (trans_minductive_body kn md); discriminate.
+Qed.
+
+Definition direct_runtime_correct Γ raw (inferred : partial (option T.term)) : Prop :=
+  exists result, inferred ↦ result /\
+    match result with
+    | None => True
+    | Some A => ∥ ∑ t T, graded_typing Σ Γ MMany t T * (trans t = raw) * (trans T = A) ∥
+    end.
+
+Definition direct_mode_contract Γ raw (check : mult -> T.term -> partial (option unit)) : Prop :=
+  forall ρ A s, Σ ⨾ Γ ⊢ A : tSort s ->
+  exists result, check ρ (trans A) ↦ result /\
+    match result with
+    | None => True
+    | Some _ => ∥ ∑ t, graded_typing Σ Γ ρ t A * (trans t = raw) ∥
+    end.
+
+Lemma direct_mode_check_correct Γ raw static runtime
+    (hs : direct_inference_correct (Σ := Σ) Γ raw (static tt))
+    (hr : direct_runtime_correct Γ raw (runtime tt)) :
+  direct_mode_contract Γ raw
+    (direct_mode_check declarations universes (trans_local Γ) static runtime).
+Proof.
+  intros [|] A s sorted.
+  - destruct (direct_check_correct wfΣ hInj hNorm hComparison translated conversion
+      Γ raw _ A s sorted hs) as [[[]|] [run spec]].
+    + exists (Some tt). split; [exact run|].
+      destruct spec as [[t [typed erased]]].
+      apply sq. exists t. split; [now apply graded_static|exact erased].
+    + exists None. split; [exact run|exact I].
+  - destruct hr as [[B|] [computed spec]].
+    + destruct spec as [[t [X [[[typed used] erased] erasedX]]]]. subst B.
+      destruct (annotated_typing_boundary (wfΣ := wfΣ) typed) as [r sortedX].
+      destruct (@direct_model_types_total cf gc pc pst Σ declarations backend conversion
+        Γ X A r s sortedX sorted) as [answer [compared same]].
+      exists (if answer then Some tt else None). split.
+      * cbn [direct_mode_check]. eapply direct_bind_some; [exact computed|].
+        eapply direct_bind_some; [exact compared|apply hasdef_ret].
+      * destruct answer; [|exact I]. destruct (proj1 same eq_refl) as [chain].
+        apply sq. exists t. split; [split; [exact (chain_retype wfΣ chain typed)|exact used]|exact erased].
+    + exists None. split; [apply direct_bind_none; exact computed|exact I].
+Qed.
+End Correctness.
