@@ -490,3 +490,99 @@ Proof.
   subst result. exact sound.
 Qed.
 End Correctness.
+
+(** Share the original direct checker certificate. In particular it
+    certifies only the environment and locals, never the input term. *)
+Definition direct_runtime_domain {gc : GuardChecker} {pc : PositivityCriterion} {pst : PositivityStable} declarations levels constraints retro valid_sort raw Γ
+    (certificate : direct_checking_certificate declarations levels constraints retro valid_sort Γ) :
+    defined (template_direct_runtime declarations (template_environment_universes constraints retro (template_summary_of declarations))
+      valid_sort (direct_instanceb levels constraints) raw Γ).
+Proof.
+  destruct certificate as [cf gcc Σ [wfΣ] [hInj] [hHeads] [hretroW] [hNorm] [hComparison] [translated]
+    lvs agrees retroEq sorts [[Δ [wfΔ erased]]]].
+  subst Γ levels constraints retro.
+  try rw (TemplateConversionEnvironment.template_summary_translated _ _ translated).
+  exact (template_direct_runtime_total wfΣ hInj hNorm hComparison
+    (completed_direct_environment_contract wfΣ declarations translated)
+    (completed_direct_conversion_contract wfΣ hInj hHeads hNorm hComparison declarations translated)
+    valid_sort (direct_instanceb (global_ext_levels Σ) Σ) sorts
+    (direct_instanceb_spec _ _) raw Δ wfΔ).
+Qed.
+
+Definition infer_template_direct_runtime {gc : GuardChecker} {pc : PositivityCriterion} {pst : PositivityStable} declarations levels constraints retro valid_sort raw Γ
+    (certificate : direct_checking_certificate declarations levels constraints retro valid_sort Γ) : option T.term :=
+  value (template_direct_runtime declarations (template_environment_universes constraints retro (template_summary_of declarations))
+    valid_sort (direct_instanceb levels constraints) raw Γ)
+    (direct_runtime_domain declarations levels constraints retro valid_sort raw Γ certificate).
+
+Theorem infer_template_direct_runtime_sound {gc : GuardChecker} {pc : PositivityCriterion} {pst : PositivityStable} declarations levels constraints retro valid_sort raw Γ certificate A :
+  infer_template_direct_runtime declarations levels constraints retro valid_sort raw Γ certificate = Some A ->
+  ∥ ∑ (cf : checker_flags) (Σ : global_env_ext) Δ t T,
+      All_local_env (lift_typing1 (@typing cf gc Σ)) Δ * (trans_local Δ = Γ) * @graded_typing cf gc Σ Δ MMany t T *
+      (trans t = raw) * (trans T = A) ∥.
+Proof.
+  intro accepted.
+  pose proof (computed := proj2 (hasdef_equiv _ _ _) accepted). clear accepted.
+  destruct certificate as [cf gcc Σ [wfΣ] [hInj] [hHeads] [hretroW] [hNorm] [hComparison] [translated]
+    lvs agrees retroEq sorts [context]].
+  destruct context as [Δ [wfΔ erased]]. subst Γ levels constraints retro.
+  revert computed. try rw (TemplateConversionFoundations.TemplateConversionEnvironment.template_summary_translated _ _ translated). intro computed.
+  destruct (template_direct_runtime_sound wfΣ hInj hNorm hComparison
+    (completed_direct_environment_contract wfΣ declarations translated)
+    (completed_direct_conversion_contract wfΣ hInj hHeads hNorm hComparison declarations translated)
+    valid_sort (direct_instanceb (global_ext_levels Σ) Σ) sorts
+    (direct_instanceb_spec _ _) raw Δ A wfΔ computed) as [[t [T [[typed erasedt] erasedT]]]].
+  apply sq. exists cf, Σ, Δ, t, T. split; [split; [split; [now split|exact typed]|exact erasedt]|exact erasedT].
+Qed.
+
+From MetaRocq.PCUIC Require Import PCUICGlobalUsage PCUICGlobalTyping.
+From MetaRocq.PCUIC.Conversion Require Import PCUICRuntimeObservation
+  PCUICRuntimeSoundness PCUICRecursiveSoundness.
+
+(** Fix the environment before opening the squashed inference result.
+    The global usage check and the evaluator must use that very environment. *)
+Section Programs.
+Context {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
+  {pst : PositivityStable} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+  {env : global_env}.
+Local Abbreviation Σ := (env, Monomorphic_ctx).
+Context (wfΣ : wf env) (retro : RetroknowledgeWellformed Σ)
+  (hInj : DeepTypeCtorInjStatement Σ) (hHeads : DeclarativeNeutralInjectivity Σ)
+  (hNorm : TypingCertificates.DeepNormalizationIn Σ)
+  (hComparison : DeclarativeComparisonInjectivity Σ)
+  (declarations : E.global_declarations)
+  (translated : trans_global_decls env.(PCUICEnvironment.declarations) = Some declarations)
+  (valid_sort : sort -> bool) (sorts : forall s, valid_sort s = true <-> wf_sort Σ s).
+
+Definition direct_closed_certificate :
+  direct_checking_certificate declarations (global_ext_levels Σ) (global_ext_constraints Σ)
+    env.(PCUICEnvironment.retroknowledge) valid_sort [].
+Proof.
+  eapply certify_direct_context with (Σ := Σ) (cf := cf) (gcc := gcc); [exact (sq wfΣ)|exact (sq hInj)|exact (sq hHeads)|
+    exact (sq retro)|exact (sq hNorm)|exact (sq hComparison)|exact (sq translated)|
+    reflexivity|reflexivity|reflexivity|exact sorts|].
+  apply sq. exists []. split; [constructor|reflexivity].
+Qed.
+
+Theorem infer_template_direct_runtime_machine_sound raw A
+    (globals : check_globals env = true) :
+  infer_template_direct_runtime declarations (global_ext_levels Σ) (global_ext_constraints Σ)
+    env.(PCUICEnvironment.retroknowledge) valid_sort raw [] direct_closed_certificate = Some A ->
+  ∥ ∑ t T, graded_program env t T * (trans t = raw) * (trans T = A) *
+      (observable (Σ := Σ) [] T -> forall fuel,
+        machine_safe (Σ := Σ) t T (execute env fuel t)) ∥.
+Proof.
+  intro accepted.
+  pose proof (computed := proj2 (hasdef_equiv _ _ _) accepted).
+  rw (TemplateConversionEnvironment.template_summary_translated _ _ translated) in computed.
+  destruct (template_direct_runtime_sound (Σ := Σ) wfΣ hInj hNorm hComparison
+    (completed_direct_environment_contract (Σ := Σ) wfΣ declarations translated)
+    (completed_direct_conversion_contract (Σ := Σ) wfΣ hInj hHeads hNorm hComparison declarations translated)
+    valid_sort (direct_instanceb (global_ext_levels Σ) (global_ext_constraints Σ)) sorts
+    (direct_instanceb_spec _ _) raw [] A ltac:(constructor) computed)
+    as [[t [T [[typed erasedt] erasedT]]]].
+  assert (program : graded_program env t T) by exact ((wfΣ, globals), typed).
+  apply sq. exists t, T. split; [now split; [now split|]|].
+  exact (graded_program_machine_soundness hNorm hInj program).
+Qed.
+End Programs.
