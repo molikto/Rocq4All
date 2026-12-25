@@ -1,6 +1,6 @@
 (* Distributed under the terms of the MIT license. *)
 (** Binder names are presentation data. Compare the supported syntax up to
-    binder names, preserving relevance and every other field. The executable
+    binder names, preserving relevance, multiplicity and every other field. The executable
     comparison performs no reduction. *)
 From Stdlib Require Import List Bool BinPos.
 From MetaRocq.Utils Require Import utils.
@@ -118,6 +118,20 @@ Proof.
   revert args0 H. induction args; intros [|arg rest] H; cbn in *; try discriminate; [reflexivity|].
   apply andb_true_iff in H as [head tail].
   now rewrite (IH _ _ head), (IHargs _ tail).
+Qed.
+
+(** This shortcut runs before conversion. Even identical subterms cannot
+    bypass a grade mismatch in a product, a lambda or a local definition. *)
+Lemma equal_grade_mismatch (na nb : aname) A B C D v w :
+  na.(binder_mult) <> nb.(binder_mult) ->
+  equal (Ast.tProd na A B) (Ast.tProd nb C D) = false /\
+  equal (Ast.tLambda na A B) (Ast.tLambda nb C D) = false /\
+  equal (Ast.tLetIn na v A B) (Ast.tLetIn nb w C D) = false.
+Proof.
+  intro different. cbn [equal template_physical_shortcut].
+  destruct (eqb (binder_key na) (binder_key nb)) eqn:keys.
+  - exfalso. apply different. apply eq_binder_mult. now apply eqb_eq.
+  - repeat split; reflexivity.
 Qed.
 
 End TemplateLNAlpha.
