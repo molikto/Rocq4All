@@ -53,6 +53,18 @@ Fixpoint direct_graded_static (raw : T.term) (Γ : E.context) : partial (option 
       else direct_spine declarations universes Γ inputs (direct_graded_static head Γ)
   | T.tInd _ _ | T.tConstruct _ _ _ =>
       direct_global_application declarations universes valid_instance Γ raw []
+  | T.tCase ci p c branches =>
+      direct_case declarations universes valid_instance Γ ci p c
+        (map (fun a => (a, direct_check declarations universes Γ
+          (direct_graded_static a Γ))) p.(T.pparams))
+        (match p.(T.pinvert) with
+         | Some indices => map (fun a => (a, direct_check declarations universes Γ
+             (direct_graded_static a Γ))) indices
+         | None => [] end)
+        (fun Ξ => direct_graded_static p.(T.preturn) Ξ)
+        (direct_graded_static c Γ)
+        (map (fun b => (b, fun Ξ => direct_check declarations universes Ξ
+          (direct_graded_static b.(T.bbody) Ξ))) branches)
   | T.tProj p c => direct_projection declarations universes Γ p c (direct_graded_static c Γ)
   | _ => template_direct_infer declarations universes valid_sort valid_instance raw Γ
   end.
@@ -129,6 +141,26 @@ Proof.
       cbn [map fst] in checked. rw map_map in checked. cbn in checked. now rw map_id in checked.
   - exact (global Γ (T.tInd ind u) [] wfΓ All_nil).
   - exact (global Γ (T.tConstruct ind idx u) [] wfΓ All_nil).
+  - match goal with |- direct_inference_correct _ (T.tCase _ _ _ ?brs)
+        (direct_case _ _ _ _ _ _ _ _ _ _ _ ?inputs) =>
+        assert (same : brs = map fst inputs) by (now rw map_map map_id); rw {1}same
+    end.
+    apply (direct_case_correct wfΣ hInj hNorm hComparison translated conversion
+      valid_instance valid_instance_spec); [exact wfΓ| | | | | |].
+    + now rw map_map map_id.
+    + destruct type_info.(T.pinvert) as [indices|]; intros inversion same_indices;
+        [inversion same_indices; now rw map_map map_id|discriminate].
+    + apply All_app_inv.
+      * apply All_map. induction (T.pparams type_info) as [|a rest tail]; constructor; [|exact tail].
+        apply (direct_check_contract_of wfΣ hInj hNorm hComparison translated conversion). now apply ih.
+      * destruct type_info.(T.pinvert) as [indices|]; [|constructor].
+        apply All_map. induction indices as [|a rest tail]; constructor; [|exact tail].
+        apply (direct_check_contract_of wfΣ hInj hNorm hComparison translated conversion). now apply ih.
+    + intros Δ wfΔ. now apply ih.
+    + now apply ih.
+    + apply All_map. clear same. induction branches as [|b rest tail]; constructor; [|exact tail].
+      intros Δ wfΔ. apply (direct_check_contract_of wfΣ hInj hNorm hComparison translated conversion).
+      now apply ih.
   - apply (direct_projection_correct wfΣ hInj hNorm hComparison translated conversion).
     now apply ih.
 Qed.
