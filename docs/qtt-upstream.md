@@ -226,6 +226,25 @@ Prop instead of the default SProp. This mode takes no output path.
   dependent substitution. Inductive indices are static. A constructor in
   SProp erases its entire spine. Other constructors use the grades of the
   parameters and fields in the declared telescope.
+* [Dependent matches](../safechecker/theories/template-typechecker/TemplateDirectGradedCase.v)
+  use the original case checker in static positions. For a computational
+  result, the runtime checker requires a relevant inductive outside SProp.
+  It checks the scrutinee and **all** branch bodies, even when a known
+  constructor makes a branch unreachable. The return predicate and the
+  explicit inversion indices are static. Parameters follow the grades of
+  the inductive telescope. The same substitution continues into the
+  indices. `direct_graded_case_correct` recovers one annotated case for
+  typing and usage.
+* [Mutual recursion](../safechecker/theories/template-typechecker/TemplateDirectGradedFix.v)
+  reuses the direct recursive type, body and guard checks.
+  `static_retains_slots` follows products through static inference to
+  establish that the decreasing slot exists on the actual annotated
+  type. Translation alone forgets lifts. Every retained fixpoint in
+  a mutual block needs a retained decreasing argument. A runtime entry
+  must select a retained member. `direct_graded_recursive_correct` also
+  handles cofixpoints for a guard that certifies them. The standalone
+  `infer_template_direct_runtime` interface supplies no recursion
+  certificate and still rejects recursive blocks.
 * [Projections](../safechecker/theories/template-typechecker/TemplateDirectGradedProjection.v)
   use the upstream projection checker in static positions. At runtime,
   `direct_projection_allowed_sound` relates the permission read from a
@@ -234,7 +253,10 @@ Prop instead of the default SProp. This mode takes no output path.
   `direct_runtime_projection_correct` checks usage on the same record
   value whose type is exposed to determine the projection result.
 * [Inductive blocks](../safechecker/theories/template-typechecker/TemplateDirectGradedBlock.v)
-  pass the original staged arity, constructor and positivity checks.
+  pass the upstream staged arity and constructor checks and the
+  syntactic positivity test. [Definedness](../safechecker/theories/template-typechecker/TemplateDirectGradedInductive.v)
+  follows from `graded_inductive_total` for any total positivity test.
+  `nested_inductive_sound` supplies the upstream formation result.
   `direct_graded_block_correct` requires exact equality of the checked
   and input blocks, including binder grades. `graded_block_fields_sound`
   derives the global usage obligation for blocks whose parameter, index
@@ -258,14 +280,19 @@ Prop instead of the default SProp. This mode takes no output path.
   decide observability or return the inferred type. The annotated witness lives in the proof.
   The OCaml shell and extraction remain trusted.
 * [The kernel theorems](../safechecker/theories/pipeline/TemplateGradedKernel.v)
-  `graded_kernel_sound` and `graded_kernel_total` use the production
-  positivity criterion and keep the chosen checker flags fixed. They assume
-  `GuardCheckerCorrect` and the same `direct_kernel_assumptions` as the
-  direct checker, covering injectivity, normalization and comparison
-  for every well-formed environment. This fragment requires no external
-  validator for recursion or inductive declarations.
+  `graded_kernel_sound` and `graded_kernel_total` keep the checker flags
+  fixed and take the staged guard resources of the direct checker.
+  [The concrete executable](../safechecker/theories/pipeline/TemplateGradedElimGuard.v)
+  specializes these to **ElimGuard** and syntactic positivity, the pair
+  used by the upstream eliminator model. `graded_elim_sound`,
+  `graded_elim_total` and `graded_elim_canonicity` take
+  `direct_kernel_assumptions` for that pair. These are injectivity,
+  normalization and comparison for every well-formed environment.
+  The guard laws, typed correspondence and absence of additional guard
+  obligations come from upstream proofs. The normal Rocq importer's
+  shape-only compatibility guard is never used for `--runtime`.
 * [Canonicity for exported data](../safechecker/theories/pipeline/TemplateGradedCanonicity.v)
-  uses the same assumptions. `graded_kernel_entry` recovers a graded
+  uses the same staged guard resources. `graded_kernel_entry` recovers a graded
   typing of the actual entry constant. The inferred PCUIC type translates
   to the declared Template type at the empty universe instance. For an accepted
   export whose entry type has an inductive head, `graded_kernel_canonicity`
@@ -275,14 +302,37 @@ Prop instead of the default SProp. This mode takes no output path.
   that threshold the erased machine returns that constructor tag with exactly
   the retained arguments. The theorem needs no extra observability or
   source reduction premise. The witness is squashed.
+* [Exported constructor observations](../safechecker/theories/pipeline/TemplateGradedObservation.v)
+  identify the tag in the parsed constructor list. Under the same shape,
+  finiteness and sort conditions, `graded_export_constructor` proves
+  the machine masks the fields according to the exported parameter and
+  field grades. For a member with no constructors, `graded_empty_rejected`
+  proves the checker returns `CheckRejected`. This negative verdict
+  requires no set-model assumptions, even when the environment contains
+  axioms.
+* [Set-model interpretation](../setmodel/theories/GradedCheckerConsistency.v)
+  connects the executable to `Instances.syntactic_elim`. For an accepted
+  input, `graded_export_model` recovers a single graded program in the
+  parsed environment. Given empty retroknowledge, `only_supported` and
+  semantically valid axioms for the reconstructed environment, it gives
+  an environment model and semantic typing of that very entry. It also
+  rules out a closed proof of every proposition and a closed inhabitant
+  of any declared constructor-free inductive. The theorem is parameterized
+  by the upstream set theory and choice operation. The checker does not
+  decide those semantic conditions.
 
 Runtime terms include variables, sorts, products, lambdas, lets, constants,
-fully applied inductive types and constructors, record projections and
-flattened application spines. A runtime lambda body and function position
-must pass runtime checking even when the result could be a proof in SProp.
-Rejection may also mean unsupported syntax. Partial constructor applications,
-fixpoints, cofixpoints, cases, quotient registrations, registered primitives
-and Lean imports remain outside this entry point. Contextual
+fully applied inductive types and constructors, projections, dependent
+matches with explicit inversion indices, closed eliminators and flattened
+application spines. A runtime lambda body and function position must pass
+runtime checking even when the result could be a proof in SProp.
+
+**Rejection can mean unsupported syntax.** ElimGuard compares the whole
+closed recursive block with the generated dependent eliminator up to
+binder names. Ordinary structural programs such as a hand-written
+recursive addition can fail this test. Both ElimGuards reject cofixpoints.
+Partial constructor applications, quotient registrations, registered
+primitives and Lean imports remain outside this entry point. Contextual
 metavariables require resolution before this final program check.
 
 The [Rocq tests](../safechecker/theories/template-typechecker/TemplateDirectUsageTests.v)
@@ -298,6 +348,18 @@ The closed `erased_axiom` entry returns a constructor whose erased field
 contains an axiom. Retaining this field causes rejection. In the projection
 fixture, the parameter is erased and the field is retained. The tests
 vary the record and field permissions independently.
+
+The match tests vary the field and scrutinee independently, then make
+a forbidden branch unreachable. In the indexed `nbox` example,
+`forget : (0 n : nat) -> nbox n -> nat` uses `n` as the inversion index.
+Returning it in the branch fails, as does replacing the index by zero.
+A separate test accepts an identity over an empty data type and rejects
+a program that returns an axiom of the same empty type.
+
+[The recursive fixture](../pipeline/fixtures/qtt/nat_eliminator.ndjson)
+defines dependent natural-number elimination and applies it to copy one.
+The negative control replaces the zero method by a recursive call on
+zero. It passes the ordinary Rocq compatibility check and fails ElimGuard.
 
 The generated `sort_poly_sprop_record` fixture ends in an irrelevant
 constant. It is rejected as a runtime entry. Keeping the entire export
@@ -316,6 +378,7 @@ pipeline/checker.exe --runtime pipeline/fixtures/qtt/erased_field.ndjson       #
 pipeline/checker.exe --runtime pipeline/fixtures/qtt/dependent_box.ndjson      # ACCEPT
 pipeline/checker.exe --runtime pipeline/fixtures/qtt/erased_axiom.ndjson       # ACCEPT
 pipeline/checker.exe --runtime pipeline/fixtures/qtt/record_projection.ndjson  # ACCEPT
+pipeline/checker.exe --runtime pipeline/fixtures/qtt/nat_eliminator.ndjson     # ACCEPT
 ```
 
 ## Runtime soundness
@@ -710,24 +773,30 @@ make -C setmodel Makefile.rocq
 ```
 
 These are normal `.vo` targets with proof checking enabled. They cover
-the full Template and export builds, all 509 safechecker modules and
-114 current set-model modules, including `CheckerConsistency`, `Assumptions` and
+the full Template and export builds, all 514 safechecker modules and
+115 current set-model modules, including `CheckerConsistency`, `Assumptions` and
 `SetModelInstantiation`. The pipeline suite runs its optional external
 Lean reader test only if a separate `lean4export` checkout is available.
 That test was skipped here. The full suite passed before the addition of
 `--runtime`. With the rebuilt executable, the runtime tests passed for
-51 standalone cases, eight generated export cases and four conflicting
-options. All 449 streaming
+75 standalone cases, 25 more cases using the generated corpus and four
+conflicting options. All 449 streaming
 cases matched the reference verdict, diagnostics and output. All 130
 Rocq cases passed the batch and incremental checks, including exact
 output agreement and replay of accepted outputs. The incremental verdict
 suite also matched all 194 cases.
 
-The ten runtime modules also passed independent kernel checking.
+The following modules also passed independent kernel checking.
 
 ```sh
 cd safechecker
 rocq check -silent $(grep '^-R' _RocqProject) \
+  -norec MetaRocq.SafeChecker.TemplateDirectCheck \
+  -norec MetaRocq.SafeChecker.TemplateDirectGradedCase \
+  -norec MetaRocq.SafeChecker.TemplateDirectGradedFix \
+  -norec MetaRocq.SafeChecker.TemplateDirectGradedInductive \
+  -norec MetaRocq.SafeChecker.TemplateGradedElimGuard \
+  -norec MetaRocq.SafeChecker.TemplateGradedObservation \
   -norec MetaRocq.SafeChecker.TemplateDirectGradedProjection \
   -norec MetaRocq.SafeChecker.TemplateDirectGradedStatic \
   -norec MetaRocq.SafeChecker.TemplateDirectGradedArguments \
@@ -738,6 +807,9 @@ rocq check -silent $(grep '^-R' _RocqProject) \
   -norec MetaRocq.SafeChecker.TemplateGradedExportPipeline \
   -norec MetaRocq.SafeChecker.TemplateGradedKernel \
   -norec MetaRocq.SafeChecker.TemplateGradedCanonicity
+cd ../setmodel
+rocq check -silent $(grep '^-R' _RocqProject) \
+  -norec MetaRocq.SetModel.GradedCheckerConsistency
 ```
 
 Additional `rocq check -norec` runs passed for the 24 typed-checker
@@ -1028,11 +1100,15 @@ Print Assumptions TemplateLNKernelConversion.run_cached_sorted_cumul_exact_from_
 
 From MetaRocq.SafeChecker Require Import TemplateDirectGradedStatic
   TemplateDirectGradedArguments TemplateDirectGradedProjection
-  TemplateDirectGraded TemplateDirectGradedEnv
-  TemplateGradedExportPipeline TemplateGradedKernel TemplateGradedCanonicity.
+  TemplateDirectGradedCase TemplateDirectGradedFix TemplateDirectGradedInductive
+  TemplateDirectGraded TemplateDirectGradedEnv TemplateGradedElimGuard
+  TemplateGradedExportPipeline TemplateGradedKernel TemplateGradedCanonicity TemplateGradedObservation.
 Print Assumptions direct_graded_static_correct.
 Print Assumptions direct_graded_data_correct.
 Print Assumptions direct_runtime_projection_correct.
+Print Assumptions direct_graded_case_correct.
+Print Assumptions direct_graded_recursive_correct.
+Print Assumptions graded_inductive_total.
 Print Assumptions direct_graded_block_correct.
 Print Assumptions infer_template_direct_runtime_sound.
 Print Assumptions infer_template_direct_runtime_machine_sound.
@@ -1043,4 +1119,20 @@ Print Assumptions graded_kernel_sound.
 Print Assumptions graded_kernel_total.
 Print Assumptions graded_kernel_entry.
 Print Assumptions graded_kernel_canonicity.
+Print Assumptions graded_elim_sound.
+Print Assumptions graded_elim_total.
+Print Assumptions graded_elim_canonicity.
+Print Assumptions graded_empty_rejected.
+```
+
+For the model theorem, use the load paths from `setmodel/_RocqProject`.
+Its assumptions additionally list the parameters of the upstream
+`IZFU` and `ChoiceOp` interfaces.
+
+```coq
+From MetaRocq.SetModel Require Import SetTheory GradedCheckerConsistency.
+Module Audit (Z : IZFU) (C : ChoiceOp Z).
+Module G := GradedConsistency Z C.
+Print Assumptions G.graded_export_model.
+End Audit.
 ```
