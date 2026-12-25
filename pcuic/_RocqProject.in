@@ -200,14 +200,14 @@ theories/Conversion/PCUICRuntimeErasure.v
 theories/Conversion/PCUICRuntimeGlobals.v
 theories/Conversion/PCUICRuntimeCases.v
 theories/Conversion/PCUICRuntimeMachine.v
-theories/Conversion/PCUICRuntimeSimulation.v
-theories/Conversion/PCUICRuntimeSoundness.v
 theories/Conversion/PCUICRuntimeFix.v
 theories/Conversion/PCUICRuntimeSpine.v
 theories/Conversion/PCUICRuntimeObservation.v
 theories/Conversion/PCUICRuntimeCertificate.v
 theories/Conversion/PCUICRuntimeValues.v
 theories/Conversion/PCUICRecursiveSafety.v
+theories/Conversion/PCUICRuntimeSimulation.v
+theories/Conversion/PCUICRuntimeSoundness.v
 theories/Conversion/PCUICComputationalReductionTyping.v
 theories/Conversion/PCUICComputationalNormalComparison.v
 theories/Conversion/PCUICAlphaCase.v

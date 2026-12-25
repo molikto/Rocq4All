@@ -1,12 +1,13 @@
 (* Distributed under the terms of the MIT license. *)
-(** Lockstep simulation of closed graded core programs. The target
+(** Lockstep simulation of closed graded programs. The target
     machine sees only the erased term and compiled environment. *)
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Universes.
-From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCases PCUICCumulativitySpec
+From MetaRocq.PCUIC Require Import PCUICAst PCUICAstUtils PCUICTyping PCUICCases PCUICCumulativitySpec
   PCUICAnnotatedSpine PCUICAnnotatedProjection PCUICDeepNormal PCUICNormalInjectivity
   PCUICComputationalNormalSound PCUICUsage PCUICUsageTyping PCUICGlobalUsage
   PCUICGlobalTyping PCUICUsageReduction PCUICGradedReduction PCUICGradedProgress
+  PCUICRuntimeFix PCUICRuntimeSpine PCUICRuntimeObservation PCUICRecursiveSafety
   PCUICGradedSafety PCUICGradedEval PCUICRuntimeErasure PCUICRuntimeGlobals PCUICRuntimeCases.
 Import ComputationalSoundness.
 
@@ -29,9 +30,14 @@ Context {positivity_criterion : PositivityCriterion} {positivity_stable : Positi
   (hNorm : Cert.DeepNormalizationIn Σ) (hInj : DeepTypeCtorInjStatement Σ)
   (globals : check_globals Σ = true).
 
+(** Either syntactic core membership or a computational result type
+    rules out taking a step inside an erased proof. *)
+Definition simulation_domain t T :=
+  ((core_term t = true) + observable (Σ := Σ) [] T)%type.
+
 Definition simulated j : Prop :=
   match j with
-  | nj_step Γ t u => Γ = [] -> core_term t = true -> forall T,
+  | nj_step Γ t u => Γ = [] -> forall T, simulation_domain t T ->
       graded_typing Σ [] MMany t T ->
       code_step (compile_globals Σ) (erase_runtime Σ t) = Some (erase_runtime Σ u)
   | _ => True
@@ -41,7 +47,7 @@ Lemma simulate_runtime j (h : normal_derivation Σ j) :
   runtime_path h = true -> simulated j.
 Proof.
   induction h; cbn [runtime_path simulated] in *;
-    try discriminate; try solve [intros; exact I]; intros path -> core Ty [ht use].
+    try discriminate; try solve [intros; exact I]; intros path -> Ty domain [ht use].
   - apply Bool.negb_true_iff in path.
     destruct (beta_binders wfΣ hNorm hInj ht) as [_ [grade sort]].
     cbn [usage at_grade runtime_usage runtime_usage_in] in use.
@@ -57,29 +63,64 @@ Proof.
     match goal with hb : nth_error brs k = Some br |- _ =>
       destruct (erase_iota wfΣ globals hb path (ht, use)) as [pars [fields [hp [hf sim]]]] end.
     cbn [erase_runtime]. rewrite path, hp, hf. exact sim.
-  - cbn [core_term] in core. apply core_mkApps in core. discriminate.
+  - destruct domain as [core|obs].
+    { cbn [core_term] in core. apply core_mkApps in core. discriminate. }
+    destruct (observe_projection wfΣ (ht, use)) as [oc tc].
+    pose proof (observe_spine wfΣ hNorm hInj oc tc.1) as vis.
+    destruct (visible_usage Σ [] args _ vis tc.2) as [head _].
+    cbn [erase_runtime]. rewrite !visible_erase by exact vis.
+    apply machine_cofix with (n := narg). exact (erase_unfold_cofix Σ [] _ _ _ _ e head).
   - destruct (erase_projection (Σ := Σ) (p := p) (u := u) (pars := pars) (s := s)
       (args := args) (v := u') (γ := []) use e) as [δ [hc eq]].
     cbn [erase_runtime]. rewrite hc. exact eq.
-  - apply core_mkApps in core. discriminate.
-  - apply core_mkApps in core. discriminate.
+  - destruct domain as [core|obs]; [apply core_mkApps in core; discriminate|].
+    pose proof (observe_spine wfΣ hNorm hInj obs ht) as vis.
+    destruct (visible_usage Σ [] args _ vis use) as [head _].
+    rewrite !visible_erase by exact vis.
+    eapply machine_unfold; [exact (erase_unfold_fix Σ [] _ _ _ _ e head)|].
+    exact (erase_guard Σ [] args _ _ _ vis use e1 path e0).
+  - destruct domain as [core|obs]; [apply core_mkApps in core; discriminate|].
+    apply Bool.andb_true_iff in path as [ret sub].
+    assert (nth : nth_error (pre ++ a :: suffix) narg = Some a).
+    { rewrite <- e0, List.nth_error_app2 by reflexivity. now rewrite Nat.sub_diag. }
+    destruct (observe_guard wfΣ hNorm hInj obs (ht, use) e nth)
+      as [_ [ind [u [pars [oa ta]]]]].
+    pose proof (IHh sub eq_refl _ (inr oa) ta) as step.
+    pose proof (observe_spine wfΣ hNorm hInj obs ht) as vis.
+    destruct (visible_usage Σ [] _ _ vis use) as [head _].
+    assert (vis' : visible (pre ++ replace_arg a a' :: suffix) = true).
+    { unfold visible in *. rewrite List.forallb_app in vis |- *. exact vis. }
+    rewrite (visible_erase Σ _ _ vis), (visible_erase Σ _ _ vis').
+    rewrite !List.map_app. cbn [map].
+    pose proof (erase_unfold_fix Σ [] _ _ _ _ e head) as unrolled.
+    unfold retained_argument in ret. destruct a as [na sa sb A B arg].
+    unfold erase_node, replace_arg. cbn [aa_arg aa_name aa_sdom] in ret, step |- *.
+    destruct (runtime_grade na sa) eqn:grade; [discriminate|].
+    eapply machine_guard; [exact unrolled|now rewrite List.length_map|exact step].
   - apply Bool.andb_true_iff in path as [ns sub]. apply Bool.negb_true_iff in ns.
     cbn [usage at_grade runtime_usage runtime_usage_in] in use. rewrite ns in use.
     apply Bool.andb_true_iff in use as [uf _].
-    cbn [core_term] in core. rewrite !Bool.andb_true_iff in core. destruct core as [[_ cf'] _].
+    assert (df : simulation_domain f (tProd na sA sB A B)).
+    { destruct domain as [core|obs].
+      - left. cbn [core_term] in core. rewrite !Bool.andb_true_iff in core. exact (proj2 (proj1 core)).
+      - right. exact (observe_app wfΣ hNorm hInj obs ht).2. }
     cbn [erase_runtime]. rewrite ns. cbn [code_step].
-    now rewrite (IHh sub eq_refl cf' _ (annotated_app_head ht, uf)).
+    now rewrite (IHh sub eq_refl _ df (annotated_app_head ht, uf)).
   - apply Bool.andb_true_iff in path as [ns sub]. apply Bool.negb_true_iff in ns.
+    pose proof use as whole.
     destruct (annotated_case_parts ht) as [ps [md [id [hd [_ [hc _]]]]]].
     cbn [usage at_grade runtime_usage runtime_usage_in] in use. rewrite ns in use.
     cbn [erase_runtime]. rewrite ns.
     destruct (runtime_case_parameters Σ (ci_ind ci)); [|discriminate].
     rewrite !Bool.andb_true_iff in use. destruct use as [[_ uc] _].
-    cbn [core_term] in core. rewrite !Bool.andb_true_iff in core. destruct core as [[[_ cc] _] _].
-    cbn [code_step]. now rewrite (IHh sub eq_refl cc _ (hc, uc)).
-  - destruct (annotated_projection_inversion ht) as [md [id [cd [pd [hd [cu [hc _]]]]]]].
-    apply Bool.andb_true_iff in use as [_ uc].
-    cbn [erase_runtime code_step]. now rewrite (IHh path eq_refl core _ (hc, uc)).
+    assert (dc : simulation_domain c (tInd ci.(ci_ind) p.(puinst) (p.(pparams) ++ p.(pindices)))).
+    { destruct domain as [core|obs].
+      - left. cbn [core_term] in core. rewrite !Bool.andb_true_iff in core.
+        exact (proj2 (proj1 (proj1 core))).
+      - right. exact (observe_case wfΣ hNorm hInj obs (ht, whole)).2.1. }
+    cbn [code_step]. now rewrite (IHh sub eq_refl _ dc (hc, uc)).
+  - destruct (observe_projection wfΣ (ht, use)) as [oc tc].
+    cbn [erase_runtime code_step]. now rewrite (IHh path eq_refl _ (inr oc) tc).
 Qed.
 
 (** Any step in the upstream relation suffices. *)
@@ -89,7 +130,16 @@ Theorem erase_whred1 {t u T} :
 Proof.
   intros core typed step.
   destruct (core_next wfΣ hNorm hInj core typed step) as [h ok].
-  exact (simulate_runtime _ h ok eq_refl core T typed).
+  exact (simulate_runtime _ h ok eq_refl T (inl core) typed).
+Qed.
+
+Theorem simulate_observed_step {t u T} :
+  observable (Σ := Σ) [] T -> graded_typing Σ [] MMany t T -> whred1 Σ [] t u ->
+  code_step (compile_globals Σ) (erase_runtime Σ t) = Some (erase_runtime Σ u).
+Proof.
+  intros obs typed step.
+  destruct (observed_next wfΣ hNorm hInj globals obs typed step) as [h ok].
+  exact (simulate_runtime _ h ok eq_refl T (inr obs) typed).
 Qed.
 
 Context (env : core_globals Σ = true).
