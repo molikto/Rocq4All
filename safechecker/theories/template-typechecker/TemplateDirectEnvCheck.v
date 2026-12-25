@@ -107,7 +107,7 @@ Definition direct_primitive_shape (tag : prim_tag) (c : Ast.Env.constant_body) :
     | primInt | primFloat | primString =>
         eqb c.(Ast.Env.cst_type) (Ast.tSort Sort.type0) && eqb c.(Ast.Env.cst_universes) Monomorphic_ctx
     | primArray =>
-        eqb c.(Ast.Env.cst_type) (Ast.tProd {| binder_name := nAnon; binder_relevance := rel_of_Type |}
+        eqb c.(Ast.Env.cst_type) (Ast.tProd (mkBindAnn nAnon rel_of_Type)
           (Ast.tSort direct_array_sort) (Ast.tSort direct_array_sort))
         && eqb c.(Ast.Env.cst_universes) (Polymorphic_ctx array_uctx)
     end
@@ -154,14 +154,14 @@ Lemma direct_primitive_adaptation tag raw :
   direct_primitive_shape tag raw = true ->
   global_decl_adaptation template_adaptation (Ast.Env.ConstantDecl raw) (Ast.Env.ConstantDecl raw).
 Proof.
-  unfold direct_primitive_shape. destruct raw as [ty [b|] univs rel q]; [discriminate|]. intros _.
-  exact (adapt_refl _, (tt, (eq_refl, (eq_refl, eq_refl)))).
+  unfold direct_primitive_shape. destruct raw as [ty [b|] univs rel mlt q]; [discriminate|]. intros _.
+  exact (adapt_refl _, (tt, (eq_refl, (eq_refl, (eq_refl, eq_refl))))).
 Qed.
 
-(** Scheduling metadata is preserved even for primitive declarations. *)
-Local Definition primitive_with_height (height : nat) (abbrev opaque : bool) (c : constant_body) : constant_body :=
+(** Multiplicity and scheduling metadata are preserved even for primitive declarations. *)
+Local Definition primitive_with_metadata (mlt : mult) (height : nat) (abbrev opaque : bool) (c : constant_body) : constant_body :=
   {| cst_type := c.(cst_type); cst_body := c.(cst_body); cst_universes := c.(cst_universes);
-     cst_relevance := c.(cst_relevance); cst_quot := c.(cst_quot); cst_height := height; cst_abbrev := abbrev; cst_opaque := opaque |}.
+     cst_relevance := c.(cst_relevance); cst_mult := mlt; cst_quot := c.(cst_quot); cst_height := height; cst_abbrev := abbrev; cst_opaque := opaque |}.
 
 Lemma direct_primitive_shape_sound {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion} {pst : PositivityStable} (Σ : global_env) kn tag raw :
   direct_primitive_shape tag raw = true ->
@@ -169,13 +169,13 @@ Lemma direct_primitive_shape_sound {cf : checker_flags} {gc : GuardChecker} {pc 
     (trans_constant_body d = raw) ×
     (forall tag', direct_primitive_shape tag' raw = true -> primitive_invariants tag' d /\ d.(cst_quot) = None).
 Proof.
-  unfold direct_primitive_shape. destruct raw as [ty [b|] univs rel [q|] height abbrev opaque]; try (intro h; discriminate h). cbn.
+  unfold direct_primitive_shape. destruct raw as [ty [b|] univs rel mlt [q|] height abbrev opaque]; try (intro h; discriminate h). cbn.
   intro h. apply andb_true_iff in h as [hrel h]. apply (elimT (eqb_specT _ _)) in hrel. subst rel.
   destruct tag; apply andb_true_iff in h as [hty hu]; apply eqb_eq in hty; apply eqb_eq in hu; subst ty univs.
-  1-3: exists (primitive_with_height height abbrev opaque prim_scalar_decl); split; [apply (prim_scalar_decl_typed Σ kn)|split; [reflexivity|]];
+  1-3: exists (primitive_with_metadata mlt height abbrev opaque prim_scalar_decl); split; [apply (prim_scalar_decl_typed Σ kn)|split; [reflexivity|]];
     intros tag' h'; destruct tag'; try (split; [constructor; reflexivity|reflexivity]);
     apply andb_true_iff in h' as [_ h']; apply andb_true_iff in h' as [h' _]; apply (elimT (eqb_specT _ _)) in h'; discriminate h'.
-  exists (primitive_with_height height abbrev opaque prim_array_decl); split; [apply (prim_array_decl_typed Σ kn)|split; [reflexivity|]].
+  exists (primitive_with_metadata mlt height abbrev opaque prim_array_decl); split; [apply (prim_array_decl_typed Σ kn)|split; [reflexivity|]].
   intros tag' h'; destruct tag'; try (split; [constructor; reflexivity|reflexivity]);
     apply andb_true_iff in h' as [_ h']; apply andb_true_iff in h' as [h' _]; apply (elimT (eqb_specT _ _)) in h'; discriminate h'.
 Qed.
@@ -280,7 +280,7 @@ Proof.
   split.
   - destruct raw.(Ast.Env.cst_body); cbn [option_adaptation option_map]; [|exact tt].
     eapply direct_cast_view_adaptation; eauto using direct_instanceb_spec.
-  - split; [reflexivity|split; reflexivity].
+  - repeat split; reflexivity.
 Qed.
 
 Definition direct_inductive_correct {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion} {pst : PositivityStable} (check_ind : direct_inductive_worker) : Prop :=
