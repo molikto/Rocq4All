@@ -10,7 +10,7 @@ From MetaRocq.PCUIC.Conversion Require Import PCUICNormalCertificate
   PCUICNormalInjectivity PCUICNormalComparisonInduction.
 From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
 From MetaRocq.SafeChecker Require Import TemplateConversionTwoContexts TemplateConversionOrigins
-  TemplateDirectCheck TemplateDirectCheckTests TemplateDirectGraded
+  TemplateDirectCheck TemplateDirectCheckEliminations TemplateDirectCheckTests TemplateDirectGraded
   TemplateDirectGradedProof TemplateDirectGradedStatic.
 From Partial Require Import Util Partial.
 
@@ -99,10 +99,12 @@ Local Ltac run_usage :=
     direct_test_type_context direct_test_type Nat.leb Nat.add nth_error option_map
     TB.decl_type TB.decl_name direct_grade binder binder_relevance binder_mult eqb relevance_of_sort Sort.is_sprop
     TemplateSyntaxSharing.shared_lift T.lift template_direct_runtime template_direct_runtime_guarded
-    direct_graded_static_guarded
+    direct_graded_static_guarded template_direct_infer_terms direct_cast_view direct_check_with
     direct_runtime_spine direct_spine direct_data_head T.isApp negb map direct_mode_check proof_form];
   lazymatch goal with
   | |- p_ret _ ↦ _ => apply hasdef_ret
+  | |- static_exact _ _ _ _ _ _ _ ↦ _ => unfold static_exact at 1;
+    rewrite (TemplateSyntaxEquality.eqb_template_term_physical _ _ eq_refl); run_usage
   | |- retry_proof _ _ _ _ _ _ ↦ _ => unfold retry_proof at 1; run_usage
   | |- direct_bind _ _ ↦ _ => dbind; [run_usage|run_usage]
   | |- p_bind _ _ ↦ _ => pbind; [run_usage|run_usage]
@@ -115,6 +117,7 @@ Local Ltac run_usage :=
   | |- direct_runtime_apply _ _ _ _ _ _ ↦ _ => unfold direct_runtime_apply at 1; run_usage
   | |- direct_apply _ _ _ _ _ _ ↦ _ => unfold direct_apply at 1; run_usage
   | |- direct_application _ _ _ _ _ ↦ _ => unfold direct_application at 1; run_usage
+  | |- direct_check_with _ _ _ _ _ _ _ ↦ _ => unfold direct_check_with at 1; run_usage
   | |- direct_check _ _ _ _ _ ↦ _ => unfold direct_check at 1; run_usage
   | |- (match ?b with T.tProd _ _ _ => _ | _ => _ end) ↦ _ =>
     decide_branch b; run_usage

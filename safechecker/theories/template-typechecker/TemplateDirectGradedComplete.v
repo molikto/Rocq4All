@@ -55,8 +55,6 @@ Definition infer_runtime :=
   @template_direct_runtime_guarded declarations (template_universes Σ)
     sorts instances signatures backend guard.
 
-Local Abbreviation supported t := (in_fragment settings (trans t)).
-
 
 (** A reference or sort has a principal inferred type even if its
     assigned type is a variable, product or sort. *)
@@ -84,30 +82,24 @@ Proof.
 Qed.
 
 Definition block_member (d : def sort term) (body_ok : bool) :=
-  supported d.(dtype) &&
   match rec_grade d with
-  | MZero => supported d.(dbody)
+  | MZero => true
   | MMany => retained_domain d.(dtype) d.(dbody) && body_ok
   end.
 
 Fixpoint runtime_fragment (t : term) : bool :=
   match t with
   | tRel _ | tConst _ _ | tSort _ => true
-  | tProd _ _ _ _ _ => supported t
-  | tInd _ _ args => forallb (fun t => supported t) args
+  | tProd _ _ _ _ _ | tInd _ _ _ => true
   | tConstruct ind k _ args =>
     match runtime_constructor Σ ind k with
     | None => false
-    | Some δ => forallb (fun t => supported t) args &&
-        check_spine δ (map (fun a => field_input a && runtime_fragment a) args)
+    | Some δ => check_spine δ (map (fun a => field_input a && runtime_fragment a) args)
     end
   | tProj _ _ _ _ c => runtime_fragment c
   | tCase ci p c brs =>
-    supported p.(preturn) &&
-    forallb (fun t => supported t) p.(pindices) &&
-    forallb (fun t => supported t) p.(pparams) &&
     match graded_case_mode ci with
-    | MZero => supported c && forallb (fun b => supported b.(bbody)) brs
+    | MZero => true
     | MMany =>
       match runtime_case_parameters Σ ci.(ci_ind) with
       | None => false
@@ -121,17 +113,17 @@ Fixpoint runtime_fragment (t : term) : bool :=
     forallb (fun d => block_member d (runtime_fragment d.(dbody))) ds
   | tUp _ _ A => runtime_fragment A
   | tLambda _ _ sb A _ b =>
-    negb (Sort.is_sprop sb) && supported A && runtime_fragment b
+    negb (Sort.is_sprop sb) && runtime_fragment b
   | tApp na _ sb A _ f a =>
     negb (Sort.is_sprop sb) && runtime_fragment f &&
     match direct_grade na with
-    | MZero => supported a
+    | MZero => true
     | MMany => retained_domain A a && runtime_fragment a
     end
   | tLetIn na _ b A t _ =>
     match direct_grade na with
-    | MZero => supported b && supported A && runtime_fragment t
-    | MMany => retained_domain A b && runtime_fragment b && supported A && runtime_fragment t
+    | MZero => runtime_fragment t
+    | MMany => retained_domain A b && runtime_fragment b && runtime_fragment t
     end
   | _ => false
   end.
@@ -157,37 +149,36 @@ Proof.
 Qed.
 
 Lemma ready_lambda {Γ na sa sb A B b T} :
-  Σ ⨾ Γ ⊢ tLambda na sa sb A B b : T -> supported A = true ->
+  Σ ⨾ Γ ⊢ tLambda na sa sb A B b : T ->
   ready (Γ ,, vass na sa A) b -> ready Γ (tLambda na sa sb A B b).
 Proof.
-  intros ht ok body. destruct (annotated_lambda_parts ht) as [dom [cod tb]].
+  intros ht body. destruct (annotated_lambda_parts ht) as [dom [cod tb]].
   destruct dom as [_ [s [ha [[eq rel]]]]]. cbn in eq, rel. subst s.
   unfold ready, infer_runtime in *. cbn [trans template_direct_runtime_guarded].
   pose proof (accepted := direct_lambda_accepts wfΣ hInj hHeads hNorm hComparison
     translated conversion Γ na A b B sa sb _
     (fun _ => @template_direct_runtime_guarded declarations (template_universes Σ)
       sorts instances signatures backend guard (trans b) (trans_local (Γ ,, vass na sa A)))
-    ha cod tb rel (fragment_static_complete settings ha ok) body).
+    ha cod tb rel (graded_static_complete settings ha) body).
   destruct accepted as [X [Y [r [spec run]]]].
   exists X, Y, r. split; [exact spec|].
   unfold retry_proof. eapply hasdef_bind; [exact run|apply hasdef_ret].
 Qed.
 
-Lemma static_argument {Γ t A} (ht : Σ ⨾ Γ ⊢ t : A) (ok : supported t = true) :
+Lemma static_argument {Γ t A} (ht : Σ ⨾ Γ ⊢ t : A) :
   direct_check_accepted Σ Γ t
     (@direct_check declarations (template_universes Σ) backend (trans_local Γ)
       (infer_static settings (trans t) (trans_local Γ))).
 Proof.
-  unfold infer_static. rw fragment_static; [exact ok|].
+  rw (typed_static_agreement settings ht).
   exact (direct_ready_at_accepted settings _ _ _ (template_direct_terms_ready settings ht)).
 Qed.
 
 Lemma ready_zero_let {Γ na s b A t B T} :
   Σ ⨾ Γ ⊢ tLetIn na s b A t B : T -> direct_grade na = MZero ->
-  supported b = true -> supported A = true ->
   ready (Γ ,, vdef na s b A) t -> ready Γ (tLetIn na s b A t B).
 Proof.
-  intros ht zero okb okA body.
+  intros ht zero body.
   destruct (inversion_tLetIn ht) as [st [[hb [sa [ha [[eq rel]]]]] [cod typed]]].
   cbn in eq, rel. subst sa. unfold ready, infer_runtime in *.
   cbn [trans template_direct_runtime_guarded]. rw zero.
@@ -195,7 +186,7 @@ Proof.
     Γ na b A t B s st _ _ (fun _ => @template_direct_runtime_guarded declarations
       (template_universes Σ) sorts instances signatures backend guard (trans t)
       (trans_local (Γ ,, vdef na s b A))) ha hb cod typed rel
-      (fragment_static_complete settings ha okA) (static_argument hb okb) body).
+      (graded_static_complete settings ha) (static_argument hb) body).
 Qed.
 
 
@@ -306,10 +297,10 @@ Qed.
 
 Lemma ready_retained_let {Γ na s b A t B T} :
   Σ ⨾ Γ ⊢ tLetIn na s b A t B : T -> direct_grade na = MMany ->
-  retained_domain A b = true -> ready Γ b -> supported A = true ->
+  retained_domain A b = true -> ready Γ b ->
   ready (Γ ,, vdef na s b A) t -> ready Γ (tLetIn na s b A t B).
 Proof.
-  intros ht many data value okA body.
+  intros ht many data value body.
   destruct (inversion_tLetIn ht) as [st [[hb [sa [ha [[eq rel]]]]] [cod typed]]].
   cbn in eq, rel. subst sa. unfold ready, infer_runtime in *.
   cbn [trans template_direct_runtime_guarded]. rw many.
@@ -317,7 +308,7 @@ Proof.
     Γ na b A t B s st _ _ (fun _ => @template_direct_runtime_guarded declarations
       (template_universes Σ) sorts instances signatures backend guard (trans t)
       (trans_local (Γ ,, vdef na s b A))) ha hb cod typed rel
-      (fragment_static_complete settings ha okA) (retained_argument_complete hb data value) body).
+      (graded_static_complete settings ha) (retained_argument_complete hb data value) body).
 Qed.
 
 (** Raw applications are flattened. Only the last application in a
@@ -416,29 +407,26 @@ Qed.
 
 Definition check_input Γ x := (input (trans_local Γ) x).2.
 
-Lemma static_slots Γ Δ args (typed : ctx_inst (typing Σ) Γ args Δ)
-    (ok : forallb (fun t => supported t) args = true) :
+Lemma static_slots Γ Δ args (typed : ctx_inst (typing Σ) Γ args Δ) :
   slots_ready (Σ := Σ) Γ (check_input Γ) (argument_grades MZero Δ) args.
 Proof.
   induction typed as [|na s A a args Δ ha tail ih|na s b A args Δ tail ih].
   - exact I.
-  - cbn [forallb] in ok. apply Bool.andb_true_iff in ok as [head rest].
-    split.
-    + exact (static_argument ha head).
+  - split.
+    + exact (static_argument ha).
     + rw grades_subst_telescope in ih. now apply ih.
   - rw grades_subst_telescope in ih. now apply ih.
 Qed.
 
 Lemma prefix_inductive {Γ ind inst args A}
-    (typed : Σ ⨾ Γ ⊢ tInd ind inst args : A)
-    (ok : forallb (fun t => supported t) args = true) :
+    (typed : Σ ⨾ Γ ⊢ tInd ind inst args : A) :
   prefix_ready Γ (tInd ind inst args).
 Proof.
   destruct (inversion_tInd typed) as [md [id [hw [decl [consistent spine]]]]].
   pose proof (tind := type_Ind Σ Γ ind inst args md id hw decl consistent spine).
   pose proof (run := graded_inductive_complete wfΣ translated instances
     settings.(direct_complete_instances) Γ (check_input Γ) ind inst md id args hw decl
-    consistent spine (static_slots _ _ _ spine ok)).
+    consistent spine (static_slots _ _ _ spine)).
   destruct (annotated_typing_boundary (wfΣ := wfΣ) tind) as [s sorted].
   eexists _, _, s. split; [exact (sq ((tind, sorted), raise_refl Σ Γ _))|].
   destruct args; exact run.
@@ -449,19 +437,17 @@ Definition subterm_complete Γ t :=
 
 Lemma runtime_slots Γ δ args
     (sub : All (subterm_complete Γ) args)
-    (static : forallb (fun a => supported a) args = true)
     (ok : check_spine δ (map (fun a => field_input a && runtime_fragment a) args) = true)
     (use : check_spine δ (map (fun a => runtime_usage Σ a (context_grades Γ)) args) = true) :
   slots_ready (Σ := Σ) Γ (check_input Γ) δ args.
 Proof.
-  induction sub as [|a args head _ ih] in δ, static, ok, use |- *;
+  induction sub as [|a args head _ ih] in δ, ok, use |- *;
     destruct δ as [|ρ δ]; try discriminate; [exact I|].
-  cbn [forallb] in static. apply Bool.andb_true_iff in static as [sa rest].
   cbn [check_spine map] in ok, use.
   apply Bool.andb_true_iff in ok as [oa os]. apply Bool.andb_true_iff in use as [ua us].
-  split; [|exact (ih δ rest os us)].
+  split; [|exact (ih δ os us)].
   intros A s ha hs. destruct ρ.
-  - exact (static_argument ha sa A s ha hs).
+  - exact (static_argument ha A s ha hs).
   - apply Bool.andb_true_iff in oa as [shape frag].
     assert (data : retained_domain A a = true) by (unfold retained_domain; now rw shape).
     exact (retained_argument_complete ha data (prefix_finish (head A (ha, ua) frag)) A s ha hs).
@@ -490,14 +476,11 @@ Definition block_inputs Γ ds : list direct_recursive_input :=
 
 Lemma block_types Γ ds
     (types : All (on_def_type (lift_typing1 (typing Σ)) Γ) ds)
-    (ok : forallb (fun d => block_member d (runtime_fragment d.(dbody))) ds = true) :
+    :
   All2 (fun i d => direct_inference_accepts Σ Γ d.(dtype) (i.2.1 tt)) (block_inputs Γ ds) ds.
 Proof.
   induction types as [|d ds ty _ ih]; [constructor|].
-  cbn [forallb] in ok. apply Bool.andb_true_iff in ok as [head tail].
-  constructor; [|now apply ih]. unfold block_member in head.
-  apply Bool.andb_true_iff in head as [dom _].
-  exact (fragment_static_complete settings (recursive_declaration_type ty) dom).
+  constructor; [exact (graded_static_complete settings (recursive_declaration_type ty))|exact ih].
 Qed.
 
 Lemma block_bodies Γ Ξ ds
@@ -514,12 +497,12 @@ Proof.
   cbn [forallb] in ok, used.
   apply Bool.andb_true_iff in ok as [head rest]. apply Bool.andb_true_iff in used as [use tail].
   constructor; [|now apply ih].
-  unfold block_member in head. apply Bool.andb_true_iff in head as [_ head].
+  unfold block_member in head.
   change (direct_check_accepted Σ (Γ ,,, Ξ) d.(dbody) (argument (Γ ,,, Ξ) d.(dbody) (direct_grade d.(dname)))).
   rw (direct_grade_spec _ _ (recursive_declaration_relevance ty)).
   change (direct_check_accepted Σ (Γ ,,, Ξ) d.(dbody) (argument (Γ ,,, Ξ) d.(dbody) (rec_grade d))).
   destruct (rec_grade d).
-  - exact (static_argument (unlift_TermTyp o) head).
+  - exact (static_argument (unlift_TermTyp o)).
   - apply Bool.andb_true_iff in head as [data frag].
     apply (retained_argument_complete (unlift_TermTyp o)).
     + now apply retained_lift.
@@ -550,7 +533,7 @@ Proof.
   unfold direct_graded_recursive. rw checks.
   refine (direct_recursive_accepts wfΣ hInj hHeads hNorm hComparison translated conversion
     guard settings.(direct_complete_guard_total) Γ co _ ds n d local erased types bodies
-    guarded sel (block_types Γ ds types ok) (block_bodies Γ _ ds types bodies sub ok _)).
+    guarded sel (block_types Γ ds types) (block_bodies Γ _ ds types bodies sub ok _)).
   unfold context_grades, app_context. rw map_app.
   unfold recursive_bodies in used. rw -grades_fix_context in used. exact used.
 Qed.
@@ -559,13 +542,13 @@ Definition static_inputs Γ args :=
   map (fun a => (a, @direct_check declarations (template_universes Σ) backend
     (trans_local Γ) (infer_static settings a (trans_local Γ)))) (map trans args).
 
-Lemma static_indices Γ args (ok : forallb (fun a => supported a) args = true) :
+Lemma static_indices Γ args :
   All2 (fun a i => trans a = i.1 /\ direct_check_accepted Σ Γ a i.2) args (static_inputs Γ args).
 Proof.
   induction args as [|a args ih]; constructor.
-  - split; [reflexivity|]. intros A s ha hs. apply Bool.andb_true_iff in ok as [head rest].
-    exact (static_argument ha head A s ha hs).
-  - apply Bool.andb_true_iff in ok as [head rest]. now apply ih.
+  - split; [reflexivity|]. intros A s ha hs.
+    exact (static_argument ha A s ha hs).
+  - exact ih.
 Qed.
 
 Definition branch_inputs mode brs : list direct_case_branch :=
@@ -576,7 +559,7 @@ Lemma case_branches Γ ci p md id k cds brs
       (case_motive (case_predicate_context ci.(ci_ind) md id p) p)) k cds brs)
     (sub : All (fun b => forall Ξ, subterm_complete Ξ b.(bbody)) brs)
     (ok : match graded_case_mode ci with
-     | MZero => forallb (fun b => supported b.(bbody)) brs
+     | MZero => true
      | MMany => forallb (fun b => field_input b.(bbody) && runtime_fragment b.(bbody)) brs
      end = true)
     (use : graded_case_mode ci = MMany ->
@@ -590,7 +573,7 @@ Proof.
   rw case_branch_type_fst (case_branch_context_eq (p := p) cache) in hb.
   depelim sub. constructor.
   - split; [reflexivity|]. destruct (graded_case_mode ci).
-    + apply Bool.andb_true_iff in ok as [head _]. exact (static_argument hb head).
+    + exact (static_argument hb).
     + specialize (use eq_refl). apply Bool.andb_true_iff in use as [used _].
       rw !Bool.andb_true_iff in ok. destruct ok as [[shape frag] _].
       assert (data : forall A, retained_domain A br.(bbody) = true) by (unfold retained_domain; now rw shape).
@@ -599,7 +582,7 @@ Proof.
       rw grades_app /inst_case_branch_context /inst_case_context grades_subst_context grades_instance.
       exact used.
   - apply ih; [exact sub| |].
-    + destruct (graded_case_mode ci); now apply Bool.andb_true_iff in ok as [_ ok].
+    + destruct (graded_case_mode ci); [reflexivity|now apply Bool.andb_true_iff in ok as [_ ok]].
     + intro active. specialize (use active). now apply Bool.andb_true_iff in use as [_ use].
 Qed.
 
@@ -618,13 +601,12 @@ Proof.
   pose proof (tc := type_Case Σ Γ ci p c brs _ _ md id hd hp hc
     (case_side_conditions_c_of hs) (case_branch_typing_c_of hb) sorted).
   eexists _, _, _. split; [exact (sq ((tc, sorted), raise_refl Σ Γ _))|].
-  cbn [runtime_fragment] in ok. rw !Bool.andb_true_iff in ok.
-  destruct ok as [[[motive inds] static] ok].
+  cbn [runtime_fragment] in ok.
   refine (graded_case_accepts wfΣ hInj hHeads hNorm hComparison translated conversion instances
     settings.(direct_complete_instances) Γ ci p c brs md id (check_input Γ)
     (static_inputs Γ p.(pindices)) (fun Ξ => infer_static settings (trans p.(preturn)) Ξ)
     (argument Γ c (graded_case_mode ci)) (branch_inputs (graded_case_mode ci) brs)
-    hd hs hp hc hb _ _ (static_indices Γ _ inds) (fragment_static_complete settings hp motive) _ _).
+    hd hs hp hc hb _ _ (static_indices Γ _) (graded_static_complete settings hp) _ _).
   all: assert (mode : graded_case_mode ci = result_mode MMany p.(psort))
     by (apply graded_case_mode_spec; destruct hs; assumption).
   all: cbn [usage at_grade runtime_usage runtime_usage_in] in use.
@@ -639,14 +621,14 @@ Proof.
       rw context_assumptions_rev context_assumptions_subst_instance
         (onNpars (on_declared_inductive (wfΣ := wfΣ) hd).1) -(proj1 pred)
         (firstn_app_left _ _ _ eq_refl) in parameters.
-      pose proof (checked := static_slots Γ _ _ parameters static).
+      pose proof (checked := static_slots Γ _ _ parameters).
       now rw rev_subst_instance argument_grades_instance in checked.
     + unfold result_mode in mode. destruct (Sort.is_sprop p.(psort)); [discriminate|].
       destruct id.(ind_relevance), (constructor_mode id); try discriminate.
       rw !Bool.andb_true_iff in use, ok.
-      exact (runtime_slots Γ _ _ pars static (proj1 (proj1 ok)) (proj1 (proj1 use))).
+      exact (runtime_slots Γ _ _ pars (proj1 (proj1 ok)) (proj1 (proj1 use))).
   - destruct (graded_case_mode ci).
-    + apply Bool.andb_true_iff in ok as [sc _]. exact (static_argument hc sc).
+    + exact (static_argument hc).
     + unfold result_mode in mode. destruct (Sort.is_sprop p.(psort)); [discriminate|].
       destruct id.(ind_relevance), (constructor_mode id); try discriminate.
       rw !Bool.andb_true_iff in use, ok.
@@ -654,7 +636,7 @@ Proof.
         (prefix_finish (scrut _ (hc, proj2 (proj1 use)) (proj2 (proj1 ok))))).
   - destruct hb as [_ typed]. refine (case_branches _ _ _ _ _ _ _ _ typed sub _ _).
     + destruct (graded_case_mode ci).
-      * now apply Bool.andb_true_iff in ok as [_ ok].
+      * reflexivity.
       * destruct id.(ind_relevance), (constructor_mode id); try discriminate.
         now apply Bool.andb_true_iff in ok as [_ ok].
     + intro active. rw active /result_mode in mode.
@@ -671,23 +653,22 @@ Proof.
   - exact (template_direct_infer_terms_complete settings ht.1).2.
   - destruct (inversion_tUp ht.1) as [st _].
     exact (ready_lift ht.1 (ih Γ _ _ (st, ht.2) ok)).
-  - exact (fragment_static_complete settings ht.1 ok).
-  - rw !Bool.andb_true_iff in ok. destruct ok as [[ns dom] body].
+  - exact (graded_static_complete settings ht.1).
+  - rw !Bool.andb_true_iff in ok. destruct ok as [ns body].
     destruct (annotated_lambda_parts ht.1) as [_ [_ hb]].
     destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
     apply Bool.negb_true_iff in ns. rw ns in use.
-    exact (ready_lambda ty dom (prefix_finish (ih _ _ _ (hb, use) body))).
+    exact (ready_lambda ty (prefix_finish (ih _ _ _ (hb, use) body))).
   - destruct (inversion_tLetIn ht.1) as [st [[hv [sa [_ [[eq rel]]]]] [_ hb]]].
     cbn in eq, rel. subst sa.
     destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
     apply Bool.andb_true_iff in use as [uv ub].
     destruct (direct_grade na) eqn:grade.
-    + rw !Bool.andb_true_iff in ok. destruct ok as [[b dom] body].
-      exact (ready_zero_let ty grade b dom (prefix_finish (ih _ _ _ (hb, ub) body))).
-    + rw !Bool.andb_true_iff in ok. destruct ok as [[[data b] dom] body].
+    + exact (ready_zero_let ty grade (prefix_finish (ih _ _ _ (hb, ub) ok))).
+    + rw !Bool.andb_true_iff in ok. destruct ok as [[data b] body].
       rw -(direct_grade_spec _ _ rel) grade in uv.
       exact (ready_retained_let ty grade data (prefix_finish (ih _ _ _ (hv, uv) b))
-        dom (prefix_finish (ih _ _ _ (hb, ub) body))).
+        (prefix_finish (ih _ _ _ (hb, ub) body))).
   - rw !Bool.andb_true_iff in ok. destruct ok as [[ns funok] argok].
     destruct (annotated_app_inversion ht.1) as [[_ [sa [_ [[eq rel]]]]] [_ [hf ha]]].
     cbn in eq, rel. subst sa.
@@ -696,18 +677,17 @@ Proof.
     apply Bool.andb_true_iff in use as [uf ua].
     apply (prefix_apply hf ha (ih _ _ _ (hf, uf) funok)).
     rw -(direct_grade_spec _ _ rel) in ua. destruct (direct_grade na).
-    + exact (static_argument ha argok).
+    + exact (static_argument ha).
     + apply Bool.andb_true_iff in argok as [data argok].
       exact (retained_argument_complete ha data (prefix_finish (ih _ _ _ (ha, ua) argok))).
-  - exact (prefix_inductive ht.1 ok).
+  - exact (prefix_inductive ht.1).
   - assert (sub : All (subterm_complete Γ) args).
     { clear ht ok. induction args as [|a args tail]; constructor; [exact (ih Γ a)|exact tail]. }
     destruct ht as [ty use].
     destruct (inversion_tConstruct (wfΣ := wfΣ) ty) as [md [id [cd [hw [decl [consistent spine]]]]]].
     cbn [usage at_grade runtime_usage runtime_usage_in] in use.
     rw (declared_runtime_constructor wfΣ decl) in ok, use.
-    apply Bool.andb_true_iff in ok as [static checks].
-    pose proof (accepted := runtime_slots _ _ _ sub static checks use).
+    pose proof (accepted := runtime_slots _ _ _ sub ok use).
     pose proof (run := graded_constructor_complete wfΣ translated instances
       settings.(direct_complete_instances) Γ (check_input Γ) _ _ _ _ _ _ _ hw decl
       consistent spine accepted).

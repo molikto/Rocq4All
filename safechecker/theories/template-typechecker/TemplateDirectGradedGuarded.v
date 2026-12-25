@@ -100,7 +100,7 @@ Definition graded_settings : direct_complete_settings Σ := {|
 
 Theorem infer_template_direct_runtime_guarded_complete Γ t A
     (typed : graded_typing Σ Γ MMany t A)
-    (supported : runtime_fragment graded_settings t = true)
+    (supported : runtime_fragment (Σ := Σ) t = true)
     (certificate : direct_guarded_certificate declarations (global_ext_levels Σ) Σ Σ.1.(PCUICEnvironment.retroknowledge) valid_sort guard (trans_local Γ)) :
   exists T s,
     infer_template_direct_runtime_guarded declarations (global_ext_levels Σ) Σ Σ.1.(PCUICEnvironment.retroknowledge) valid_sort guard
