@@ -23,6 +23,26 @@ Qed.
 Lemma code_done E t : head_value t = true -> code_step E t = None.
 Proof. destruct t; try discriminate; reflexivity. Qed.
 
+(** Unlike fuel-bounded execution, [advance] fails if the machine stops
+    before the requested number of steps. *)
+Fixpoint advance E L n t : option term :=
+  match n with
+  | 0 => Some t
+  | S n => match local_step E L t with
+           | Some u => advance E L n u
+           | None => None
+           end
+  end.
+
+Lemma advance_run E L n t u :
+  advance E L n t = Some u ->
+  forall more, run_local E L (n + more) t = run_local E L more u.
+Proof.
+  induction n in t |- *; cbn [advance Nat.add run_local].
+  - intro e. now injection e as ->.
+  - destruct (local_step E L t); [apply IHn|discriminate].
+Qed.
+
 Section Simulation.
 Context {positivity_criterion : PositivityCriterion} {positivity_stable : PositivityStable}
   {cf : checker_flags} {gc : GuardChecker} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
@@ -162,28 +182,31 @@ Fixpoint trace_length {j} (h : normal_derivation Σ j) : nat :=
 Definition execute_open Γ fuel t :=
   run_local (compile_globals Σ) (compile_locals Σ Γ) fuel (erase_runtime Σ t).
 
-Definition follows_open j : normal_derivation Σ j -> Prop :=
+Definition counts j : normal_derivation Σ j -> Prop :=
   match j as j' return normal_derivation Σ j' -> Prop with
   | nj_red Γ t u => fun h => check_lets Σ Γ = true ->
       forall T, observable (Σ := Σ) Γ T -> graded_typing Σ Γ MMany t T ->
-      forall more, execute_open Γ (trace_length h + more) t = execute_open Γ more u
+      advance (compile_globals Σ) (compile_locals Σ Γ) (trace_length h) (erase_runtime Σ t) =
+        Some (erase_runtime Σ u)
   | _ => fun _ => True
   end.
 
-Lemma follow_open j (h : normal_derivation Σ j) : follows_open j h.
+Lemma count_steps j (h : normal_derivation Σ j) : counts j h.
 Proof.
-  induction h; cbn [follows_open] in *; try exact I; [intros; reflexivity|].
-  intros local Ty obs typed more.
+  induction h; cbn [counts] in *; try exact I; [intros; reflexivity|].
+  intros local Ty obs typed. cbn [trace_length advance].
+  rewrite (simulate_open_step obs typed h1).
   pose proof (open_step wfΣ hNorm hInj globals h1 obs typed) as ok.
-  pose proof (graded_whred1 wfΣ hNorm hInj globals h1 ok local typed).1 as tu.
-  unfold execute_open. cbn [trace_length Nat.add run_local].
-  rewrite (simulate_open_step obs typed h1). exact (IHh2 local _ obs tu more).
+  exact (IHh2 local _ obs (graded_whred1 wfΣ hNorm hInj globals h1 ok local typed).1).
 Qed.
 
 Theorem simulate_open_trace {Γ t u T} (h : whred Σ Γ t u) :
   check_lets Σ Γ = true -> observable (Σ := Σ) Γ T -> graded_typing Σ Γ MMany t T ->
   forall more, execute_open Γ (trace_length h + more) t = execute_open Γ more u.
-Proof. intro local. exact (follow_open _ h local T). Qed.
+Proof.
+  intros local obs typed.
+  exact (advance_run _ _ _ _ _ (count_steps _ h local T obs typed)).
+Qed.
 
 Context (env : core_globals Σ = true).
 

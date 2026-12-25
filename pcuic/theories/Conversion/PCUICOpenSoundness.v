@@ -10,17 +10,6 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec
   PCUICOpenPreservation PCUICRuntimeSimulation PCUICOpenNormal.
 Import ComputationalSoundness.
 
-(** Unlike fuel-bounded execution, [advance] fails if the machine stops
-    before the requested number of steps. *)
-Fixpoint advance E L n t : option term :=
-  match n with
-  | 0 => Some t
-  | S n => match local_step E L t with
-           | Some u => advance E L n u
-           | None => None
-           end
-  end.
-
 Lemma advance_length E L n m t u v :
   advance E L n t = Some u -> local_step E L u = None ->
   advance E L m t = Some v -> local_step E L v = None ->
@@ -71,24 +60,6 @@ Proof.
     pose proof (open_step wfΣ hNorm hInj globals step obs typed) as ok.
     destruct (graded_whred1 wfΣ hNorm hInj globals step ok local typed) as [tu conv].
     exact (tu, (conv, simulate_open_step wfΣ hNorm hInj globals obs typed step)).
-Qed.
-
-Definition counts j : normal_derivation Σ j -> Prop :=
-  match j as j' return normal_derivation Σ j' -> Prop with
-  | nj_red Γ t u => fun h => check_lets Σ Γ = true ->
-      forall T, observable (Σ := Σ) Γ T -> graded_typing Σ Γ MMany t T ->
-      advance (compile_globals Σ) (compile_locals Σ Γ) (trace_length h) (erase_runtime Σ t) =
-        Some (erase_runtime Σ u)
-  | _ => fun _ => True
-  end.
-
-Lemma count_steps j (h : normal_derivation Σ j) : counts j h.
-Proof.
-  induction h; cbn [counts] in *; try exact I; [intros; reflexivity|].
-  intros local Ty obs typed. cbn [trace_length advance].
-  rewrite (simulate_open_step wfΣ hNorm hInj globals obs typed h1).
-  pose proof (open_step wfΣ hNorm hInj globals h1 obs typed) as ok.
-  exact (IHh2 local _ obs (graded_whred1 wfΣ hNorm hInj globals h1 ok local typed).1).
 Qed.
 
 Theorem reflect_open_steps n {Γ t T v} :
