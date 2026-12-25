@@ -284,6 +284,7 @@ theories/template-typechecker/TemplateDirectGradedCaseComplete.v
 theories/template-typechecker/TemplateDirectGradedProofComplete.v
 theories/template-typechecker/TemplateDirectGradedComplete.v
 theories/template-typechecker/TemplateDirectGradedGuarded.v
+theories/template-typechecker/TemplateDirectGradedEnvComplete.v
 theories/template-typechecker/TemplateDirectGradedCompleteTests.v
 theories/template-typechecker/TemplateDirectGradedBlock.v
 theories/template-typechecker/TemplateDirectGradedEnv.v
