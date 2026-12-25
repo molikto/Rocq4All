@@ -11,7 +11,7 @@ From MetaRocq.Export Require Import ExportJsonTerm LeanAst LeanQuotient LeanTran
 Import ListNotations.
 Local Open Scope bs_scope.
 Local Open Scope ires_scope.
-Definition comparison_binder name := {| binder_name := nNamed name; binder_relevance := Relevant |}.
+Definition comparison_binder name := {| binder_name := nNamed name; binder_relevance := Relevant; binder_mult := MMany |}.
 
 (** Zero universe arguments can be retained as numeric zero in a
     polymorphic declaration, or erased in the legacy specialization. *)
@@ -115,7 +115,7 @@ Definition comparison_proof syms state env proposition : M (option (term * istat
    | Some _ => mret (Some (proof,state))
    | None =>
      let declaration := {| Env.cst_type := proposition; Env.cst_body := Some proof;
-       Env.cst_universes := Monomorphic_ctx; Env.cst_relevance := Irrelevant;
+       Env.cst_universes := Monomorphic_ctx; Env.cst_relevance := Irrelevant; Env.cst_mult := MMany;
        Env.cst_quot := None; Env.cst_height := definition_height state (Some proof); Env.cst_abbrev := false; Env.cst_opaque := false  |} in
      mret (Some (tConst key [],push state key (Env.ConstantDecl declaration)))
    end
