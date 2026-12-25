@@ -102,7 +102,7 @@ Local Ltac sort_variable :=
 
 Local Ltac start_body :=
   unfold runtime; apply (proj1 (hasdef_equiv _ _ _));
-  cbn [pass_argument bind_argument template_direct_runtime];
+  cbn [pass_argument bind_argument template_direct_runtime template_direct_runtime_guarded];
   unfold direct_lambda; eapply direct_bind_some; [sort_variable|].
 
 Local Ltac expose_application :=
