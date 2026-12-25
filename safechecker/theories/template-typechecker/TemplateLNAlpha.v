@@ -67,9 +67,9 @@ Fixpoint equal (x y : Ast.term) : bool :=
     match x, y with
     | Ast.tProd na A B, Ast.tProd nb D E
     | Ast.tLambda na A B, Ast.tLambda nb D E =>
-        eqb na.(binder_relevance) nb.(binder_relevance) &&& equal A D &&& equal B E
+        eqb (binder_key na) (binder_key nb) &&& equal A D &&& equal B E
     | Ast.tLetIn na v A b, Ast.tLetIn nb w D e =>
-        eqb na.(binder_relevance) nb.(binder_relevance) &&& equal v w &&&
+        eqb (binder_key na) (binder_key nb) &&& equal v w &&&
         equal A D &&& equal b e
     | Ast.tApp f xs, Ast.tApp g ys =>
         equal f g &&& lazy_forallb2 equal xs ys
