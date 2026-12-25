@@ -8,7 +8,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICCumulativitySpec
   PCUICDeepNormal PCUICDeepNormalDeterminism PCUICNormalInjectivity
   PCUICUsage PCUICUsageTyping PCUICGlobalUsage PCUICGlobalTyping
   PCUICGradedReduction PCUICGradedEval PCUICRuntimeObservation
-  PCUICRuntimeCertificate PCUICRuntimeValues.
+  PCUICRuntimeCertificate PCUICRuntimeValues PCUICOpenPreservation.
 
 Section Safety.
 Context {positivity_criterion : PositivityCriterion} {positivity_stable : PositivityStable}
@@ -59,37 +59,14 @@ Lemma observed_next {t u T} :
   whred1 Σ [] t u -> ∑ step : whred1 Σ [] t u, runtime_path step = true.
 Proof.
   intros obs typed actual.
-  destruct (observed_progress obs typed) as [val|[v [step ok]]].
-  - exfalso. exact (deep_whnf_nostep wfΣ (value_normal val) actual).
-  - pose proof (weak_head_step_unique wfΣ _ _ _ _ actual step) as e.
-    subst u. now exists step.
-Qed.
-
-Definition observed_trace_property j : Type :=
-  match j with
-  | nj_red Γ t u => Γ = [] -> forall T, observable (Σ := Σ) [] T ->
-      graded_typing Σ [] MMany t T ->
-      ∑ h : whred Σ [] t u, runtime_path h = true
-  | _ => unit
-  end.
-
-Lemma observed_trace j (h : normal_derivation Σ j) : observed_trace_property j.
-Proof.
-  induction h; cbn [observed_trace_property] in *; try exact tt.
-  - intros. exists (dn_red_refl Σ [] t). reflexivity.
-  - intros -> Ty obs typed.
-    destruct (observed_next obs typed h1) as [step ok].
-    pose proof (graded_whred1 wfΣ hNorm hInj globals step ok eq_refl typed).1 as tu.
-    destruct (IHh2 eq_refl Ty obs tu) as [rest path].
-    exists (dn_red_step Σ [] t u v step rest). cbn [runtime_path]. now rewrite ok.
+  exists actual. exact (open_step wfΣ hNorm hInj globals actual obs typed).
 Qed.
 
 Theorem observed_preservation {t u T} :
   observable (Σ := Σ) [] T -> graded_typing Σ [] MMany t T ->
   whred Σ [] t u -> graded_typing Σ [] MMany u T × (Σ ⨾ [] ⊢ t ≡ u : T).
 Proof.
-  intros obs typed h. destruct (observed_trace _ h eq_refl T obs typed) as [trace ok].
-  exact (graded_whred wfΣ hNorm hInj globals trace ok eq_refl typed).
+  intros obs typed h. exact (open_preservation wfΣ hNorm hInj globals h eq_refl obs typed).
 Qed.
 
 Theorem observed_safety {t u T} :

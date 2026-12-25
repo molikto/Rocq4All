@@ -205,6 +205,7 @@ theories/Conversion/PCUICRuntimeSpine.v
 theories/Conversion/PCUICRuntimeObservation.v
 theories/Conversion/PCUICRuntimeCertificate.v
 theories/Conversion/PCUICRuntimeValues.v
+theories/Conversion/PCUICOpenPreservation.v
 theories/Conversion/PCUICRecursiveSafety.v
 theories/Conversion/PCUICRuntimeSimulation.v
 theories/Conversion/PCUICRuntimeSoundness.v
