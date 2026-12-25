@@ -102,14 +102,14 @@ Lemma certified_inferred_product_cache Γ h T na sa sb A B nA nB
   {sT : sort & {nT : normal_form &
     TypingCertificates.deep_type Σ Γ T nT sT *
     (normal_type_el_eqb Σ sT nT (Sort.sort_of_product sa sb)
-      (nfProd na.(binder_relevance) sa sb nA nB) = true)}}.
+      (nfProd (binder_key na) sa sb nA nB) = true)}}.
 Proof.
   intros inferred annotated.
   destruct (annotated_typing_boundary annotated) as [r sortedProduct].
   destruct (inversion_tProd sortedProduct) as [binder body].
   pose proof (type_Prod Σ Γ na A B sa sb binder body) as canonicalProduct.
   assert (productCache : TypingCertificates.deep_type Σ Γ (tProd na sa sb A B)
-    (nfProd na.(binder_relevance) sa sb nA nB) (Sort.sort_of_product sa sb)).
+    (nfProd (binder_key na) sa sb nA nB) (Sort.sort_of_product sa sb)).
   { eapply TypingCertificates.dn_type_red.
     - eapply TypingCertificates.dn_red_type.
       + exact canonicalProduct.

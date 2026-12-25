@@ -92,7 +92,7 @@ Theorem raise_conversion {Γ P A} : Raise Σ Γ P A ->
   ea x'' = ea x -> ea y'' = ea y ->
   (conv Γ x'' y'' P -> conv Γ x y A) * (conv Γ x y A -> conv Γ x'' y'' P).
 Proof.
-  induction 1 as [Γ X A c|Γ X A a b c c' w l|Γ X A na sD sX D X' na' sD' sA D' A' c cd c' r IH];
+  induction 1 as [Γ X A c|Γ X A a b c c' w l|Γ X A na sD sX D X' na' sD' sA D' A' c cd c' ann r IH];
     intros x'' y'' x y hx'' hy'' hx hy ex ey.
   - pose proof (chain_retype wfΣ c hx'') as hx''A.
     pose proof (chain_retype wfΣ c hy'') as hy''A.

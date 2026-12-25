@@ -298,7 +298,7 @@ Proof.
     pose proof (type_Prod Σ Γ na A B sA sB l
       (C.deep_type_has_type Σ _ _ _ _ cert4)) as sortedProduct.
     assert (product : C.deep_type Σ Γ (tProd na sA sB A B)
-      (nfProd na.(binder_relevance) sA sB nA nB) (Sort.sort_of_product sA sB)).
+      (nfProd (binder_key na) sA sB nA nB) (Sort.sort_of_product sA sB)).
     { eapply C.dn_type_red.
       - eapply C.dn_red_type; [exact sortedProduct|apply C.dn_red_refl|apply C.dn_whnf_prod|].
         apply conv_Refl. exact sortedProduct.
@@ -398,7 +398,7 @@ Proof.
       (C.deep_type_has_type Σ _ _ _ _ cert2)) as canonicalProduct.
     assert (productCache : C.deep_type Σ Γ
       (tProd a.(aa_name) a.(aa_sdom) a.(aa_scod) a.(aa_dom) a.(aa_cod))
-      (nfProd a.(aa_name).(binder_relevance) a.(aa_sdom) a.(aa_scod) nA nB)
+      (nfProd (binder_key a.(aa_name)) a.(aa_sdom) a.(aa_scod) nA nB)
       (Sort.sort_of_product a.(aa_sdom) a.(aa_scod))).
     { eapply C.dn_type_red.
       - eapply C.dn_red_type; [exact canonicalProduct|apply C.dn_red_refl|apply C.dn_whnf_prod|].

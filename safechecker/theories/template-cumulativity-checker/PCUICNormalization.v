@@ -173,13 +173,13 @@ Proof.
   refine (when_verified (normal_sort_eqb Σ S (Sort.sort_of_product sa sb)) _). intro sorts.
   destruct (rec (task_type Γ A sa)) as [[nA hA]|]; [|exact None].
   destruct (rec (task_type (Γ ,, vass na sa A) B sb)) as [[nB hB]|]; [|exact None].
-  refine (when_verified (normal_form_eqb Σ nTf (nfProd na.(binder_relevance) sa sb nA nB)) _). intro types.
+  refine (when_verified (normal_form_eqb Σ nTf (nfProd (binder_key na) sa sb nA nB)) _). intro types.
   destruct (rec (task_term Γ a A nA sa hA)) as [[narg harg]|]; [|exact None].
   (* the result type is read off the head's product, so the argument is also
      normalized at that product's domain *)
   destruct (rec (task_type Γ A' sa')) as [[nA' hA']|]; [|exact None].
   destruct (rec (task_term Γ a A' nA' sa' hA')) as [[narg' harg']|]; [|exact None].
-  refine (finish_neutral rec Γ _ (nfApp na.(binder_relevance) sa sb nf nA nB narg) (subst0 [a] B') sb' _).
+  refine (finish_neutral rec Γ _ (nfApp (binder_key na) sa sb nf nA nB narg) (subst0 [a] B') sb' _).
   exact (dn_neutral_app Σ Γ na sa sb A B f a S nf nA nB narg na' sa' sb' A' B' nTf narg' nA'
     neutral notfix rel (computed_type_sort_wf _ hT) sorts hf
     (lift_computed_type Γ _ nTf S hT (dn_whnf_prod Σ Γ na' sa' sb' A' B')) hA hB types harg harg').
@@ -231,7 +231,7 @@ Proof.
     refine (when_verified (normal_sort_eqb Σ S (Sort.sort_of_product sa sb)) _). intro sorts.
     destruct (rec (task_type Γ A sa)) as [[nA hA]|]; [|exact None].
     destruct (rec (task_type (Γ ,, vass na sa A) B sb)) as [[nB hB]|]; [|exact None].
-    exact (Some (existT _ (nfProd na.(binder_relevance) sa sb nA nB)
+    exact (Some (existT _ (nfProd (binder_key na) sa sb nA nB)
       (dn_normal_prod Σ Γ na sa sb A B S U nA nB rel hType sorts hA hB))).
   - destruct (lookup_inductive Σ ind) as [[md id]|] eqn:lookup; [|exact None].
     assert (declared : declared_inductive Σ ind md id).
@@ -251,11 +251,11 @@ Definition normalize_term_function (rec : normalization_worker) Γ f na sa sb A 
     (sorts : normal_sort_eqb Σ S (Sort.sort_of_product sa sb) = true)
     (hA : deep_type Σ Γ A nA sa) (hB : deep_type Σ (Γ ,, vass na sa A) B nB sb) :
     option ({n & deep_normal_whnf Σ Γ f n (tProd na sa sb A B)
-      (nfProd na.(binder_relevance) sa sb nA nB) S}).
+      (nfProd (binder_key na) sa sb nA nB) S}).
 Proof.
   destruct (rec (task_term (Γ ,, vass na sa A)
     (tApp na sa sb (lift0 1 A) (lift 1 1 B) (lift0 1 f) (tRel 0)) B nB sb hB)) as [[nf body]|]; [|exact None].
-  exact (Some (existT _ (nfLambda na.(binder_relevance) sa sb nA nB nf)
+  exact (Some (existT _ (nfLambda (binder_key na) sa sb nA nB nf)
     (dn_normal_fun Σ Γ na sa sb f A B S nA nB nf normal sorted rel sorts hA hB body))).
 Defined.
 
