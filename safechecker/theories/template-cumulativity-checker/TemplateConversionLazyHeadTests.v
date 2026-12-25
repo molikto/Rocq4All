@@ -38,7 +38,7 @@ Definition loop_declarations :=
      (kn, Env.ConstantDecl
        {| Env.cst_type := cb.(Env.cst_type); Env.cst_body := cb.(Env.cst_body);
           Env.cst_universes := cb.(Env.cst_universes);
-          Env.cst_relevance := cb.(Env.cst_relevance); Env.cst_quot := cb.(Env.cst_quot);
+          Env.cst_relevance := cb.(Env.cst_relevance); Env.cst_mult := cb.(Env.cst_mult); Env.cst_quot := cb.(Env.cst_quot);
           Env.cst_height := 1; Env.cst_abbrev := cb.(Env.cst_abbrev); Env.cst_opaque := cb.(Env.cst_opaque) |})
    | Env.InductiveDecl _ => (kn, decl)
    end) recursive_projection_declarations.

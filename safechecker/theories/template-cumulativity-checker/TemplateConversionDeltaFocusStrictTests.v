@@ -19,7 +19,7 @@ Example transparent_quotient_head_has_priority :
 Proof. vm_compute. reflexivity. Qed.
 Definition irrelevant_fix := tFix
  [{| dname := dh_binder;
-     dtype := tProd {| binder_name := nAnon; binder_relevance := Irrelevant |} dh_value dh_value;
+     dtype := tProd {| binder_name := nAnon; binder_relevance := Irrelevant; binder_mult := MMany |} dh_value dh_value;
      dbody := dh_value; rarg := 0 |}] 0.
 Example irrelevant_fix_argument_is_not_demanded :
  TemplateDeltaStrictFocus.constant dh_env template_exact_universes
