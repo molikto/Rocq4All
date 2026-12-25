@@ -5,7 +5,7 @@
 From MetaRocq.Utils Require Import utils PartialFixpoint.
 From MetaRocq.Common Require Import config BasicAst Kernames UniversesDec Universes Reflect.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICPrimitiveFree
-  PCUICWfUniverses PCUICEnvUniverses PCUICClosedTyp PCUICWeakeningEnvTyp
+  PCUICWfUniverses PCUICEnvUniverses PCUICClosedTyp PCUICWeakeningEnv PCUICWeakeningEnvTyp
   PCUICUsage PCUICUsageTyping PCUICGlobalUsage PCUICGlobalTyping PCUICGlobalWeakening.
 From MetaRocq.PCUIC.Conversion Require Import PCUICNormalCertificate
   PCUICNormalInjectivity PCUICNormalComparisonInduction PCUICChainCollapse.
@@ -107,3 +107,149 @@ Proof.
     constructor; split; [exact I|exact same].
 Qed.
 End Declaration.
+
+(** Each step reads exactly the previously checked suffix. It cannot
+    refer to itself or to a newer declaration. *)
+Section Algorithm.
+Context (sprop : bool) (univs : ContextSet.t)
+  (retro : MetaRocq.Common.Environment.Retroknowledge.t).
+
+Definition direct_graded_step (decls : E.global_declarations) kn (raw : E.global_decl)
+    : partial (option unit) :=
+  if direct_freshb kn decls then
+    match raw, direct_registered_tags retro kn with
+    | E.ConstantDecl c, [] =>
+      let u := c.(E.cst_universes) in
+      if on_udecl_dec univs u then
+        let levels := direct_ext_levels univs u in
+        let constraints := direct_ext_constraints univs u in
+        direct_graded_constant decls
+          (template_environment_universes constraints retro (template_summary_of decls))
+          (direct_sortb sprop levels) (direct_instanceb levels constraints) c
+      else p_ret None
+    | _, _ => p_ret None
+    end
+  else p_ret None.
+
+Fixpoint direct_graded_prefix (raws : E.global_declarations) : partial (option unit) :=
+  match raws with
+  | [] => p_ret (Some tt)
+  | (kn, d) :: rest =>
+      let* _ := direct_graded_prefix rest in direct_graded_step rest kn d
+  end.
+End Algorithm.
+
+Definition direct_graded_environment sprop (raw : E.global_env) :=
+  if on_global_univs_dec raw.(E.universes)
+  then direct_graded_prefix sprop raw.(E.universes) raw.(E.retroknowledge) raw.(E.declarations)
+  else p_ret None.
+
+Section Environment.
+Context {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
+  {pst : PositivityStable} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+  {guard : direct_environment_guard} {check_ind : direct_inductive_worker}
+  (resources : direct_environment_resources guard check_ind)
+  (univs : ContextSet.t) (retro : MetaRocq.Common.Environment.Retroknowledge.t).
+
+Local Abbreviation prefix ds := (mk_global_env univs ds retro).
+
+Lemma direct_graded_step_correct ds decls
+    (wfds : graded_wf (prefix ds))
+    (translated : trans_global_decls ds = Some decls)
+    (hretro : retroknowledge_wellformed_env (prefix ds)) kn raw :
+  exists result, direct_graded_step use_sprop univs retro decls kn raw ↦ result /\
+    match result with
+    | None => True
+    | Some _ => ∥ ∑ d, graded_wf (prefix ((kn, d) :: ds)) *
+        (trans_global_decl kn d = Some raw) *
+        retroknowledge_wellformed_env (prefix ((kn, d) :: ds)) ∥
+    end.
+Proof.
+  unfold direct_graded_step.
+  destruct (direct_freshb kn decls) eqn:fresh;
+    [|exists None; split; [apply hasdef_ret|exact I]].
+  apply (direct_freshb_spec _ _ _ translated) in fresh.
+  destruct raw as [c|]; [|exists None; split; [apply hasdef_ret|exact I]].
+  destruct (direct_registered_tags retro kn) eqn:registered;
+    [|exists None; split; [apply hasdef_ret|exact I]].
+  destruct (on_udecl_dec univs c.(E.cst_universes)) as [udecl|bad];
+    [|exists None; split; [apply hasdef_ret|exact I]].
+  pose (Σ := (prefix ds, c.(E.cst_universes)) : global_env_ext).
+  assert (wfΣ : wf Σ) by exact wfds.1.
+  destruct (resources.(direct_env_injectivity) _ wfΣ) as [hInj].
+  destruct (resources.(direct_env_normalization) _ wfΣ) as [hNorm].
+  destruct (resources.(direct_env_comparison) _ wfΣ) as [hComparison].
+  pose proof (retroI := retroknowledge_wellformed_of_env Σ hretro).
+  rw (TemplateConversionEnvironment.template_summary_translated _ _ translated).
+  destruct (direct_graded_constant_correct (Σ := Σ) wfΣ hInj
+    (comparison_neutral_injectivity hComparison) hNorm hComparison decls translated kn c)
+    as [[[]|] [computed sound]].
+  2: { exists None. split; [exact computed|exact I]. }
+  exists (Some tt). split; [exact computed|].
+  destruct sound as [[d [[typed erased] used]]].
+  assert (equal : d.(cst_universes) = c.(E.cst_universes))
+    by exact (f_equal E.cst_universes erased).
+  assert (head : on_global_decls_data (lift_typing typing) univs retro ds kn (ConstantDecl d)).
+  { refine {| kn_fresh := fresh; on_udecl_udecl := _; on_global_decl_d := _ |}.
+    - cbn. now rw equal.
+    - cbn. rw equal. exact typed. }
+  assert (extended : wf (add_global_decl (prefix ds) (kn, ConstantDecl d))).
+  { destruct wfΣ as [universes tail]. split; [exact universes|]. constructor; assumption. }
+  apply sq. exists (ConstantDecl d). split; [split|].
+  - apply (graded_wf_add wfds extended).
+    eapply check_declaration_extends; [|exact used].
+    intros name decl. apply (extends_lookup _ _ name decl extended).
+    destruct (extends_refl (prefix ds)) as [hu _ hr]. split; [exact hu| |exact hr].
+    apply strictly_extends_decls_extends_part. exists [(kn, ConstantDecl d)]. reflexivity.
+  - cbn [trans_global_decl]. now rw erased.
+  - apply (retroknowledge_wellformed_cons _ _ _ _ _ hretro).
+    intros tag cdecl hc _. exfalso. rw direct_primitive_constant_env in hc.
+    apply (proj2 (direct_registered_tags_spec _ _ _)) in hc. rw registered in hc. exact hc.
+Qed.
+
+Lemma direct_graded_prefix_correct (hunivs : on_global_univs univs) raws :
+  exists result, direct_graded_prefix use_sprop univs retro raws ↦ result /\
+    match result with
+    | None => True
+    | Some _ => ∥ ∑ ds, graded_wf (prefix ds) * (trans_global_decls ds = Some raws) *
+        retroknowledge_wellformed_env (prefix ds) ∥
+    end.
+Proof.
+  induction raws as [|[kn d] rest ih].
+  - exists (Some tt). split; [apply hasdef_ret|]. apply sq. exists [].
+    split; [split; [|reflexivity]|apply retroknowledge_wellformed_nil].
+    split; [split; [exact (box hunivs)|constructor]|reflexivity].
+  - destruct ih as [[[]|] [run accepted]].
+    2: { exists None. split; [now apply direct_bind_none|exact I]. }
+    destruct accepted as [[ds [[wfds translated] hretro]]].
+    destruct (direct_graded_step_correct ds rest wfds translated hretro kn d)
+      as [[[]|] [step sound]].
+    + exists (Some tt). split; [eapply direct_bind_some; [exact run|exact step]|].
+      destruct sound as [[head [[extended erased] valid]]]. apply sq. exists ((kn, head) :: ds).
+      split; [split; [exact extended|now apply trans_global_declarations_cons]|exact valid].
+    + exists None. split; [eapply direct_bind_some; [exact run|exact step]|exact I].
+Qed.
+End Environment.
+
+Theorem direct_graded_environment_correct
+    {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
+    {pst : PositivityStable} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+    {guard check_ind} (resources : direct_environment_resources guard check_ind) raw :
+  exists result, direct_graded_environment use_sprop raw ↦ result /\
+    match result with
+    | None => True
+    | Some _ => ∥ ∑ env, graded_wf env * (trans_global_env env = Some raw) *
+        retroknowledge_wellformed_env env ∥
+    end.
+Proof.
+  destruct raw as [univs decls retro]. unfold direct_graded_environment.
+  destruct (on_global_univs_dec _) as [ok|bad].
+  2: { exists None. split; [apply hasdef_ret|exact I]. }
+  destruct (direct_graded_prefix_correct resources univs retro ok decls)
+    as [[[]|] [run spec]].
+  2: { exists None. split; [exact run|exact I]. }
+  exists (Some tt). split; [exact run|].
+  destruct spec as [[ds [[wfds translated] valid]]].
+  apply sq. exists (mk_global_env univs ds retro). split; [split; [exact wfds|]|exact valid].
+  unfold trans_global_env. cbn [PCUICEnvironment.declarations]. now rw translated.
+Qed.
