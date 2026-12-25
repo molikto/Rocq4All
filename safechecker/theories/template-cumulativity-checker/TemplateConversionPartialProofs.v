@@ -2280,7 +2280,7 @@ Context {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion} {pst
 Lemma quot_schema_matched_binder q m e k matched u :
  (match k with QuotLift => matched = 5 | QuotInd => matched = 4 | _ => False end) ->
  telescope_binder matched (PCUICEnvironment.quot_type q m e k)@[u] =
-   Some {| binder_name := nNamed "q"; binder_relevance := Relevant |}.
+   Some (mkBindAnn (nNamed "q") Relevant).
 Proof.
  destruct k; try contradiction; intros ->; reflexivity.
 Qed.

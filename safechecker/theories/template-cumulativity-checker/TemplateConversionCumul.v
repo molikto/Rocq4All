@@ -108,7 +108,7 @@ Definition template_cumul_step (q : template_cumul_request) :
       | None => o_ret None
       end
   | cumul_heads_prods na D B' na' D' A' =>
-      if eqb na.(binder_relevance) na'.(binder_relevance) then
+      if eqb (binder_key na) (binder_key na') then
         orec_bind (o_lift (template_cumul_conv Γ D D')) (fun domains =>
         match domains with
         | Some true =>

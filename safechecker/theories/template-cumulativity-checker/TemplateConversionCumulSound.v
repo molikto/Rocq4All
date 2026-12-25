@@ -206,7 +206,7 @@ Proof.
       constructor. exact (PCUICArityRaise.raise_sort _ _ _ _ b a chB (chain_sym chA) wa
         (template_sort_leq_sound _ _ _ leq)).
   - cbn [template_cumul_heads].
-    destruct (eqb (binder_relevance na) (binder_relevance na')) eqn:rel; cbn [orec_ind_step];
+    destruct (eqb (binder_key na) (binder_key na')) eqn:rel; cbn [orec_ind_step];
       [|intros ?????? ??? [=]].
     cbn [orec_bind o_lift orec_ind_step]. intros hd.
     destruct (value _ hd) as [[]|] eqn:ED; cbn [orec_ind_step];
@@ -238,7 +238,7 @@ Proof.
       constructor. exact (chain_trans chB (chain_trans (chain_sym pp) (chain_sym chA))).
     + rw eplan. split; [discriminate|].
       constructor. exact (PCUICArityRaise.raise_prod _ _ _ _ na sD sX D0 X0 na' sD' sA' D0' A0'
-        chB (chain_sym cd) (chain_sym chA) ihr).
+        chB (chain_sym cd) (chain_sym chA) (eqb_eq _ _ rel) ihr).
   - rw other. cbn [orec_bind o_lift orec_ind_step]. intros hc.
     destruct (value _ hc) as [[]|] eqn:EC; cbn [orec_ind_step cumul_accept];
       intros Γ B A sB sA plan e hB hA hr; try discriminate.
