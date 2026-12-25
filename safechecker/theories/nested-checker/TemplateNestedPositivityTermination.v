@@ -2429,13 +2429,13 @@ Definition nested_typed_opening_local_normalization declarations constraints kn 
 
 Lemma nested_typed_frontier_inspection_path declarations constraints kn child parent :
   nested_typed_opening_frontier declarations constraints kn child parent ->
-  clos_trans _ (nested_typed_inspection_descent declarations constraints kn)child parent.
+  Relation_Operators.clos_trans _ (nested_typed_inspection_descent declarations constraints kn)child parent.
 Proof.
   intros[boundary[path[opened opening]]].
-  assert(first:clos_trans _ (nested_typed_inspection_descent declarations constraints kn)child boundary)
-   by(now apply t_step).
+  assert(first:Relation_Operators.clos_trans _ (nested_typed_inspection_descent declarations constraints kn)child boundary)
+   by(now apply Relation_Operators.t_step).
   clear opening opened. induction path.
-  - eapply t_trans;[exact first|apply t_step;exact(proj1 H)].
+  - eapply Relation_Operators.t_trans;[exact first|apply Relation_Operators.t_step;exact(proj1 H)].
   - exact first.
   - apply IHpath2,IHpath1;exact first.
 Qed.

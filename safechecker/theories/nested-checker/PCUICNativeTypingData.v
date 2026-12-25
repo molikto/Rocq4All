@@ -62,7 +62,7 @@ Fixpoint native_lookup (ds : NT.Env.global_declarations) kn :=
 Definition native_block := match native_lookup native_env.(NT.Env.declarations) native_owner.(inductive_mind) with
  | Some (NT.Env.InductiveDecl md) => Some md | _ => None end.
 
-Definition witness_name : aname := {| binder_name := nAnon; binder_relevance := Relevant |}.
+Definition witness_name : aname := mkBindAnn nAnon Relevant.
 Definition witness_sort := Sort.type0.
 Definition witness_type := NP.tSort witness_sort.
 Definition witness_app f a := NP.tApp witness_name witness_sort witness_sort witness_type witness_type f a.
@@ -205,7 +205,7 @@ Definition annotate_global_uncached (d : kername * NT.Env.global_decl) : kername
  | NT.Env.InductiveDecl md => NEP.InductiveDecl (annotate_block d.1 md)
  | NT.Env.ConstantDecl cb => NEP.ConstantDecl
    {| NEP.cst_type := annotate cb.(NT.Env.cst_type); NEP.cst_body := option_map annotate cb.(NT.Env.cst_body);
-      NEP.cst_universes := cb.(NT.Env.cst_universes); NEP.cst_relevance := cb.(NT.Env.cst_relevance); NEP.cst_quot := cb.(NT.Env.cst_quot) ; NEP.cst_height := cb.(NT.Env.cst_height); NEP.cst_abbrev := cb.(NT.Env.cst_abbrev); NEP.cst_opaque := cb.(NT.Env.cst_opaque)  |}
+      NEP.cst_universes := cb.(NT.Env.cst_universes); NEP.cst_relevance := cb.(NT.Env.cst_relevance); NEP.cst_mult := cb.(NT.Env.cst_mult); NEP.cst_quot := cb.(NT.Env.cst_quot) ; NEP.cst_height := cb.(NT.Env.cst_height); NEP.cst_abbrev := cb.(NT.Env.cst_abbrev); NEP.cst_opaque := cb.(NT.Env.cst_opaque)  |}
  end).
 (** Memoize the few declaration bodies inspected by the witness tactics.
     Skipped environment entries retain lazy annotation; eager translation of
