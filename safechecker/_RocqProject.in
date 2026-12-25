@@ -273,6 +273,7 @@ theories/template-typechecker/TemplateDirectGradedCase.v
 theories/template-typechecker/TemplateDirectGradedFix.v
 theories/template-typechecker/TemplateDirectGradedInductive.v
 theories/template-typechecker/TemplateDirectGradedProof.v
+theories/template-typechecker/TemplateDirectGradedSort.v
 theories/template-typechecker/TemplateDirectGraded.v
 theories/template-typechecker/TemplateDirectGradedLeaves.v
 theories/template-typechecker/TemplateDirectGradedAgreement.v
