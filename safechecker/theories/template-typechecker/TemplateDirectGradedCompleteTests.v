@@ -7,7 +7,7 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICWfUniverses
   PCUICUsage PCUICUsageTyping PCUICGradedReductionTests PCUICGradedSafetyTests PCUICResultTests.
 From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
 From MetaRocq.SafeChecker Require Import TemplateDirectCheck TemplateDirectCheckCompleteness
-  TemplateDirectGradedComplete.
+  TemplateDirectGradedComplete TemplateDirectGradedDomains.
 
 Module GradedCompletenessTests.
 Import GradedTraceTests.
@@ -87,5 +87,12 @@ Proof. reflexivity. Qed.
 Example retained_higher_order_field (ind : inductive) :
   field_input (tLambda keep s s (tInd ind [] []) (tInd ind [] []) (tRel 0)) = true.
 Proof. reflexivity. Qed.
+
+Example bound_result :
+  nonarity_domain (tProd keep s s A (tRel 0)) = true /\
+  nonarity_domain (tProd keep s s A (tApp keep s s A A (tRel 0) a)) = true /\
+  nonarity_domain (tProd keep s s A (tRel 1)) = false /\
+  nonarity_domain (tProd keep s s A (tSort s)) = false.
+Proof. repeat split; reflexivity. Qed.
 End Typed.
 End GradedCompletenessTests.

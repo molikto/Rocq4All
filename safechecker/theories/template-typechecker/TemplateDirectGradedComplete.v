@@ -71,19 +71,17 @@ Definition field_input t :=
   proof_input t ||
   match annotated_input_type t with
   | Some (tSort _) => true
-  | Some A => returns_data A
+  | Some A => nonarity_domain A
   | None =>
     match t with tConstruct _ _ _ _ => true | _ => principal_input t || code_input t end
   end.
 
 Definition retained_domain A a :=
-  field_input a || returns_data A || match A with tSort _ => true | _ => false end.
+  field_input a || nonarity_domain A || match A with tSort _ => true | _ => false end.
 
 Lemma retained_lift n A a : retained_domain A a = true -> retained_domain (lift0 n A) a = true.
 Proof.
-  assert (same : forall k, returns_data (lift n k A) = returns_data A).
-  { induction A; intros cutoff; cbn; try reflexivity; now apply IHA2. }
-  unfold retained_domain, lift0. rw same.
+  unfold retained_domain. rw nonarity_domain_lift. unfold lift0.
   destruct A; cbn [lift]; trivial.
 Qed.
 
@@ -259,10 +257,10 @@ Qed.
 Lemma classify_retained {Γ a A} (ha : Σ ⨾ Γ ⊢ a : A) (data : retained_domain A a = true) :
   (principal_input a = true) +
   ((∑ D s, (Σ ⨾ Γ ⊢ a : D) × (Σ ⨾ Γ ⊢ D : tSort s) ×
-    ((Sort.is_sprop s = true) + (returns_data D = true))) +
+    ((Sort.is_sprop s = true) + (nonarity_domain D = true))) +
    (∑ r, Σ ⨾ Γ ⊢ a : tSort r)).
 Proof.
-  unfold retained_domain in data. destruct (field_input a || returns_data A) eqn:allowed.
+  unfold retained_domain in data. destruct (field_input a || nonarity_domain A) eqn:allowed.
   2: { destruct A; try discriminate. right. right. eexists. exact ha. }
   destruct (code_input a) eqn:code.
   { assert (sorted : ∑ s, Σ ⨾ Γ ⊢ a : tSort s).
@@ -314,7 +312,7 @@ Proof.
   { pose proof (raise_chain_right Σ raised (typing_unique wfΣ _ _ _ _ tx hd)) as lift.
     destruct kind as [proof|data].
     - exact (proof_raise_chain settings sb sa (or_intror proof) lift).
-    - exact (raise_data_chain wfΣ hNorm hInj hComparison sb sa data lift). }
+    - exact (raise_nonarity_chain wfΣ hNorm hInj hComparison sb sa data lift). }
   pose proof (by' := chain_trans ch (typing_unique wfΣ _ _ _ _ hd ty)).
   destruct (@direct_model_types_total cf gc pc pst Σ declarations backend conversion
     Γ B Y s r sb sy) as [answer [compared same]].

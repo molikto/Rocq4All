@@ -124,3 +124,104 @@ Proof.
     exact (type_Proj Σ Γ _ _ _ md id cd pd _ _ decl inst hc count pars sorted eq).
 Qed.
 End Inputs.
+
+From MetaRocq.PCUIC Require Import PCUICAstUtils PCUICNormalSyntax PCUICLiftSubst.
+From Equations Require Import Equations.
+From Stdlib Require Import Lia PeanoNat.
+
+(** Track only the product binders just crossed. An outer variable
+    might be a definition and could unfold to a sort. *)
+Fixpoint bound_head (n : nat) (t : term) : bool :=
+  match t with
+  | tRel i => i <? n
+  | tApp _ _ _ _ _ f _ => bound_head n f
+  | _ => false
+  end.
+
+Fixpoint returns_bound (n : nat) (t : term) : bool :=
+  match t with
+  | tProd _ _ _ _ B => returns_bound (S n) B
+  | _ => bound_head n t
+  end.
+
+Definition nonarity_domain A := returns_data A || returns_bound 0 A.
+
+Lemma bound_head_lift k A : forall n, bound_head n (lift k n A) = bound_head n A.
+Proof.
+  induction A; intro cutoff; cbn; try reflexivity; try apply IHA3.
+  destruct (cutoff <=? n) eqn:e; [|reflexivity].
+  apply Nat.leb_le in e. transitivity false; [|symmetry]; apply Nat.ltb_ge; lia.
+Qed.
+
+Lemma nonarity_domain_lift k A :
+  nonarity_domain (lift0 k A) = nonarity_domain A.
+Proof.
+  assert (data : forall n, returns_data (lift k n A) = returns_data A).
+  { induction A; intros cutoff; cbn; try reflexivity; now apply IHA2. }
+  assert (bound : forall n, returns_bound n (lift k n A) = returns_bound n A).
+  { clear data. induction A; intros cutoff; cbn; try reflexivity; try apply IHA2; try apply bound_head_lift.
+    destruct (cutoff <=? n) eqn:e; [|reflexivity]. apply Nat.leb_le in e.
+    transitivity false; [|symmetry]; apply Nat.ltb_ge; lia. }
+  unfold nonarity_domain, lift0. now rw data bound.
+Qed.
+
+Section Bound.
+Context {cf : checker_flags} {gc : GuardChecker} {pc : PositivityCriterion}
+    {pst : PositivityStable} {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+    {Σ : global_env_ext} (wfΣ : wf Σ)
+    (norm : TypingCertificates.DeepNormalizationIn Σ) (inj : DeepTypeCtorInjStatement Σ)
+    (cmp : DeclarativeComparisonInjectivity Σ).
+
+Definition assumptions (Γ : context) n :=
+  forall i, i < n -> option_map decl_body (nth_error Γ i) = Some None.
+
+Lemma bound_head_neutral Γ n (vars : assumptions Γ n) A :
+  bound_head n A = true ->
+  TypingCertificates.whne Σ Γ A × (∑ i, head A = tRel i).
+Proof.
+  induction A; cbn [bound_head]; try discriminate.
+  - intro e. apply Nat.ltb_lt in e. split; [apply TypingCertificates.dn_whne_rel; now apply vars|].
+    eexists. reflexivity.
+  - intro e. destruct (IHA3 e) as [neutral [i h]].
+    split.
+    + apply TypingCertificates.dn_whne_app; [exact neutral| |].
+      * unfold isFixApp. now rw h.
+      * unfold quot_eliminator_headb, head in *. destruct (decompose_app A3) as [f args].
+        cbn in h. now subst f.
+    + exists i. unfold head, decompose_app. cbn. now rw fst_decompose_app_rec.
+Qed.
+
+Lemma bound_not_arity A : forall Γ n r P s b,
+  assumptions Γ n -> returns_bound n A = true -> Σ ⨾ Γ ⊢ A : tSort r ->
+  PCUICAst.arity_concl P = Some s -> Chain Σ Γ A (PCUICAst.arity_up P b) -> False.
+Proof.
+  induction A; intros Γ depth r P z b vars data sorted ar ch; try discriminate data;
+    destruct P; cbn [PCUICAst.arity_concl] in ar; try discriminate ar; cbn [PCUICAst.arity_up] in ch.
+  3: exact (PCUICChainCollapse.chain_prod_sort_absurd wfΣ norm inj sorted ch).
+  3: { destruct (inversion_tProd sorted) as [_ cod].
+    refine (IHA2 _ (S depth) _ _ _ _ _ data cod ar (chain_product_codomains wfΣ norm inj sorted ch)).
+    intros [|i] hi; [reflexivity|]. apply vars. lia. }
+  all: match type of sorted with | _ ⨾ _ ⊢ ?X : _ =>
+    pose proof (neutral := (bound_head_neutral Γ depth vars X data).1) end.
+  1,3: destruct (chain_target_sorted_any wfΣ ch _ sorted) as [sz hu];
+    destruct (sort_agreement (chain_ctor_agree wfΣ norm inj sorted hu
+      (TypingCertificates.dn_whnf_ne _ _ _ neutral) (TypingCertificates.dn_whnf_sort _ _ _)
+      eq_refl eq_refl ch)) as [? impossible]; discriminate.
+  all: pose proof (la := chain_lagree wfΣ norm inj sorted (TypingCertificates.dn_whnf_ne _ _ _ neutral)
+    (TypingCertificates.dn_whnf_prod _ _ _ _ _ _ _) ch); depelim la; cbn in *; discriminate.
+Qed.
+
+Lemma raise_nonarity_chain {Γ X A r s} :
+  Σ ⨾ Γ ⊢ X : tSort r -> Σ ⨾ Γ ⊢ A : tSort s ->
+  nonarity_domain A = true -> Raise Σ Γ X A -> Chain Σ Γ X A.
+Proof.
+  intros hx ha data lift.
+  unfold nonarity_domain in data. destruct (returns_data A) eqn:ind.
+  - exact (raise_data_chain wfΣ norm inj cmp hx ha ind lift).
+  - destruct (raise_lift_form wfΣ norm inj cmp lift _ _ hx ha)
+      as [ch|[P [a [b [sp [ar [_ [_ [_ [_ [_ last]]]]]]]]]]].
+    + exact ch.
+    + exact (False_rect _ (bound_not_arity _ _ 0 _ _ _ _ ltac:(intros i hi; lia)
+        data ha ar (chain_sym last))).
+Qed.
+End Bound.
