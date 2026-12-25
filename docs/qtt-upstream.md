@@ -29,10 +29,47 @@ does not enforce usage.
 
 The proof reuse is visible in the diff. Of 213 original PCUIC theory files,
 177 are unchanged. The other 36 have 165 added and 141 removed lines against
-the base. Four new PCUIC files contain the check, proofs and tests. These
+the base. Six new PCUIC files contain the checks, proofs and tests. These
 counts exclude changes to shared definitions, the guard checker, the set
 model and build metadata. The first commit after the base isolates five
 Rocq 9.4 compatibility changes.
+
+## Contextual metavariables
+
+[PCUICEvars.v](../pcuic/theories/Typing/PCUICEvars.v) uses the existing
+`tEvar i args` constructor. Each declaration records a local context, a
+mode and an expected type. The arguments instantiate that context, with
+the newest entry first, including local definitions. For example, a hole
+in the context `A : Prop` at grade zero and `x : A` at grade ω can return
+`x`. Its occurrence has arguments `[x, A]`. The argument for `A` is
+static even when the hole is used at runtime.
+
+1. `declare_evar` allocates a stable index. `pending_evar` records the
+   single-occurrence obligation before assignment. It requires a sorted
+   target, a well-formed caller context, PCUIC's typed substitution
+   `subslet`, and permission for the mode and argument grades.
+2. `prepare_evar` expands prior assignments, checks scope and grades,
+   rejects reassignment and requires a fully resolved candidate. This
+   rules out cycles and also defers solutions that depend on pending
+   holes. `solve_evar` additionally requires a PCUIC typing derivation at
+   the declared type and returns a proof that the updated store is valid.
+3. `instantiate_evars` traverses PCUIC terms, including binder annotations,
+   case contexts, recursive definitions and primitives. `resolve_graded`
+   checks open usage before expansion and rejects remaining holes or
+   unresolved free names. The name `ground` here means free of `tVar`
+   and `tEvar`. Terms may still refer to their local de Bruijn context.
+
+The kernel continues to reject bare holes and named free variables, as in
+[PCUICAlphaAdmissible.v](../pcuic/theories/PCUICAlphaAdmissible.v).
+The raw functions `put_solution`, `fill_evar` and `resolve_evars` perform
+syntactic operations. Their outputs alone are no typing certificate.
+The development checks proposed solutions. Automatic unification,
+constraint scheduling and inference of solutions are still open.
+
+[PCUICEvarTests.v](../pcuic/theories/Typing/PCUICEvarTests.v) contains 21
+examples including a dependent typing derivation, nested occurrences,
+capture avoidance, blocked dependencies, an occurs check inside a type
+annotation and rejection of static-to-runtime promotion.
 
 ## Proofs and assumptions
 
@@ -40,6 +77,8 @@ Rocq 9.4 compatibility changes.
 | --- | --- |
 | [Usage under binders](../pcuic/theories/Typing/PCUICUsage.v) | Lifting past an arbitrary prefix and capture-avoiding single substitution preserve the check. The argument is checked at the ambient mode multiplied by the binder's effective grade. |
 | [Typed rules](../pcuic/theories/Typing/PCUICUsageTyping.v) | Variable, lambda, application and let rules, typed weakening, substitution under a dependent context extension, substitution at index zero and let substitution reuse PCUIC's structural theorems. |
+| [Open terms](../pcuic/theories/Typing/PCUICEvars.v) | Open usage is stable under lifting and substitution. `graded_parallel` handles full telescopes. `assigned_evar` proves the instantiated solution has its occurrence type. `fill_head_lift` and `fill_head_subst` prove capture avoidance. |
+| [Whole-term resolution](../pcuic/theories/Typing/PCUICEvars.v) | For a valid solution store, `resolve_graded_usage` proves successful resolution preserves usage and leaves no holes or free names. `resolve_graded_typing` combines this with ordinary kernel typing of the output. Whole-term typing still needs that check. |
 | [Comparison and tests](../pcuic/theories/Typing/PCUICUsageTests.v) | Successful finite product comparison implies equal grades without a normalization hypothesis. Tests include a closed identity with actual PCUIC typing derivations, rejection of runtime zero use, and static dependencies. |
 | [Chain collapse](../pcuic/theories/Conversion/PCUICChainCollapse.v) | `chain_product_mult` transports grade agreement across chains of conversions and explicit lifts under upstream normalization and constructor agreement hypotheses. |
 | [Reduction](../pcuic/theories/Conversion/PCUICUsageReduction.v) | `conv_product_mult` projects grade agreement from upstream constructor injectivity. `beta_binders` derives agreement even when lambda and application have different annotations. `graded_beta` preserves the assigned type at the effective result mode. `graded_zeta` preserves the ambient mode. |
@@ -106,6 +145,7 @@ difference between theorem parameters and global assumptions, use both
 
 ```coq
 From MetaRocq.PCUIC Require Import PCUICUsageTyping PCUICUsageReduction PCUICUsageTests.
+From MetaRocq.PCUIC Require Import PCUICEvars PCUICEvarTests.
 Check conv_product_mult.
 Check graded_beta.
 Print Assumptions conv_product_mult.
@@ -114,12 +154,23 @@ Print Assumptions graded_zeta.
 Print Assumptions graded_substitution.
 Print Assumptions graded_weakening.
 Print Assumptions normal_product_mult.
+Print Assumptions open_usage_lift.
+Print Assumptions open_usage_subst.
+Print Assumptions graded_parallel.
+Print Assumptions solve_evar.
+Print Assumptions assigned_evar.
+Print Assumptions resolve_evar_sound.
+Print Assumptions fill_head_lift.
+Print Assumptions fill_head_subst.
+Print Assumptions resolve_graded_usage.
+Print Assumptions resolve_graded_typing.
+Print Assumptions EvarTests.typed_under_binder.
 ```
 
-On this build the six assumption queries above reported only Rocq's
+On this build the 17 assumption queries above reported only Rocq's
 primitive integer, string and float modules and their specifications.
 The type signatures still contain the explicit hypotheses described above.
-An additional kernel recheck of the four new modules can be run from
+An additional kernel recheck of the six new modules can be run from
 `pcuic/` after the build. The `-norec` options use already compiled
 dependencies without recursively rechecking them.
 
@@ -128,5 +179,7 @@ rocq check -silent $(grep '^-R' _RocqProject) \
   -norec MetaRocq.PCUIC.Typing.PCUICUsage \
   -norec MetaRocq.PCUIC.Typing.PCUICUsageTyping \
   -norec MetaRocq.PCUIC.Typing.PCUICUsageTests \
+  -norec MetaRocq.PCUIC.Typing.PCUICEvars \
+  -norec MetaRocq.PCUIC.Typing.PCUICEvarTests \
   -norec MetaRocq.PCUIC.Conversion.PCUICUsageReduction
 ```

@@ -44,7 +44,7 @@ Proof.
   intros hA hB [ht ut]. split.
   - now apply type_Lambda.
   - destruct σ; [reflexivity|]. unfold result_mode in ut.
-    cbn [usage at_grade runtime_usage].
+    cbn [usage at_grade runtime_usage runtime_usage_in].
     destruct (Sort.is_sprop sB); [reflexivity|exact ut].
 Qed.
 
@@ -58,7 +58,7 @@ Proof.
   intros hA hB [hf uf] [ha ua]. split.
   - now apply type_App.
   - destruct σ; [reflexivity|]. unfold result_mode in uf, ua.
-    cbn [usage at_grade runtime_usage].
+    cbn [usage at_grade runtime_usage runtime_usage_in].
     destruct (Sort.is_sprop sB); [reflexivity|].
     apply Bool.andb_true_iff. split; assumption.
 Qed.
@@ -72,7 +72,7 @@ Lemma graded_let Γ σ na s sA b B t A :
 Proof.
   intros hb ub hA [ht ut]. split.
   - now apply type_LetIn with sA.
-  - destruct σ; [reflexivity|]. cbn [usage at_grade runtime_usage].
+  - destruct σ; [reflexivity|]. cbn [usage at_grade runtime_usage runtime_usage_in].
     apply Bool.andb_true_iff. split; assumption.
 Qed.
 End UsageTyping.

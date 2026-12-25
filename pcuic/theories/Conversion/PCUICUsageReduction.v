@@ -27,7 +27,7 @@ Proof.
   intros [ht ut]. split.
   - exact (conv_typing wfΣ _ _ _ _ (let_step_comparison_sound wfΣ ht)).2.
   - destruct σ; [reflexivity|].
-    cbn [usage at_grade runtime_usage] in ut. apply Bool.andb_true_iff in ut.
+    cbn [usage at_grade runtime_usage runtime_usage_in] in ut. apply Bool.andb_true_iff in ut.
     destruct ut as [ua ub].
     exact (runtime_usage_subst b [] (context_grades Γ) (runtime_grade na s) a ua ub).
 Qed.
@@ -78,7 +78,7 @@ Proof.
   - exact (conv_typing wfΣ _ _ _ _ (beta_step_comparison_injective wfΣ hNorm hInj ht)).2.
   - destruct (beta_binders ht) as [_ [hd hc]].
     unfold result_mode. destruct σ; [destruct (Sort.is_sprop sB); reflexivity|].
-    cbn [usage at_grade runtime_usage] in ut. rewrite <- hd, <- hc in ut.
+    cbn [usage at_grade runtime_usage runtime_usage_in] in ut. rewrite <- hd, <- hc in ut.
     destruct (Sort.is_sprop sB); [reflexivity|].
     apply Bool.andb_true_iff in ut. destruct ut as [ub ua].
     exact (runtime_usage_subst b [] (context_grades Γ) (runtime_grade na sA) a ua ub).

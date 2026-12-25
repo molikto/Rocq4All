@@ -121,6 +121,8 @@ theories/Typing/PCUICInstTyp.v
 theories/PCUICSubstitution.v
 theories/Typing/PCUICUsage.v
 theories/Typing/PCUICUsageTyping.v
+theories/Typing/PCUICEvars.v
+theories/Typing/PCUICEvarTests.v
 theories/Typing/PCUICUsageTests.v
 theories/Typing/PCUICStrengthening.v
 theories/Typing/PCUICContextConversionTyp.v

@@ -18,26 +18,50 @@ Definition at_grade (σ : mult) (check : bool) :=
 Definition available (γ : list mult) (i : nat) :=
   match nth_error γ i with Some MMany => true | _ => false end.
 
+(** During elaboration a runtime hole supplies a telescope of argument
+    grades. Missing and static-only holes are rejected in runtime positions.
+    The ordinary judgment uses the empty lookup. *)
+Fixpoint check_spine (δ : list mult) (checks : list bool) :=
+  match δ, checks with
+  | [], [] => true
+  | ρ :: δ, c :: checks => at_grade ρ c && check_spine δ checks
+  | _, _ => false
+  end.
+
+Definition no_evars : nat -> option (list mult) := fun _ => None.
+
+Section Runtime.
+Variable lookup : nat -> option (list mult).
+
 (** Type annotations and codes are static. A function into SProp or its
     application has no computational subterms. A let has no result sort on
     the node, so we conservatively keep the ambient mode for its body.
     Unsupported computational forms fail closed, including global calls
     until their bodies have a corresponding usage invariant. *)
-Fixpoint runtime_usage (t : term) (γ : list mult) : bool :=
+Fixpoint runtime_usage_in (t : term) (γ : list mult) : bool :=
   match t with
   | tRel i => available γ i
+  | tEvar i args =>
+      match lookup i with
+      | Some δ => check_spine δ (map (fun a => runtime_usage_in a γ) args)
+      | None => false
+      end
   | tSort _ | tUp _ _ _ | tProd _ _ _ _ _ | tInd _ _ _ => true
   | tLambda na sA sB _ _ b =>
       if Sort.is_sprop sB then true
-      else runtime_usage b (runtime_grade na sA :: γ)
+      else runtime_usage_in b (runtime_grade na sA :: γ)
   | tLetIn na s b _ t _ =>
       let ρ := runtime_grade na s in
-      at_grade ρ (runtime_usage b γ) && runtime_usage t (ρ :: γ)
+      at_grade ρ (runtime_usage_in b γ) && runtime_usage_in t (ρ :: γ)
   | tApp na sA sB _ _ f a =>
       if Sort.is_sprop sB then true
-      else runtime_usage f γ && at_grade (runtime_grade na sA) (runtime_usage a γ)
+      else runtime_usage_in f γ && at_grade (runtime_grade na sA) (runtime_usage_in a γ)
   | _ => false
   end.
+
+End Runtime.
+
+Definition runtime_usage := runtime_usage_in no_evars.
 
 Definition usage (γ : list mult) (σ : mult) (t : term) :=
   at_grade σ (runtime_usage t γ).
@@ -52,13 +76,24 @@ Proof.
   - rewrite !List.nth_error_app1 by lia. trivial.
 Qed.
 
-Lemma runtime_usage_lift : forall t pre γ δ,
-  runtime_usage t (pre ++ γ) = true ->
-  runtime_usage (lift #|δ| #|pre| t) (pre ++ δ ++ γ) = true.
+(** The structural proofs work before solving as well as afterwards.
+    PCUIC lifting and substitution traverse the explicit argument list. *)
+Section StructuralUsage.
+Variable lookup : nat -> option (list mult).
+
+Lemma runtime_usage_in_lift : forall t pre γ δ,
+  runtime_usage_in lookup t (pre ++ γ) = true ->
+  runtime_usage_in lookup (lift #|δ| #|pre| t) (pre ++ δ ++ γ) = true.
 Proof.
-  fix IH 1. destruct t; intros pre γ δ; cbn [runtime_usage lift];
+  fix IH 1. destruct t; intros pre γ δ; cbn [runtime_usage_in lift];
     try discriminate; try reflexivity.
   - apply available_lift.
+  - destruct (lookup n) as [grades|]; [|discriminate]. revert grades.
+    induction l as [|a l ih]; intros [|r grades]; cbn [map check_spine];
+      try discriminate; try reflexivity.
+    rewrite !Bool.andb_true_iff. intros [ha hl]. split.
+    + destruct r; [reflexivity|]. now apply IH.
+    + now apply ih.
   - destruct (Sort.is_sprop sB); [reflexivity|].
     apply (IH _ (runtime_grade na sA :: pre)).
   - rewrite !Bool.andb_true_iff. intros [hb ht]. split.
@@ -70,36 +105,37 @@ Proof.
     + destruct (runtime_grade na sA); [reflexivity|]. now apply IH.
 Qed.
 
-Lemma usage_lift σ t pre γ δ :
-  usage (pre ++ γ) σ t = true ->
-  usage (pre ++ δ ++ γ) σ (lift #|δ| #|pre| t) = true.
-Proof. destruct σ; [reflexivity|apply runtime_usage_lift]. Qed.
-
-Lemma available_subst i pre γ ρ u :
-  usage γ ρ u = true ->
+Lemma available_subst_in i pre γ ρ u :
+  at_grade ρ (runtime_usage_in lookup u γ) = true ->
   available (pre ++ ρ :: γ) i = true ->
-  runtime_usage (subst [u] #|pre| (tRel i)) (pre ++ γ) = true.
+  runtime_usage_in lookup (subst [u] #|pre| (tRel i)) (pre ++ γ) = true.
 Proof.
   intros hu. cbn [subst]. unfold available.
   destruct (Nat.leb_spec0 #|pre| i).
   - rewrite List.nth_error_app2 by lia.
     destruct (i - #|pre|) as [|j] eqn:e.
     + cbn. destruct ρ; [discriminate|].
-      intros _. exact (runtime_usage_lift u [] γ pre hu).
+      intros _. exact (runtime_usage_in_lift u [] γ pre hu).
     + cbn. replace (nth_error (@nil term) j) with (@None term) by (destruct j; reflexivity).
       cbn. unfold available. rewrite List.nth_error_app2 by lia.
       replace (i - 1 - #|pre|) with j by lia. trivial.
   - cbn. unfold available. rewrite !List.nth_error_app1 by lia. trivial.
 Qed.
 
-Lemma runtime_usage_subst : forall t pre γ ρ u,
-  usage γ ρ u = true ->
-  runtime_usage t (pre ++ ρ :: γ) = true ->
-  runtime_usage (subst [u] #|pre| t) (pre ++ γ) = true.
+Lemma runtime_usage_in_subst : forall t pre γ ρ u,
+  at_grade ρ (runtime_usage_in lookup u γ) = true ->
+  runtime_usage_in lookup t (pre ++ ρ :: γ) = true ->
+  runtime_usage_in lookup (subst [u] #|pre| t) (pre ++ γ) = true.
 Proof.
-  fix IH 1. destruct t; intros pre γ ρ arg hu; cbn [runtime_usage subst];
+  fix IH 1. destruct t; intros pre γ ρ arg hu; cbn [runtime_usage_in subst];
     try discriminate; try reflexivity.
-  - exact (available_subst _ pre γ ρ arg hu).
+  - exact (available_subst_in _ pre γ ρ arg hu).
+  - destruct (lookup n) as [grades|]; [|discriminate]. revert grades.
+    induction l as [|a l ih]; intros [|r grades]; cbn [map check_spine];
+      try discriminate; try reflexivity.
+    rewrite !Bool.andb_true_iff. intros [ha hl]. split.
+    + destruct r; [reflexivity|]. now apply (IH _ pre γ ρ arg hu).
+    + now apply ih.
   - destruct (Sort.is_sprop sB); [reflexivity|].
     apply (IH _ (runtime_grade na sA :: pre) γ ρ arg hu).
   - rewrite !Bool.andb_true_iff. intros [hb ht]. split.
@@ -110,6 +146,17 @@ Proof.
     + now apply (IH _ pre γ ρ arg hu).
     + destruct (runtime_grade na sA); [reflexivity|]. now apply (IH _ pre γ ρ arg hu).
 Qed.
+
+End StructuralUsage.
+
+Definition runtime_usage_lift := runtime_usage_in_lift no_evars.
+Definition available_subst := available_subst_in no_evars.
+Definition runtime_usage_subst := runtime_usage_in_subst no_evars.
+
+Lemma usage_lift σ t pre γ δ :
+  usage (pre ++ γ) σ t = true ->
+  usage (pre ++ δ ++ γ) σ (lift #|δ| #|pre| t) = true.
+Proof. destruct σ; [reflexivity|apply runtime_usage_lift]. Qed.
 
 Lemma usage_subst σ t pre γ ρ u :
   usage γ (mult_mul σ ρ) u = true ->
