@@ -133,11 +133,64 @@ on an internal lambda. Translation from ungraded Lean uses ω.
   requires ordinary positivity, the direct kernel assumptions and guard
   correspondence. The [sealed variant](../safechecker/theories/environment-checker/TemplateSealedKernel.v)
   keeps a constant's grade when dropping its opaque body.
+* [Locally nameless comparison](../safechecker/theories/template-typechecker/TemplateLNKernelConversion.v)
+  checks grades even when reusing cached results. The theorem
+  `run_cached_sorted_cumul_exact_from_typed_oracle_accessibility`
+  gives a defined Boolean answer for quoted, sorted PCUIC types in a
+  common context. The answer is true exactly when the squashed `Raise`
+  judgement holds. This requires accessibility of the stopped oracle's
+  calls on typed inputs in addition to the section hypotheses.
+* [Sealed environment checking](../safechecker/theories/environment-checker/TemplateLNSealedKernel.v)
+  proves `run_template_ln_sealed_kernel_environment_full_sound` under
+  guard stability and the direct kernel environment certificate. It gives
+  a well-formed PCUIC witness for the checked output and relates it to
+  the full declarations before opaque bodies were removed.
 
 These theorems retain the upstream certificates, including well-formedness,
 normalization, injectivity, universe checks and the corresponding backend
 contracts. The direct result is **static typing**. A squashed existence
 proof cannot supply executable annotations to the PCUIC usage check.
+
+The [extracted pipeline](../pipeline/Inputs.v) tests two definitions
+of a constant function on natural numbers. Both products specify zero.
+The checker accepts the zero lambda and rejects the ω lambda. The
+[incremental tests](../pipeline/test_incremental_rocq.py) also verify
+that both paths preserve the grade of the constant itself and reject
+an unknown grade. The
+[context evidence](../pipeline/context_evidence.ml) and
+[weak-head result](../pipeline/whnf_memo.ml) caches include multiplicity
+when matching declarations. These OCaml optimizations are outside the
+Rocq proof. The command-line checker still implements static checking.
+
+[Direct identity tests](../safechecker/theories/template-typechecker/TemplateDirectUsageTests.v)
+pin down the difference using a type variable in a well-formed context.
+For either binder grade, `direct_identity_inference` computes the translation
+of the expected product and `identity_static` proves static graded typing.
+For the same annotated identity and product, `identity_runtime` proves
+runtime typing **if and only if the binder grade is ω**.
+
+To see the boundary in the executable, start with the accepted
+`graded_nat` fixture after running the pipeline tests. Replace the zero
+constructor in the lambda body by the bound variable. Both the product
+and the lambda still have grade zero. The batch and incremental static
+checkers accept this identity. Neither verdict authorizes running it.
+
+```python
+import json, subprocess, tempfile
+
+with open("pipeline/tests/graded_nat.ndjson") as source:
+    rows = [json.loads(line) for line in source]
+body = next(row["lam"]["body"] for row in rows if "lam" in row)
+with tempfile.NamedTemporaryFile(mode="w") as example:
+    for row in rows:
+        if row.get("ie") == body:
+            assert "construct" in row
+            row = {"ie": body, "bvar": 0}
+        print(json.dumps(row), file=example)
+    example.flush()
+    for flags in ([], ["--incremental"]):
+        subprocess.run(["pipeline/checker.exe", "--sprop", *flags, example.name], check=True)
+```
 
 ## Runtime soundness
 
@@ -507,8 +560,8 @@ The set-model consistency corollaries do not need these comparison hypotheses.
 * The typed usage checks still require PCUIC derivations. The raw
   checker enforces grade agreement in conversion, but acceptance alone
   does not exclude computational use of a zero variable. Connecting raw
-  inference to usage checking and extraction remains open. Other packages
-  still contain old record literals. The builds below cover specific targets.
+  inference to usage checking and extraction remains open. The set-model
+  build below excludes the historical `Legacy` tree and its test suites.
 
 ## Reproduce
 
@@ -523,32 +576,27 @@ make -C common -j6
 make -C pcuic -j7
 export OCAMLPATH="$PWD/template:${OCAMLPATH:-}"
 make -C template -j5
-make -C export Makefile.rocq
-make -C export -f Makefile.rocq -j4 theories/ExportJsonEnv.vo \
-  theories/LeanListElimination.vo theories/ImportUnified.vo theories/TemplateContract.vo
-make -C safechecker -j5 pcuic-typechecker
-make -C safechecker -j5 template-cumulativity-checker
-make -C safechecker -j5 almost-untyped-template-checker
-make -C safechecker -f Makefile.safechecker -j5 \
-  theories/template-cumulativity-checker/TemplateConversionGradeTests.vo \
-  theories/template-typechecker/TemplateDirectCheckCompleteness.vo \
-  theories/template-typechecker/TemplateDirectCheckTests.vo \
-  theories/template-typechecker/TemplateDirectEnvCheckCompleteness.vo \
-  theories/template-typechecker/TemplateDirectDeclarationTests.vo \
-  theories/template-typechecker/TemplateLNComplete.vo \
-  theories/template-typechecker/TemplateLNAlpha.vo \
-  theories/environment-checker/TemplateDirectKernelCompleteness.vo \
-  theories/environment-checker/TemplateIncrementalSealedKernel.vo \
-  theories/template-cumulativity-checker/PCUICRaiseConversion.vo \
-  theories/template-typechecker/PCUICNestedPositivitySyntax.vo \
-  theories/template-typechecker/GuardChecker/PCUICStructuralGuardCorrect.vo
+make -C export -j5
+make -C safechecker -j6
+make -C pipeline -j4 test
 make -C setmodel Makefile.rocq
-make -C setmodel -f Makefile.rocq -j5 theories/Consistency.vo
+(cd setmodel && make -f Makefile.rocq -j5 \
+  $(find theories -name '*.v' ! -path 'theories/Legacy/*' | sed 's/\.v$/.vo/'))
 ```
 
-These are normal `.vo` targets with proof checking enabled. Additional
-`rocq check -norec` runs passed for the 24 typed-checker modules, the 11 modules in
-the Template cumulativity group through `PCUICRaiseConversion`, and
+These are normal `.vo` targets with proof checking enabled. They cover
+the full Template and export builds, all 500 safechecker modules and
+114 current set-model modules, including `CheckerConsistency`, `Assumptions` and
+`SetModelInstantiation`. The pipeline suite runs its optional external
+Lean reader test only if a separate `lean4export` checkout is available.
+That test was skipped here. The pipeline suite passed. All 449 streaming
+cases matched the reference verdict, diagnostics and output. All 130
+Rocq cases passed the batch and incremental checks, including exact
+output agreement and replay of accepted outputs.
+
+Additional `rocq check -norec` runs passed for the 24 typed-checker
+modules, the 11 modules in the Template cumulativity group through
+`PCUICRaiseConversion`, and
 `PCUICArityRaise` and `PCUICRaiseJoin`. The following eight queries
 reported only primitive integer, string and float modules and their
 specifications. Run them with the load paths from `safechecker/_RocqProject`.
@@ -787,8 +835,21 @@ rocq check -silent $(grep '^-R' _RocqProject) \
 ```
 
 For Template I also checked the comparison, split comparison, direct
-inference, declaration, direct environment and public kernel environment
-proofs with `rocq check -norec`.
+inference, declaration, direct environment, public kernel environment
+and locally nameless conversion proofs with `rocq check -norec`. The
+direct identity tests, locally nameless conversion tests, locally nameless
+inference, sealed kernel and incremental Lean pipeline also passed. The same check passed for
+`Consistency`, `CheckerConsistency`, `PCUICFixElimGuardSemanticsCorrect`
+and `SetModelInstantiation` in the set model.
+
+The identity typing proofs report only primitive types.
+
+```coq
+From MetaRocq.SafeChecker Require Import TemplateDirectUsageTests.
+Print Assumptions identity_static.
+Print Assumptions identity_runtime.
+```
+
 The following queries additionally report
 `ProofIrrelevance.proof_irrelevance`. The existing
 [partial computations](../utils/partial/Partial.v) and
@@ -799,7 +860,10 @@ proofs of definedness. This is a metatheoretic assumption in Rocq.
 From MetaRocq.SafeChecker Require Import TemplateConversionCumulSound
   TemplateConversionSplitInferred TemplateDirectCheck
   TemplateDirectCheckEliminations TemplateDirectCheckCompleteness
-  TemplateDirectEnvCheck TemplateDirectEnvCheckCompleteness.
+  TemplateDirectEnvCheck TemplateDirectEnvCheckCompleteness
+  TemplateDirectUsageTests TemplateLNKernelConversion TemplateLNSealedKernel.
+Print Assumptions direct_identity_inference.
+Print Assumptions run_template_ln_sealed_kernel_environment_full_sound.
 Print Assumptions template_cumul_sound.
 Print Assumptions template_cumul_policy_sound.
 Print Assumptions template_cumul_certified_complete.
@@ -810,4 +874,5 @@ Print Assumptions infer_template_direct_guarded_sound.
 Print Assumptions infer_template_direct_guarded_complete.
 Print Assumptions check_template_direct_environment_sound.
 Print Assumptions check_template_direct_environment_complete.
+Print Assumptions TemplateLNKernelConversion.run_cached_sorted_cumul_exact_from_typed_oracle_accessibility.
 ```
