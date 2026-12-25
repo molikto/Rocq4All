@@ -17,7 +17,7 @@ From MetaRocq.SafeChecker Require Import TemplateConversion TemplateConversionPa
 From Partial Require Import Util Partial.
 From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
-Import TemplateConversionTranslation.
+Import TemplateConversionTranslation TemplateConversionContexts TemplateConversionSimulation.
 Set Default Goal Selector "!".
 Local Open Scope type_scope.
 Arguments existT {A P}.
@@ -193,4 +193,121 @@ Proof.
         apply sq. exists t. split; [split; [exact (chain_retype wfΣ chain typed)|exact used]|exact erased].
     + exists None. split; [apply direct_bind_none; exact computed|exact I].
 Qed.
+
+Lemma runtime_product_correct Γ na rawA rawB domain codomain
+    (domain_correct : direct_inference_correct (Σ := Σ) Γ rawA domain)
+    (codomain_correct : forall sa A,
+      Σ ⨾ Γ ⊢ A : tSort sa -> trans A = rawA ->
+      isSortRel sa na.(binder_relevance) ->
+      direct_inference_correct (Σ := Σ) (Γ ,, vass na sa A) rawB (codomain tt)) :
+  direct_runtime_correct Γ (T.tProd na rawA rawB)
+    (direct_product declarations universes (trans_local Γ) na rawA domain codomain).
+Proof.
+  destruct (direct_sort_correct wfΣ hInj hNorm hComparison translated conversion _ _ _ domain_correct) as [[sa|] [sortedA soundA]].
+  - destruct soundA as [[A [typedA erasedA]]].
+    destruct (eqb (relevance_of_sort sa) na.(binder_relevance)) eqn:relevant.
+    + pose proof (rel := eqb_eq _ _ relevant).
+      destruct (direct_sort_correct wfΣ hInj hNorm hComparison translated conversion _ _ _ (codomain_correct sa A typedA erasedA rel))
+        as [[sb|] [sortedB soundB]].
+      * destruct soundB as [[B [typedB erasedB]]].
+        exists (Some (T.tSort (Sort.sort_of_product sa sb))). split.
+        -- unfold direct_product. eapply direct_bind_some; [exact sortedA|].
+           rw relevant. eapply direct_bind_some; [|apply hasdef_ret].
+           now rw trans_local_assumption erasedA in sortedB.
+        -- apply sq. exists (tProd na sa sb A B), (tSort (Sort.sort_of_product sa sb)).
+           split; [split|]; try now cbn; rw ?erasedA ?erasedB.
+           split; [|reflexivity].
+           apply type_Prod; [|exact typedB].
+           split; [exact tt|]. exists sa. split; [exact typedA|].
+           constructor; split; [reflexivity|exact rel].
+      * exists None. split; [|exact I].
+        unfold direct_product. eapply direct_bind_some; [exact sortedA|].
+        rw relevant. apply direct_bind_none.
+        now rw trans_local_assumption erasedA in sortedB.
+    + exists None. split; [|exact I]. unfold direct_product.
+      eapply direct_bind_some; [exact sortedA|]. rw relevant. apply hasdef_ret.
+  - exists None. split; [now apply direct_bind_none|exact I].
+Qed.
+
+(** The inferred body type is already sorted by the typing boundary. Its
+    sort is used only by the proof, so neither binder needs a runtime query
+    for it. *)
+Lemma runtime_lambda_correct Γ na rawA rawb domain body
+    (domain_correct : direct_inference_correct (Σ := Σ) Γ rawA domain)
+    (body_correct : forall sa A,
+      Σ ⨾ Γ ⊢ A : tSort sa -> trans A = rawA ->
+      isSortRel sa na.(binder_relevance) ->
+      direct_runtime_correct (Γ ,, vass na sa A) rawb (body tt)) :
+  direct_runtime_correct Γ (T.tLambda na rawA rawb)
+    (direct_lambda declarations universes (trans_local Γ) na rawA domain body).
+Proof.
+  destruct (direct_sort_correct wfΣ hInj hNorm hComparison translated conversion _ _ _ domain_correct) as [[sa|] [sortedA soundA]].
+  - destruct soundA as [[A [typedA erasedA]]].
+    destruct (eqb (relevance_of_sort sa) na.(binder_relevance)) eqn:relevant.
+    + pose proof (rel := eqb_eq _ _ relevant).
+      destruct (body_correct sa A typedA erasedA rel) as [[rawB|] [inferred soundb]].
+      * destruct soundb as [[b [B [[[typedb usedb] erasedb] erasedB]]]].
+        destruct (annotated_typing_boundary (wfΣ := wfΣ) typedb) as [sb sortedB].
+        exists (Some (T.tProd na rawA rawB)). split.
+        -- unfold direct_lambda. eapply direct_bind_some; [exact sortedA|].
+           rw relevant. eapply direct_bind_some; [exact inferred|apply hasdef_ret].
+        -- apply sq. exists (tLambda na sa sb A B b), (tProd na sa sb A B).
+           split; [split|]; try now cbn; rw ?erasedA ?erasedb ?erasedB.
+           apply graded_lambda; [|exact sortedB|].
+           2: { unfold result_mode. destruct (Sort.is_sprop sb);
+                  [now apply graded_static|now split]. }
+           split; [exact tt|]. exists sa. split; [exact typedA|].
+           constructor; split; [reflexivity|exact rel].
+      * exists None. split; [|exact I]. unfold direct_lambda.
+        eapply direct_bind_some; [exact sortedA|]. rw relevant.
+        now apply direct_bind_none.
+    + exists None. split; [|exact I]. unfold direct_lambda.
+      eapply direct_bind_some; [exact sortedA|]. rw relevant. apply hasdef_ret.
+  - exists None. split; [now apply direct_bind_none|exact I].
+Qed.
+
+Lemma runtime_let_correct Γ na rawb rawA rawt declared_type bound body
+    (type_correct : direct_inference_correct (Σ := Σ) Γ rawA declared_type)
+    (bound_correct : direct_mode_contract Γ rawb bound)
+    (body_correct : forall s b A,
+      Σ ⨾ Γ ⊢ A : tSort s -> Σ ⨾ Γ ⊢ b : A ->
+      trans A = rawA -> trans b = rawb -> isSortRel s na.(binder_relevance) ->
+      direct_runtime_correct (Γ ,, vdef na s b A) rawt (body tt)) :
+  direct_runtime_correct Γ (T.tLetIn na rawb rawA rawt)
+    (direct_let declarations universes (trans_local Γ) na rawb rawA declared_type (bound (direct_grade na)) body).
+Proof.
+  destruct (direct_sort_correct wfΣ hInj hNorm hComparison translated conversion _ _ _ type_correct) as [[s|] [sortedA soundA]].
+  - destruct soundA as [[A [typedA erasedA]]].
+    destruct (eqb (relevance_of_sort s) na.(binder_relevance)) eqn:relevant.
+    + pose proof (rel := eqb_eq _ _ relevant).
+      destruct (bound_correct (direct_grade na) _ _ typedA)
+        as [[[]|] [checked soundb]].
+      * destruct soundb as [[b [[typedb usedb] erasedb]]].
+        destruct (body_correct s b A typedA typedb erasedA erasedb rel)
+          as [[rawB|] [inferred soundt]].
+        -- destruct soundt as [[t [B [[[typedt usedt] erasedt] erasedB]]]].
+           destruct (annotated_typing_boundary (wfΣ := wfΣ) typedt) as [sb sortedB].
+           exists (Some (T.subst0 [rawb] rawB)). split.
+           ++ unfold direct_let. eapply direct_bind_some; [exact sortedA|].
+              rw relevant -erasedA. eapply direct_bind_some; [exact checked|].
+              eapply direct_bind_some; [exact inferred|apply hasdef_ret].
+           ++ apply sq. exists (tLetIn na s b A t B), (subst0 [b] B).
+              split; [split|].
+              ** rw (direct_grade_spec na s rel) in usedb.
+                 eapply graded_let; [|exact usedb|exact sortedB|now split].
+                 split; [exact typedb|]. exists s. split; [exact typedA|].
+                 constructor; split; [reflexivity|exact rel].
+              ** cbn [trans]. now rw erasedb erasedA erasedt.
+              ** rw trans_subst. cbn. now rw erasedb erasedB.
+        -- exists None. split; [|exact I]. unfold direct_let.
+           eapply direct_bind_some; [exact sortedA|]. rw relevant -erasedA.
+           eapply direct_bind_some; [exact checked|]. now apply direct_bind_none.
+      * exists None. split; [|exact I]. unfold direct_let.
+        eapply direct_bind_some; [exact sortedA|]. rw relevant -erasedA.
+        now apply direct_bind_none.
+    + exists None. split; [|exact I]. unfold direct_let.
+      eapply direct_bind_some; [exact sortedA|]. rw relevant. apply hasdef_ret.
+  - exists None. split; [now apply direct_bind_none|exact I].
+Qed.
+
 End Correctness.
