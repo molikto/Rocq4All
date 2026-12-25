@@ -30,7 +30,7 @@ two obligations in a monomorphic ambient universe context.
 
 The proof reuse is visible in the diff. Of 213 original PCUIC theory files,
 174 are unchanged. The other 39 have 172 added and 148 removed lines against
-the base. Sixteen new PCUIC files contain the checks, proofs and tests. These
+the base. Twenty new PCUIC files contain the checks, proofs and tests. These
 counts exclude changes to shared definitions, the guard checker, the set
 model and build metadata. The first commit after the base isolates five
 Rocq 9.4 compatibility changes.
@@ -62,9 +62,61 @@ and discharges the local check on the empty context.
 
 The trace check examines rule tags and annotations. It does not run the
 usage checker on the reduct. It excludes irrelevant iota, quotient, lift
-and literal steps. The theorem proves preservation for accepted traces.
-It leaves open progress, termination, the existence of an accepted trace
-to weak-head normal form, and simulation after erasure.
+and literal steps. The wider fragment, including recursion, still needs
+progress and a proof that evaluation can follow accepted steps.
+
+## Closed core safety and evaluation
+
+**`core_safety` covers every finite PCUIC weak-head reduction from a
+checked closed core program.** At the endpoint the term still has its
+original graded type and is either a weak-head value or can take another
+step of the same type. Callers supply no `runtime_path` proof. The result
+uses the same environment, guard, positivity, normalization and constructor
+injectivity assumptions as graded preservation, plus the syntactic
+`core_globals` and `core_term` checks.
+
+* [Progress](../pcuic/theories/Conversion/PCUICGradedProgress.v) first
+  proves a one-step result. `computational_head` inspects only the path
+  to the next redex. A lambda qualifies even if its body contains a fixpoint.
+  `closed_head_progress` constructs an accepted step or proves the head is
+  a value. For a match, the proof recovers the constructor and establishes
+  the required universe comparison, including masked instances. For a
+  projection it also proves the field index is in bounds.
+* [Safety](../pcuic/theories/Conversion/PCUICGradedSafety.v) uses the
+  stronger `core_term` check to keep progress available after substitution,
+  constant unfolding and expansion of branch lets. Upstream determinism
+  identifies the target of an arbitrary step with that of the accepted
+  step constructed by progress. `core_whred` iterates this argument and
+  proves conversion at the original type as well as preservation.
+* [Evaluation](../pcuic/theories/Conversion/PCUICGradedEval.v) defines
+  `run_head Σ fuel t`. Exhausting the budget returns the current term.
+  `head_value` detects completion on checked inputs. For any fuel,
+  `run_head_trace` constructs a PCUIC reduction and `run_head_sound`
+  proves graded typing, core membership and conversion. This evaluator
+  operates on annotated syntax and assumes the input has been checked.
+
+The core includes functions, lets, defined runtime constants, constructors,
+relevant matches and projections. It checks lambda bodies, application
+arguments and constructor fields (including zero-use ones), case parameters,
+branches and branch lets. Applications and matches must have non-`SProp`
+result sorts. Fixpoints, cofixpoints, lifts and primitives are excluded in
+checked positions. Type annotations and static constant bodies are exempt.
+`core_globals` checks all runtime definition bodies, even unused ones.
+
+**Convergence is conditional on upstream normalization.** Given a typing
+derivation for the assigned type in a non-`SProp` sort, `run_head_converges`
+derives a value and a fuel threshold beyond which the evaluator always
+returns that value. The proof certifies each computational step and uses
+determinism in the certified relation to follow the normalization witness.
+For `SProp` the certificate may use proof irrelevance without reducing the
+term. `run_inductive` and `run_function` specialize convergence to a
+constructor of the assigned inductive and a lambda, respectively.
+
+The [tests](../pcuic/theories/Conversion/PCUICGradedSafetyTests.v) include
+a statically typed argument that reads a zero-use binder. Passing it to an
+unrestricted parameter fails the usage check. Passing it to a zero-use
+parameter succeeds, and `discard_safe` uses evaluator soundness to derive
+the result's graded typing and conversion in one step.
 
 ## Recursion and corecursion
 
@@ -223,6 +275,8 @@ annotation and rejection of static-to-runtime promotion.
 | [Case typing and reduction](../pcuic/theories/Conversion/PCUICUsageIota.v) | `graded_case` and `graded_case_branch` connect branch usage to PCUIC typing. `graded_iota` preserves the assigned type at the effective result mode for relevant inductives. `graded_runtime_iota` preserves runtime use for computational results. |
 | [Mutual blocks](../pcuic/theories/Conversion/PCUICUsageFix.v) | Graded introduction and unfolding for fixpoints and cofixpoints, and preservation for cofixpoint projection. |
 | [Weak-head preservation](../pcuic/theories/Conversion/PCUICGradedReduction.v) | `graded_whred` composes the supported rules on PCUIC traces, preserving type, mode and conversion. |
+| [Closed core safety](../pcuic/theories/Conversion/PCUICGradedSafety.v) | `core_progress` constructs a step or value. `core_safety` gives progress and graded typing at every reachable term. |
+| [Executable evaluation](../pcuic/theories/Conversion/PCUICGradedEval.v) | `run_head_sound` covers every fuel budget. `run_head_converges` derives eventual stabilization at a value from non-`SProp` normalization. |
 | [Set model](../setmodel/theories/Consistency.v) | `graded_consistency_gen` and `graded_empty_inductive_gen` follow from the original model by projecting the typing derivation. They keep the model, environment, support and axiom assumptions of the original results. |
 
 **The injectivity result is conditional.** In particular,
@@ -254,8 +308,8 @@ The set-model consistency corollaries do not need these comparison hypotheses.
   them requires usage evidence for their values. The global telescope
   checks provide such evidence for constructor and branch substitution.
   Weak-head preservation requires the corresponding local check.
-* Preservation is restricted to the traces described above. General
-  subject reduction, runtime erasure simulation, an extracted checker and
+* Outside the closed core, preservation still requires accepted traces.
+  General subject reduction, runtime erasure simulation, an extracted checker and
   end-to-end checker equivalence remain open. The original annotation erasure used
   by conversion has a different purpose from erasing zero arguments.
 * Other packages still contain binder and constant literals that lack
@@ -369,12 +423,44 @@ Print Assumptions graded_whred.
 Print Assumptions graded_program_whred.
 Print Assumptions GradedTraceTests.source_typed.
 Print Assumptions GradedTraceTests.trace_preserves.
+From MetaRocq.PCUIC Require Import PCUICGradedProgress PCUICGradedSafety
+  PCUICGradedEval PCUICGradedSafetyTests.
+Check closed_head_progress.
+Check core_safety.
+Check run_head_sound.
+Check run_head_converges.
+Check run_inductive.
+Check run_function.
+Print Assumptions canonical_function.
+Print Assumptions canonical_constructor.
+Print Assumptions case_progress.
+Print Assumptions projection_progress.
+Print Assumptions closed_head_progress.
+Print Assumptions core_step.
+Print Assumptions core_next.
+Print Assumptions core_whred.
+Print Assumptions core_progress.
+Print Assumptions core_safety.
+Print Assumptions core_inductive_canonicity.
+Print Assumptions core_function_canonicity.
+Print Assumptions head_step_spec.
+Print Assumptions run_head_trace.
+Print Assumptions run_head_sound.
+Print Assumptions certify_core_step.
+Print Assumptions run_certificate.
+Print Assumptions run_head_converges.
+Print Assumptions run_inductive.
+Print Assumptions run_function.
+Print Assumptions CoreTests.source_safe.
+Print Assumptions CoreTests.source_converges.
+Print Assumptions CoreTests.discard_typed.
+Print Assumptions CoreTests.discard_safe.
 ```
 
-On this build the 63 assumption queries above reported only Rocq's
+On this build the 87 assumption queries above reported only Rocq's
 primitive integer, string and float modules and their specifications.
 The type signatures still contain the explicit hypotheses described above.
-An additional kernel recheck of the sixteen new modules can be run from
+An additional kernel recheck of the twenty new modules can be run from
 `pcuic/` after the build. The `-norec` options use already compiled
 dependencies without recursively rechecking them.
 
@@ -395,5 +481,9 @@ rocq check -silent $(grep '^-R' _RocqProject) \
   -norec MetaRocq.PCUIC.Conversion.PCUICUsageFix \
   -norec MetaRocq.PCUIC.Conversion.PCUICGradedReduction \
   -norec MetaRocq.PCUIC.Conversion.PCUICGradedReductionTests \
+  -norec MetaRocq.PCUIC.Conversion.PCUICGradedProgress \
+  -norec MetaRocq.PCUIC.Conversion.PCUICGradedSafety \
+  -norec MetaRocq.PCUIC.Conversion.PCUICGradedEval \
+  -norec MetaRocq.PCUIC.Conversion.PCUICGradedSafetyTests \
   -norec MetaRocq.PCUIC.Conversion.PCUICUsageReduction
 ```

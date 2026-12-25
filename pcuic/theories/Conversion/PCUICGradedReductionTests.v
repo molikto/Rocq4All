@@ -9,12 +9,12 @@ From MetaRocq.PCUIC Require PCUICNormalCertificate.
 
 Module GradedTraceTests.
 Local Definition many := mkBindAnn nAnon Relevant.
-Local Definition a := tSort Sort.type0.
-Local Definition A := tSort (Sort.super Sort.type0).
-Local Definition s := Sort.super (Sort.super Sort.type0).
-Local Definition idA := tLambda many s s A A (tRel 0).
-Local Definition apply_id x := tApp many s s A A idA x.
-Local Definition source := tLetIn many s a A (apply_id (tRel 0)) A.
+Definition a := tSort Sort.type0.
+Definition A := tSort (Sort.super Sort.type0).
+Definition s := Sort.super (Sort.super Sort.type0).
+Definition idA := tLambda many s s A A (tRel 0).
+Definition apply_id x := tApp many s s A A idA x.
+Definition source := tLetIn many s a A (apply_id (tRel 0)) A.
 
 Section Closed.
 Context {cf : checker_flags} {gc : GuardChecker} (Σ : global_env_ext).
@@ -82,7 +82,7 @@ Local Definition ty ρ := tProd (ann ρ) s s nr_Nat nr_Nat.
 Local Definition lam ρ b := tLambda (ann ρ) s s nr_Nat nr_Nat b.
 Local Definition entry r ρ b := mkdef sort term (ann r) (ty ρ) (lam ρ b) 0
   (Sort.sort_of_product s s).
-Local Definition block ρ := [entry MMany ρ (tRel 0)].
+Definition block ρ := [entry MMany ρ (tRel 0)].
 Local Definition z := tConstruct (mkInd nr_nat 0) 0 [] [].
 Local Definition run m i := usage nr_after_nat [] MMany (tFix m i).
 

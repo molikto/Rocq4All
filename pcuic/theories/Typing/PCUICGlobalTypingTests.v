@@ -66,10 +66,10 @@ From MetaRocq.PCUIC Require Import PCUICWfUniverses.
     Varying the binder grade does not invalidate the static identity.
     Only an unrestricted binder permits exporting it as runtime code. *)
 Module GlobalProgramTests.
-Local Definition kn : kername := (MPfile ["Usage"], "identity").
+Definition kn : kername := (MPfile ["Usage"], "identity").
 Local Definition ann ρ := mkBindAnnMult nAnon Relevant ρ.
-Local Definition A := tSort Sort.type1.
-Local Definition s := Sort.super Sort.type1.
+Definition A := tSort Sort.type1.
+Definition s := Sort.super Sort.type1.
 Local Definition ident ρ := tLambda (ann ρ) s s A A (tRel 0).
 Local Definition ty ρ := tProd (ann ρ) s s A A.
 Local Definition decl σ ρ : constant_body :=
@@ -77,7 +77,7 @@ Local Definition decl σ ρ : constant_body :=
      cst_universes := Monomorphic_ctx; cst_relevance := Relevant;
      cst_quot := None; cst_height := 0; cst_abbrev := false;
      cst_opaque := false; cst_mult := σ |}.
-Local Definition env σ ρ := add_global_decl empty_global_env (kn, ConstantDecl (decl σ ρ)).
+Definition env σ ρ := add_global_decl empty_global_env (kn, ConstantDecl (decl σ ρ)).
 Local Definition v : valuation :=
   {| valuation_mono := fun _ => 1%positive; valuation_poly := fun _ => 0 |}.
 

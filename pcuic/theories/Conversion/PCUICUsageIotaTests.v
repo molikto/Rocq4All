@@ -16,15 +16,15 @@ Local Definition succ ρ := nr_ctor "succ" [field ρ]
   (tProd (ann ρ) s s nr_Nat nr_Nat) 1.
 Local Definition body ρ := nr_body "Nat" [nr_zero; succ ρ] (Some IntoAny).
 Local Definition md ρ := nr_block (body ρ).
-Local Definition env ρ := (add_global_decl empty_global_env
+Definition env ρ := (add_global_decl empty_global_env
   (nr_nat, InductiveDecl (md ρ)), Monomorphic_ctx).
 Local Definition ind := mkInd nr_nat 0.
 Local Definition ci := mk_case_info ind 0 Relevant.
 Local Definition p := mk_predicate [] [] s [] [field MMany] nr_Nat.
-Local Definition z := tConstruct ind 0 [] [].
+Definition z := tConstruct ind 0 [] [].
 Local Definition Snode a := tConstruct ind 1 [] [a].
 Local Definition branches ρ b := [mk_branch [] z; mk_branch [field ρ] b].
-Local Definition pred ρ := tCase ci p (Snode z) (branches ρ (tRel 0)).
+Definition pred ρ := tCase ci p (Snode z) (branches ρ (tRel 0)).
 Local Definition motive := tLambda (ann MMany) s (Sort.super s) nr_Nat (tSort s) nr_Nat.
 Local Definition result t := tApp (ann MMany) s (Sort.super s) nr_Nat (tSort s) motive t.
 
@@ -210,11 +210,11 @@ Local Definition block ρ : mutual_inductive_body :=
   {| ind_finite := Finite; ind_npars := 1; ind_npars_rec := 1;
      ind_params := params ρ; ind_bodies := [body];
      ind_universes := Monomorphic_ctx; ind_variance := None |}.
-Local Definition env ρ := add_global_decl empty_global_env (kn, InductiveDecl (block ρ)).
+Definition env ρ := add_global_decl empty_global_env (kn, InductiveDecl (block ρ)).
 Local Definition br := mk_branch fields (tRel 0).
 Local Definition p a := mk_predicate [a] [] s [] [] nr_Nat.
 Local Definition args := [tRel 1; tRel 0].
-Local Definition node a := tCase ci (p a) (tConstruct ind 0 [] args) [br].
+Definition node a := tCase ci (p a) (tConstruct ind 0 [] args) [br].
 Local Definition γ := [MZero; MMany].
 
 Example parameter_let : check_globals (env MMany) = true.

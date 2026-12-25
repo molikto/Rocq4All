@@ -3,19 +3,19 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICUsage PCUICGlobalUsage PCUICReflect.
 
 Module GlobalUsageTests.
-Local Definition zero := mkBindAnnMult nAnon Relevant MZero.
+Definition zero := mkBindAnnMult nAnon Relevant MZero.
 Local Definition many := mkBindAnn nAnon Relevant.
-Local Definition s := Sort.type1.
+Definition s := Sort.type1.
 Local Definition A := tSort Sort.type0.
-Local Definition f : kername := (MPfile ["Usage"], "f").
+Definition f : kername := (MPfile ["Usage"], "f").
 Local Definition g : kername := (MPfile ["Usage"], "g").
 Local Definition ident na := tLambda na s s A A (tRel 0).
-Local Definition decl ρ na body : constant_body :=
+Definition decl ρ na body : constant_body :=
   {| cst_type := tProd na s s A A; cst_body := body;
      cst_universes := Monomorphic_ctx; cst_relevance := Relevant;
      cst_quot := None; cst_height := 0; cst_abbrev := false;
      cst_opaque := false; cst_mult := ρ |}.
-Local Definition add Σ kn d := add_global_decl Σ (kn, ConstantDecl d).
+Definition add Σ kn d := add_global_decl Σ (kn, ConstantDecl d).
 Local Definition env ρ na := add empty_global_env f (decl ρ na (Some (ident na))).
 Local Definition use_f Σ := add Σ g (decl MMany many (Some (tConst f []))).
 
@@ -46,7 +46,7 @@ Proof. vm_compute. reflexivity. Qed.
     one erased field, a let and a runtime field. Global PCUIC typing of
     this fixture is not assumed by these executable checks. *)
 Local Definition kn : kername := (MPfile ["Usage"], "Box").
-Local Definition ind := mkInd kn 0.
+Definition ind := mkInd kn 0.
 Local Definition fields na := [vass many s (tRel 2);
   vdef na s (tRel 0) (tRel 1); vass zero s (tRel 0)].
 Local Definition ctor na : constructor_body :=
@@ -61,8 +61,8 @@ Local Definition block na : mutual_inductive_body :=
   {| ind_finite := Finite; ind_npars := 1; ind_npars_rec := 1;
      ind_params := [vass zero s A]; ind_bodies := [box na];
      ind_universes := Monomorphic_ctx; ind_variance := None |}.
-Local Definition boxes na := add_global_decl empty_global_env (kn, InductiveDecl (block na)).
-Local Definition mkbox x := tConstruct ind 0 [] [tRel 0; tRel 0; x].
+Definition boxes na := add_global_decl empty_global_env (kn, InductiveDecl (block na)).
+Definition mkbox x := tConstruct ind 0 [] [tRel 0; tRel 0; x].
 Local Definition γ := [MZero; MMany].
 
 Example telescope_order :
