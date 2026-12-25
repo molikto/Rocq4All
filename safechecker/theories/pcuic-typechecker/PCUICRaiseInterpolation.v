@@ -54,7 +54,7 @@ Lemma raise_antisym {Γ X P sX sP} :
   Raise Σ Γ X P -> Raise Σ Γ P X -> Chain Σ Γ X P.
 Proof.
   intros hX hP r. revert sX sP hX hP.
-  induction r as [Γ X A c|Γ X A a b c c' w l|Γ X A na sD sX D X' na' sD' sA D' A' c cd c' r IH];
+  induction r as [Γ X A c|Γ X A a b c c' w l|Γ X A na sD sX D X' na' sD' sA D' A' c cd c' ann r IH];
     intros sX0 sP hX hP back.
   - exact c.
   - pose proof (typing_wf_local hX) as wΓ.
@@ -80,7 +80,7 @@ Proof.
     pose proof (chain_transport tr' [] cod) as cod'.
     pose proof (fst (snd tr') [] _ _ hA') as hA'2.
     eapply chain_trans; [exact c|]. eapply chain_trans; [|exact c'].
-    exact (product_chain_lifted wfΣ hNorm hInj hComparison h1 h2 (prod_chain_relevance wfΣ hNorm hInj h1 h2 cDD')
+    exact (product_chain_lifted wfΣ hNorm hInj hComparison h1 h2 ann
       cDD' hA'2 cod').
 Qed.
 
@@ -128,7 +128,7 @@ Lemma raise_interpolate {Γ Γ' Δ s B' B P sB' sB sP} :
 Proof.
   intros hs hB' hB hP r. remember (Γ ,,, Γ' ,,, Δ) as G eqn:eG.
   revert Δ eG sB' sB P sP hB' hB hP.
-  induction r as [G X A c|G X A a b c c' w l|G X A na sD sX D X' na' sD' sA D' A' c cd c' r IH];
+  induction r as [G X A c|G X A a b c c' w l|G X A na sD sX D X' na' sD' sA D' A' c cd c' ann r IH];
     intros Δ eG sB'0 sB0 P0 sP0 hB' hB hP r1 r2; subst G.
   - exists X, sB'0. split; [exact hB'|split; [exact (raise_chain _ _ _ _ (chain_nil _ _ _))|
       split; [exact (raise_chain _ _ _ _ c)|]]].
@@ -179,13 +179,13 @@ Proof.
     pose proof (type_Prod Σ _ na' D' Pb1 sD' sPb1 ltD' hPb1) as hPb.
     exists (tProd na' sD' sPb1 D' Pb1), (Sort.sort_of_product sD' sPb1).
     split; [exact hPb|split; [|split]].
-    + exact (raise_prod _ _ _ _ na sD sX D X' na' sD' sPb1 D' Pb1 c cd (chain_nil _ _ _) rXPb1).
+    + exact (raise_prod _ _ _ _ na sD sX D X' na' sD' sPb1 D' Pb1 c cd (chain_nil _ _ _) ann rXPb1).
     + exact (raise_prod _ _ _ _ na' sD' sPb1 D' Pb1 na' sD' sA D' A'
-        (chain_nil _ _ _) (chain_nil _ _ _) c' rPb1A).
+        (chain_nil _ _ _) (chain_nil _ _ _) c' eq_refl rPb1A).
     + pose proof (subst_sorted hs hPb) as hσPb. cbn [subst] in hσPb |- *.
       eapply chain_trans; [|exact (chain_sym cPH)].
       exact (product_chain_lifted wfΣ hNorm hInj hComparison hσPb hH
-        (prod_chain_relevance wfΣ hNorm hInj hσPb hH cDP) cDP hP1 cPb1).
+        (eq_sym (raise_prod_annot wfΣ hNorm hInj hH hσ2 r2')) cDP hP1 cPb1).
 Qed.
 
 (** A type between a product and a product of the same domain is a product
@@ -215,6 +215,6 @@ Proof.
   exists P1, sP2. split; [exact hP1|split; [exact rX1|split; [exact rP1'|]]].
   eapply chain_trans; [|exact (chain_sym cPH)].
   exact (product_chain_lifted wfΣ hNorm hInj hComparison hQ hH
-    (prod_chain_relevance wfΣ hNorm hInj hQ hH cAP) cAP hP1 (chain_nil _ _ _)).
+    (raise_prod_annot wfΣ hNorm hInj h1 hH r1') cAP hP1 (chain_nil _ _ _)).
 Qed.
 End Interpolation.

@@ -23,6 +23,7 @@ Inductive SynRaise {cf : checker_flags} {gc : GuardChecker} (Σ : global_env_ext
     wf_sort Σ b -> leq_sort (global_ext_constraints Σ) a b -> SynRaise Σ Γ X A
 | syn_prod A na sD sX D X' na' sD' sA D' A' :
     Chain Σ Γ D' D -> Chain Σ Γ (tProd na' sD' sA D' A') A ->
+    eq_binder_annot na na' ->
     SynRaise Σ (Γ ,, vass na' sD' D') X' A' -> SynRaise Σ Γ (tProd na sD sX D X') A.
 
 Section Syntactic.
@@ -32,18 +33,18 @@ Context {cf : checker_flags} {gc : GuardChecker} {gcc : PCUICGuardSpecification.
 
 Lemma syn_raise_raise {Γ X A} : SynRaise Σ Γ X A -> Raise Σ Γ X A.
 Proof.
-  induction 1 as [Γ X A c|Γ X A a b c c' w l|Γ A na sD sX D X' na' sD' sA D' A' cd c' r IH].
+  induction 1 as [Γ X A c|Γ X A a b c c' w l|Γ A na sD sX D X' na' sD' sA D' A' cd c' ann r IH].
   - exact (raise_chain _ _ _ _ c).
   - exact (raise_sort _ _ _ _ a b c c' w l).
-  - exact (raise_prod _ _ _ _ _ _ _ _ _ _ _ _ _ _ (chain_nil _ _ _) cd c' IH).
+  - exact (raise_prod _ _ _ _ _ _ _ _ _ _ _ _ _ _ (chain_nil _ _ _) cd c' ann IH).
 Qed.
 
 Lemma syn_chain_right {Γ X A B} : SynRaise Σ Γ X A -> Chain Σ Γ A B -> SynRaise Σ Γ X B.
 Proof.
-  intros r ch. destruct r as [X A c|X A a b c c' w l|A na sD sX D X' na' sD' sA D' A' cd c' r].
+  intros r ch. destruct r as [X A c|X A a b c c' w l|A na sD sX D X' na' sD' sA D' A' cd c' ann r].
   - exact (syn_chain _ _ _ _ (chain_trans c ch)).
   - exact (syn_sort _ _ _ _ a b c (chain_trans c' ch) w l).
-  - exact (syn_prod _ _ _ _ _ _ _ _ _ _ _ _ _ cd (chain_trans c' ch) r).
+  - exact (syn_prod _ _ _ _ _ _ _ _ _ _ _ _ _ cd (chain_trans c' ch) ann r).
 Qed.
 
 Lemma syn_refl Γ X : SynRaise Σ Γ X X.
@@ -55,7 +56,7 @@ Lemma syn_substitution {Γ Γ' Δ s X A} :
   SynRaise Σ (Γ ,,, subst_context s 0 Δ) (subst s #|Δ| X) (subst s #|Δ| A).
 Proof.
   intros hs r. remember (Γ ,,, Γ' ,,, Δ) as G eqn:eG. revert Δ eG.
-  induction r as [G X A c|G X A a b c c' w l|G A na sD sX D X' na' sD' sA D' A' cd c' r IH];
+  induction r as [G X A c|G X A a b c c' w l|G A na sD sX D X' na' sD' sA D' A' cd c' ann r IH];
     intros Δ eG; subst G.
   - exact (syn_chain _ _ _ _ (chain_substitution wfΣ hs c)).
   - pose proof (chain_substitution wfΣ hs c) as c1. pose proof (chain_substitution wfΣ hs c') as c2.
@@ -66,7 +67,7 @@ Proof.
     change (Δ ,, vass na' sD' D') with (vass na' sD' D' :: Δ) in r'.
     rw subst_context_snoc in r'. cbn [length subst_decl map_decl decl_type vass] in r'.
     rw Nat.add_0_r in r'. cbn [subst].
-    exact (syn_prod _ _ _ _ _ _ _ _ _ _ _ _ _ c2 c3 r').
+    exact (syn_prod _ _ _ _ _ _ _ _ _ _ _ _ _ c2 c3 ann r').
 Qed.
 
 Lemma syn_substitution0 {Γ na sA A a X B} :
@@ -84,12 +85,12 @@ Proof.
   enough (H : forall Ξ X A, SynRaise Σ Ξ X A -> forall Θ, Ξ = Γ ,,, Θ -> SynRaise Σ (Δ ,,, Θ) X A)
     by (intro r; exact (H _ _ _ r Θ eq_refl)).
   clear X A Θ. intros Ξ X A r.
-  induction r as [Ξ X A c|Ξ X A a b c c' w l|Ξ A na sD sX D X' na' sD' sA D' A' cd c' r IH];
+  induction r as [Ξ X A c|Ξ X A a b c c' w l|Ξ A na sD sX D X' na' sD' sA D' A' cd c' ann r IH];
     intros Θ ->.
   - apply syn_chain. exact (chain_transport tr Θ c).
   - exact (syn_sort _ _ _ _ a b (chain_transport tr Θ c) (chain_transport tr Θ c') w l).
   - exact (syn_prod _ _ _ _ _ _ _ _ _ _ _ _ _ (chain_transport tr Θ cd)
-      (chain_transport tr Θ c') (IH (Θ ,, vass na' sD' D') eq_refl)).
+      (chain_transport tr Θ c') ann (IH (Θ ,, vass na' sD' D') eq_refl)).
 Qed.
 
 Lemma syn_move_vass {Γ na na' s s' D D' X A} :

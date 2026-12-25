@@ -43,7 +43,7 @@ Lemma raise_lift_form {Γ X A} : Raise Σ Γ X A ->
   Chain Σ Γ X A + raise_factor Γ X A.
 Proof.
   intro r.
-  induction r as [Γ X A c|Γ X A a b c c' w l|Γ X A na sD sX D X' na' sD' sA D' A' c cd c' r IH];
+  induction r as [Γ X A c|Γ X A a b c c' w l|Γ X A na sD sX D X' na' sD' sA D' A' c cd c' ann r IH];
     intros sX0 sA0 hX hA.
   - left. exact c.
   - right. pose proof (typing_wf_local hX) as wΓ.
@@ -66,7 +66,7 @@ Proof.
     destruct (IH _ _ hX' hA') as [cod|(P1 & a & b & sP1 & hc & wb & l & hP1 & hU1 & c1 & c2)].
     + left.
       pose proof (product_chain_lifted wfΣ hNorm hInj hComparison h2 h1
-        (prod_chain_relevance wfΣ hNorm hInj h2 h1 cd) cd hX' (chain_sym cod)) as back.
+        (eq_sym ann) cd hX' (chain_sym cod)) as back.
       exact (chain_trans c (chain_trans (chain_sym back) c')).
     + right.
       pose proof (type_Prod Σ _ na' D' P1 sD' sP1 ltD' hP1) as hP.
@@ -80,7 +80,7 @@ Proof.
       * exact hP.
       * exact hU.
       * pose proof (product_chain_lifted wfΣ hNorm hInj hComparison hP h1
-          (prod_chain_relevance wfΣ hNorm hInj hP h1 cd) cd hX' (chain_sym c1)) as back.
+          (eq_sym ann) cd hX' (chain_sym c1)) as back.
         exact (chain_trans c (chain_sym back)).
       * exact (chain_trans (product_chain_lifted wfΣ hNorm hInj hComparison hU h2
           eq_refl (chain_nil Σ Γ _) hA' c2) c').
@@ -143,21 +143,21 @@ Proof.
     destruct (inversion_tProd hP) as [ltA hB].
     pose proof (typing_wf_local hB) as wA.
     remember (tProd na sA sB P1 P2) as Q eqn:eQ.
-    destruct r as [X Q c|X Q a b c c' w l'|X Q nb sE sY E Y nb' sE' sB0 E' B0 c cd c' r]; subst Q.
+    destruct r as [X Q c|X Q a b c c' w l'|X Q nb sE sY E Y nb' sE' sB0 E' B0 c cd c' ann r]; subst Q.
     + refine (raise_prod _ _ _ _ na sA sB P1 P2 na sA (arity_up_sort P2 tS) P1 (arity_up P2 tS)
-        c (chain_nil Σ Γ _) (chain_nil Σ Γ _) _).
+        c (chain_nil Σ Γ _) (chain_nil Σ Γ _) eq_refl _).
       exact (IHP2 _ P2 _ tS _ _ hB hB hc wtS lss (raise_refl Σ _ P2)).
     + exfalso. exact (chain_prod_sort_absurd wfΣ hNorm hInj (typing_wf_local hX) w (chain_sym c')).
     + destruct (chain_target_sorted_any wfΣ c _ hX) as [s1 h1].
       destruct (inversion_tProd h1) as [ltE hY].
       pose proof (raise_prod _ _ _ _ nb sE sY E Y nb' sE' sB0 E' B0
-        (chain_nil Σ Γ _) cd c' r) as r0.
+        (chain_nil Σ Γ _) cd c' ann r) as r0.
       destruct (raise_prod_codomain wfΣ hNorm hInj h1 hP (typing_wf_local hY) r0) as [cAE rYB].
       pose proof (raise_move_vass wfΣ wA cAE rYB) as rYB'.
       pose proof (normal_ctx_transport_vass_chain (na' := nb) (s' := sE) wfΣ wA cAE) as tr.
       pose proof (fst (snd tr) [] _ _ hY) as hY'.
       refine (raise_prod _ _ _ _ nb sE sY E Y na sA (arity_up_sort P2 tS) P1 (arity_up P2 tS)
-        c cAE (chain_nil Σ Γ _) _).
+        c cAE (chain_nil Σ Γ _) (raise_prod_annot wfΣ hNorm hInj h1 hP r0) _).
       exact (IHP2 _ Y _ tS _ _ hY' hB hc wtS lss rYB').
 Qed.
 
