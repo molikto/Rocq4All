@@ -190,6 +190,7 @@ theories/Conversion/PCUICErasedFieldRetyping.v
 theories/Conversion/PCUICComputationalNormalSound.v
 theories/Conversion/PCUICUsageReduction.v
 theories/Conversion/PCUICUsageIota.v
+theories/Conversion/PCUICUsageStrengthening.v
 theories/Conversion/PCUICUsageIotaTests.v
 theories/Conversion/PCUICUsageFix.v
 theories/Conversion/PCUICGradedReduction.v
