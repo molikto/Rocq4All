@@ -53,7 +53,7 @@ Defined.
 
 Definition eq_binder_annot_dec {A B} (b : binder_annot A) (b' : binder_annot B) :
     {eq_binder_annot b b'} + {~ eq_binder_annot b b'} :=
-  Classes.eq_dec b.(binder_relevance) b'.(binder_relevance).
+  Classes.eq_dec (binder_key b) (binder_key b').
 
 (** A sort is typed by its successor wherever the context is well formed. *)
 Lemma sort_of_sort_typing {Γ s} (wfΓ : ∥ wf_local Σ Γ ∥) (ws : wf_sort Σ s) :

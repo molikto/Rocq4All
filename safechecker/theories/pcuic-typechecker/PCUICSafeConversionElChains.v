@@ -338,8 +338,9 @@ Proof.
   pose proof (conv_boundary_vass_typ hj') as tA'.
   pose proof (chain_sort_relevance w norm inj cd tA tA') as e.
   split; [|split; [exact e|exact cd]].
-  unfold eq_binder_annot. rewrite <- (vass_relevance hj), <- (vass_relevance hj').
-  exact e.
+  unfold eq_binder_annot, binder_key.
+  now rewrite <- (vass_relevance hj), <- (vass_relevance hj'), e,
+    (chain_product_mult w norm inj hP ch).
 Qed.
 
 Lemma chain_prod_core_absurd {Γ W Z s0} :
