@@ -80,3 +80,43 @@ Proof.
     (runtime_fragment_complete settings (body, usage) frag) A s body sa).
 Qed.
 End Declaration.
+From MetaRocq.SafeChecker Require Import TemplateInductiveCheck TemplateNestedInductive
+  TemplateDirectGradedInductive.
+From MetaRocq.SafeChecker.SyntacticPositivity Require Import TemplateSyntacticPositivityCorrect.
+From MetaRocq.PCUIC.SyntacticPositivity Require Import PCUICSyntacticPositivityCorrect.
+Local Existing Instances syntactic_positivity_criterion syntactic_positivity_stable.
+
+Section Environment.
+Context {cf : checker_flags} {gc : GuardChecker}
+  {gcc : PCUICGuardSpecification.GuardCheckerCorrect}
+  (guard : direct_staged_guard)
+  (resources : direct_inductive_resources guard)
+  (complete : direct_inductive_guard_complete guard).
+
+(** The syntactic positivity certificate is the upstream condition for
+    nested inductives. The field test excludes computational let fields. *)
+Lemma direct_graded_block_complete (Σ : global_env_ext) decls
+    (wfΣ : wf Σ) (translated : trans_global_decls Σ.1.(declarations) = Some decls)
+    {retro : RetroknowledgeWellformed Σ} kn md raw
+    (own : md.(ind_universes) = Σ.2)
+    (fresh : fresh_global kn Σ.1.(declarations))
+    (levels : on_udecl Σ.1.(universes) md.(ind_universes))
+    (valid : on_inductive (lift_typing typing) Σ kn md)
+    (positive : positive_inductive Σ kn md)
+    (erased : trans_minductive_body kn md = Some raw)
+    (fields : graded_block_fields raw = true) :
+  direct_graded_block guard use_sprop (direct_raw_ext Σ decls) kn raw ↦ Some tt.
+Proof.
+  assert (rawOwn : raw.(E.ind_universes) = Σ.2).
+  { unfold trans_minductive_body in erased. destruct (map_option_out _) as [bs|]; [|discriminate].
+    injection erased as <-. exact own. }
+  destruct (graded_inductive_total guard template_syntactic_positivity_check
+    (ltac:(intros; unfold template_syntactic_positivity_check; eexists; apply hasdef_ret))
+    resources Σ decls wfΣ translated kn raw rawOwn) as [result run].
+  pose proof (accepted := nested_inductive_execution_complete guard resources complete
+    template_syntactic_positivity_check syntactic_positivity_condition template_syntactic_positivity_complete
+    Σ decls wfΣ translated kn md raw result own fresh levels valid positive erased run).
+  subst result. unfold direct_graded_block. eapply direct_bind_some; [exact run|].
+  rw (proj2 (graded_block_equal_spec raw raw) eq_refl) fields. apply hasdef_ret.
+Qed.
+End Environment.
