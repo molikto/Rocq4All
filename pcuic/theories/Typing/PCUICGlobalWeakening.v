@@ -31,6 +31,7 @@ Proof.
     rewrite !Bool.andb_true_iff. intros [ha hl]. split.
     + destruct r; [reflexivity|]. now apply IH.
     + now apply ih.
+  - apply IH.
   - destruct (Sort.is_sprop sB); [reflexivity|]. apply IH.
   - rewrite !Bool.andb_true_iff. intros [hb ht]. split.
     + destruct (runtime_grade na sB); [reflexivity|]. now apply IH.

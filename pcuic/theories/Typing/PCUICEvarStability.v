@@ -172,6 +172,7 @@ Proof.
     split; [exact head|now apply permissions_defs].
   - rewrite Bool.andb_true_iff. intros [head bodies]. apply Bool.andb_true_iff.
     split; [exact head|now apply permissions_defs].
+  - now apply IHt.
 Qed.
 
 Theorem resolve_graded_stable γ σ t u :

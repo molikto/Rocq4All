@@ -1,7 +1,6 @@
 (* Distributed under the terms of the MIT license. *)
-(** Regression tests for the static cases of result classification.
-    Each redex passes the runtime syntax check. Its reduct has only a
-    static use, despite being a well-typed ordinary PCUIC reduct. *)
+(** Sort lifts must preserve the usage of their payload. A proof
+    beta step can still discard a runtime obligation. *)
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICWfUniverses
@@ -17,8 +16,9 @@ Local Definition A := tSort s.
 Local Definition Γ := [vass zero (Sort.super s) A].
 Local Definition lifted := tUp s s (tRel 0).
 
-Example type_code_loses_runtime_usage :
-  (check_lets Σ Γ = true) × graded_typing Σ Γ MMany lifted A ×
+Example sort_lift_cannot_hide_zero_use :
+  (check_lets Σ Γ = true) × graded_typing Σ Γ MZero lifted A ×
+  (graded_typing Σ Γ MMany lifted A -> False) ×
   whred1 Σ Γ lifted (tRel 0) × result_grade (Σ := Σ) Γ A MZero ×
   graded_typing Σ Γ MZero (tRel 0) A × (graded_typing Σ Γ MMany (tRel 0) A -> False).
 Proof.
@@ -29,7 +29,8 @@ Proof.
   assert (ht : Σ ⨾ Γ ⊢ tRel 0 : A) by exact (type_Rel Σ Γ 0 _ hw eq_refl).
   split; [reflexivity|]. split.
   - split; [apply type_Up; [exact ht|apply wf_sort_type0|reflexivity]|reflexivity].
-  - split; [apply dn_up_refl, normal_sort_eqb_refl|]. split.
+  - split; [intros [_ use]; discriminate|].
+    split; [apply dn_up_refl, normal_sort_eqb_refl|]. split.
     + right. exists s. constructor.
     + split; [now apply graded_static|intros [_ use]; discriminate].
 Qed.

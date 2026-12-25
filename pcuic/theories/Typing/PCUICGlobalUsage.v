@@ -116,6 +116,7 @@ Lemma runtime_usage_instance Σ u : forall t γ,
 Proof.
   fix IH 1. destruct t; intro γ; cbn [runtime_usage runtime_usage_in
     no_evars subst_instance subst_instance_constr]; try reflexivity.
+  - apply IH.
   - destruct sB; cbn [subst_instance subst_instance_sort Sort.is_sprop];
       try reflexivity; now rewrite grade_instance, IH.
   - now rewrite grade_instance, !IH.

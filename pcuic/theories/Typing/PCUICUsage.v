@@ -172,7 +172,10 @@ Fixpoint runtime_usage_in (t : term) (γ : list mult) : bool :=
       | Some δ => check_spine δ (map (fun a => runtime_usage_in a γ) args)
       | None => false
       end
-  | tSort _ | tUp _ _ _ | tProd _ _ _ _ _ | tInd _ _ _ => true
+  (* Template erases universe lifts. They must preserve the usage of
+     their payload even when the lift is reflexive. *)
+  | tUp _ _ A => runtime_usage_in A γ
+  | tSort _ | tProd _ _ _ _ _ | tInd _ _ _ => true
   | tConst kn _ => runtime_constant kn
   | tConstruct ind k _ args =>
       match runtime_constructor ind k with
@@ -244,6 +247,7 @@ Proof.
     rewrite !Bool.andb_true_iff. intros [ha hl]. split.
     + destruct r; [reflexivity|]. now apply IH.
     + now apply ih.
+  - now apply IH.
   - destruct (Sort.is_sprop sB); [reflexivity|].
     apply (IH _ (runtime_grade na sA :: pre)).
   - rewrite !Bool.andb_true_iff. intros [hb ht]. split.
@@ -341,6 +345,7 @@ Proof.
     rewrite !Bool.andb_true_iff. intros [ha hl]. split.
     + destruct r; [reflexivity|]. now apply (IH _ pre γ ρ arg hu).
     + now apply ih.
+  - now apply (IH _ pre γ ρ arg).
   - destruct (Sort.is_sprop sB); [reflexivity|].
     apply (IH _ (runtime_grade na sA :: pre) γ ρ arg hu).
   - rewrite !Bool.andb_true_iff. intros [hb ht]. split.

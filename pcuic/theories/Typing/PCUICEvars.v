@@ -441,6 +441,7 @@ Proof.
     apply Bool.andb_true_iff. split.
     + destruct ρ; [reflexivity|exact (IH a γ ga ha)].
     + now apply (ih gl δ).
+  - apply IH.
   - intros hg. apply Bool.andb_true_iff in hg as [_ hb].
     destruct (Sort.is_sprop sB); [reflexivity|]. now apply IH.
   - intros hg. repeat rewrite Bool.andb_true_iff in hg.

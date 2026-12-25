@@ -79,6 +79,13 @@ Lemma proof_form_usage {Γ t X s} :
 Proof.
   intros ht st proof form.
   destruct t; cbn [trans] in form; try discriminate; try reflexivity.
+  - destruct (inversion_tUp ht) as [ha [ws le]].
+    pose proof (typed := type_Up Σ Γ _ _ _ ha ws le).
+    pose proof (chain_sort_relevance wfΣ hNorm hInj
+      (typing_unique wfΣ _ _ _ _ typed ht)
+      (type_Sort Σ Γ _ (typing_wf_local ht) ws) st) as rel.
+    pose proof (sprop_of_relevance _ _ rel) as eq. rw proof in eq.
+    destruct s'; discriminate.
   - destruct (annotated_lambda_parts ht) as [dom [cod _]].
     pose proof (chain_sort_relevance wfΣ hNorm hInj
       (typing_unique wfΣ _ _ _ _ (annotated_lambda_principal_typing ht) ht)
