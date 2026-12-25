@@ -69,7 +69,7 @@ Definition template_seal_constant enabled (c : Ast.Env.constant_body) : Ast.Env.
   if template_opaque_constant enabled c then
     {| Ast.Env.cst_type := c.(Ast.Env.cst_type); Ast.Env.cst_body := None;
        Ast.Env.cst_universes := c.(Ast.Env.cst_universes);
-       Ast.Env.cst_relevance := c.(Ast.Env.cst_relevance);
+       Ast.Env.cst_relevance := c.(Ast.Env.cst_relevance); Ast.Env.cst_mult := c.(Ast.Env.cst_mult);
        Ast.Env.cst_quot := c.(Ast.Env.cst_quot);
        Ast.Env.cst_height := c.(Ast.Env.cst_height);
        Ast.Env.cst_abbrev := c.(Ast.Env.cst_abbrev);
