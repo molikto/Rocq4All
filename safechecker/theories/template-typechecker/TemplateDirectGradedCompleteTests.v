@@ -4,7 +4,7 @@
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config BasicAst Universes.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICWfUniverses
-  PCUICUsage PCUICUsageTyping PCUICGradedReductionTests PCUICGradedSafetyTests.
+  PCUICUsage PCUICUsageTyping PCUICGradedReductionTests PCUICGradedSafetyTests PCUICResultTests.
 From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
 From MetaRocq.SafeChecker Require Import TemplateDirectCheck TemplateDirectCheckCompleteness
   TemplateDirectGradedComplete.
@@ -64,5 +64,28 @@ Qed.
 
 Example retained_let : ready settings [] source.
 Proof. exact (runtime_fragment_complete settings (source_typed Σ) eq_refl). Qed.
+
+Local Definition proof_name := mkBindAnnMult nAnon Irrelevant MMany.
+Local Definition P := tSort sSProp.
+Local Definition Δ := [vass drop (Sort.super sSProp) P].
+Local Definition Ξ := Δ ,, vass proof_name sSProp (tRel 0).
+Local Definition idp := tLambda proof_name sSProp sSProp (tRel 1) (tRel 2) (tRel 0).
+Local Definition applied := tApp proof_name sSProp sSProp (tRel 1) (tRel 2) idp (tRel 0).
+(** The argument and the beta reduct are a zero-use variable. The
+    complete proof application is accepted through the SProp retry. *)
+Example proof_application_retry (allowed : wf_sort Σ sSProp) :
+  ready settings Ξ applied /\
+  usage Σ (context_grades Ξ) MMany (tRel 0) = false.
+Proof.
+  destruct (ResultTests.proof_beta_loses_runtime_usage Σ allowed) as [_ [app _]].
+  split; [exact (runtime_fragment_complete settings app eq_refl)|reflexivity].
+Qed.
+
+Example retained_proof_field : field_input applied = true.
+Proof. reflexivity. Qed.
+
+Example retained_higher_order_field (ind : inductive) :
+  field_input (tLambda keep s s (tInd ind [] []) (tInd ind [] []) (tRel 0)) = true.
+Proof. reflexivity. Qed.
 End Typed.
 End GradedCompletenessTests.
