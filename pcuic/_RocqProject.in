@@ -120,8 +120,13 @@ theories/PCUICSubslet.v
 theories/Typing/PCUICInstTyp.v
 theories/PCUICSubstitution.v
 theories/Typing/PCUICUsage.v
+theories/Typing/PCUICGlobalUsage.v
 theories/Typing/PCUICUsageTyping.v
 theories/Typing/PCUICEvars.v
+theories/Typing/PCUICGlobalTyping.v
+theories/Typing/PCUICGlobalWeakening.v
+theories/Typing/PCUICGlobalUsageTests.v
+theories/Typing/PCUICGlobalTypingTests.v
 theories/Typing/PCUICEvarTests.v
 theories/Typing/PCUICUsageTests.v
 theories/Typing/PCUICStrengthening.v

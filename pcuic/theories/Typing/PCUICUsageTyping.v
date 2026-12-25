@@ -4,10 +4,8 @@
     directly. There is no second term language or translation. *)
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Common Require Import config.
+From MetaRocq.PCUIC Require Export PCUICGlobalUsage.
 From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICUsage.
-
-Definition context_grades (Γ : context) :=
-  map (fun d : context_decl => runtime_grade d.(decl_name) d.(decl_sort)) Γ.
 
 Definition result_mode σ (s : sort) :=
   if Sort.is_sprop s then MZero else σ.
@@ -16,7 +14,7 @@ Section UsageTyping.
 Context {cf : checker_flags} {gc : GuardChecker} (Σ : global_env_ext).
 
 Definition graded_typing (Γ : context) σ t T :=
-  ((Σ ⨾ Γ ⊢ t : T) * (usage (context_grades Γ) σ t = true))%type.
+  ((Σ ⨾ Γ ⊢ t : T) * (usage Σ (context_grades Γ) σ t = true))%type.
 
 Lemma graded_static Γ t T :
   Σ ⨾ Γ ⊢ t : T -> graded_typing Γ MZero t T.
@@ -32,7 +30,7 @@ Proof.
   - destruct σ; [reflexivity|].
     change (available (context_grades Γ) i = true).
     unfold available, context_grades.
-    rewrite List.nth_error_map, hi. cbn. now rewrite (allowed eq_refl).
+    rewrite List.nth_error_map, hi. cbn. unfold declaration_grade. now rewrite (allowed eq_refl).
 Qed.
 
 Lemma graded_lambda Γ σ na sA sB A B t :
@@ -65,7 +63,7 @@ Qed.
 
 Lemma graded_let Γ σ na s sA b B t A :
   lift_typing typing Σ Γ (Judge (Some b) B (Some s) (Some na.(binder_relevance))) ->
-  usage (context_grades Γ) (mult_mul σ (runtime_grade na s)) b = true ->
+  usage Σ (context_grades Γ) (mult_mul σ (runtime_grade na s)) b = true ->
   Σ ⨾ Γ ,, vdef na s b B ⊢ A : tSort sA ->
   graded_typing (Γ ,, vdef na s b B) σ t A ->
   graded_typing Γ σ (tLetIn na s b B t A) (A {0 := b}).
@@ -112,7 +110,7 @@ Proof.
   intros wfext [ht ut]. split.
   - exact (weakening_typing (wfΣ := wfΣ) wfext ht).
   - rewrite !grades_app, grades_lift_context. rewrite grades_app in ut.
-    pose proof (usage_lift σ t _ _ (context_grades Ξ) ut) as h.
+    pose proof (usage_lift Σ σ t _ _ (context_grades Ξ) ut) as h.
     unfold context_grades in h. now rewrite !List.length_map in h.
 Qed.
 
@@ -126,7 +124,7 @@ Proof.
   - eapply (substitution (wfΣ := wfΣ) (Γ' := [vass na sA A]) (Δ := Δ));
       [now apply subslet_ass_tip|exact ht].
   - rewrite grades_app, grades_subst_context. rewrite grades_app in ut.
-    pose proof (usage_subst σ t (context_grades Δ) (context_grades Γ)
+    pose proof (usage_subst Σ σ t (context_grades Δ) (context_grades Γ)
       (runtime_grade na sA) a ua ut) as h.
     unfold context_grades in h. now rewrite List.length_map in h.
 Qed.
@@ -139,11 +137,11 @@ Proof. exact (graded_substitution Γ [] σ na sA a A t T). Qed.
 
 Lemma graded_substitution_let Γ σ na sA a A t T :
   graded_typing Σ (Γ ,, vdef na sA a A) σ t T ->
-  usage (context_grades Γ) (mult_mul σ (runtime_grade na sA)) a = true ->
+  usage Σ (context_grades Γ) (mult_mul σ (runtime_grade na sA)) a = true ->
   graded_typing Σ Γ σ (t {0 := a}) (T {0 := a}).
 Proof.
   intros [ht ut] ua. split.
   - exact (substitution_let (wfΣ := wfΣ) ht).
-  - exact (usage_subst σ t [] (context_grades Γ) (runtime_grade na sA) a ua ut).
+  - exact (usage_subst Σ σ t [] (context_grades Γ) (runtime_grade na sA) a ua ut).
 Qed.
 End Structural.

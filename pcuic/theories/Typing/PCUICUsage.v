@@ -30,14 +30,72 @@ Fixpoint check_spine (δ : list mult) (checks : list bool) :=
 
 Definition no_evars : nat -> option (list mult) := fun _ => None.
 
+(** [ctx_inst] traverses the telescope in application order. A local
+    definition supplies its own value and consumes no argument. *)
+Fixpoint argument_grades (σ : mult) (tel : context) : list mult :=
+  match tel with
+  | [] => []
+  | d :: ds =>
+      match d.(decl_body) with
+      | Some _ => argument_grades σ ds
+      | None => mult_mul σ (runtime_grade d.(decl_name) d.(decl_sort))
+                   :: argument_grades σ ds
+      end
+  end.
+
+Definition constructor_mode (id : one_inductive_body) :=
+  if Sort.is_sprop id.(ind_sort) then MZero else MMany.
+
+Definition constructor_grades (md : mutual_inductive_body)
+    (id : one_inductive_body) (cd : constructor_body) :=
+  argument_grades (constructor_mode id) (List.rev (md.(ind_params) ,,, cd.(cstr_args))).
+
+(** Runtime constants require a body. In particular an axiom cannot supply
+    arbitrary runtime data. The global check validates the body itself. *)
+Definition runtime_definition (d : constant_body) :=
+  match d.(cst_mult), d.(cst_relevance), d.(cst_body) with
+  | MMany, Relevant, Some _ => true
+  | _, _, _ => false
+  end.
+
+Section GlobalUsage.
+Variable Σ : global_env.
+
+Definition runtime_constant kn :=
+  match lookup_env Σ kn with
+  | Some (ConstantDecl d) => runtime_definition d
+  | _ => false
+  end.
+
+Definition runtime_constructor ind k :=
+  match lookup_env Σ ind.(inductive_mind) with
+  | Some (InductiveDecl md) =>
+      match nth_error md.(ind_bodies) ind.(inductive_ind) with
+      | Some idecl =>
+          match nth_error idecl.(ind_ctors) k with
+          | Some cd => Some (constructor_grades md idecl cd)
+          | None => None
+          end
+      | None => None
+      end
+  | _ => None
+  end.
+
+(** Projections select a slot of the full constructor spine, including
+    parameters. The index agrees with the computation rule [conv_proj]. *)
+Definition runtime_projection (p : projection) :=
+  match runtime_constructor p.(proj_ind) 0 with
+  | Some grades => available grades (p.(proj_npars) + p.(proj_arg))
+  | None => false
+  end.
+
 Section Runtime.
 Variable lookup : nat -> option (list mult).
 
 (** Type annotations and codes are static. A function into SProp or its
     application has no computational subterms. A let has no result sort on
     the node, so we conservatively keep the ambient mode for its body.
-    Unsupported computational forms fail closed, including global calls
-    until their bodies have a corresponding usage invariant. *)
+    Unknown declarations and unsupported computational forms fail closed. *)
 Fixpoint runtime_usage_in (t : term) (γ : list mult) : bool :=
   match t with
   | tRel i => available γ i
@@ -47,6 +105,13 @@ Fixpoint runtime_usage_in (t : term) (γ : list mult) : bool :=
       | None => false
       end
   | tSort _ | tUp _ _ _ | tProd _ _ _ _ _ | tInd _ _ _ => true
+  | tConst kn _ => runtime_constant kn
+  | tConstruct ind k _ args =>
+      match runtime_constructor ind k with
+      | Some δ => check_spine δ (map (fun a => runtime_usage_in a γ) args)
+      | None => false
+      end
+  | tProj p _ _ _ c => runtime_projection p && runtime_usage_in c γ
   | tLambda na sA sB _ _ b =>
       if Sort.is_sprop sB then true
       else runtime_usage_in b (runtime_grade na sA :: γ)
@@ -103,6 +168,15 @@ Proof.
     rewrite !Bool.andb_true_iff. intros [hf ha]. split.
     + now apply IH.
     + destruct (runtime_grade na sA); [reflexivity|]. now apply IH.
+  - trivial.
+  - destruct (runtime_constructor ind n) as [grades|]; [|discriminate]. revert grades.
+    induction args as [|a l ih]; intros [|r grades]; cbn [map check_spine];
+      try discriminate; try reflexivity.
+    rewrite !Bool.andb_true_iff. intros [ha hl]. split.
+    + destruct r; [reflexivity|]. now apply IH.
+    + now apply ih.
+  - rewrite !Bool.andb_true_iff. intros [hp hc]. split; [exact hp|].
+    now apply IH.
 Qed.
 
 Lemma available_subst_in i pre γ ρ u :
@@ -145,6 +219,15 @@ Proof.
     rewrite !Bool.andb_true_iff. intros [hf ha]. split.
     + now apply (IH _ pre γ ρ arg hu).
     + destruct (runtime_grade na sA); [reflexivity|]. now apply (IH _ pre γ ρ arg hu).
+  - trivial.
+  - destruct (runtime_constructor ind n) as [grades|]; [|discriminate]. revert grades.
+    induction args as [|a l ih]; intros [|r grades]; cbn [map check_spine];
+      try discriminate; try reflexivity.
+    rewrite !Bool.andb_true_iff. intros [ha hl]. split.
+    + destruct r; [reflexivity|]. now apply (IH _ pre γ ρ arg hu).
+    + now apply ih.
+  - rewrite !Bool.andb_true_iff. intros [hp hc]. split; [exact hp|].
+    now apply (IH _ pre γ ρ arg hu).
 Qed.
 
 End StructuralUsage.
@@ -163,3 +246,5 @@ Lemma usage_subst σ t pre γ ρ u :
   usage (pre ++ ρ :: γ) σ t = true ->
   usage (pre ++ γ) σ (subst [u] #|pre| t) = true.
 Proof. destruct σ; [reflexivity|apply runtime_usage_subst]. Qed.
+
+End GlobalUsage.

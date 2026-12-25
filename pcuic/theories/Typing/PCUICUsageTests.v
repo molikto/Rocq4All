@@ -31,38 +31,38 @@ Example compare_grades :
 Proof. reflexivity. Qed.
 
 Example erased_identity_rejected :
-  usage [] MMany (tLambda zero s s A A (tRel 0)) = false.
+  usage empty_global_env [] MMany (tLambda zero s s A A (tRel 0)) = false.
 Proof. reflexivity. Qed.
 
 Example unrestricted_identity :
-  usage [] MMany (tLambda many s s A A (tRel 0)) = true.
+  usage empty_global_env [] MMany (tLambda many s s A A (tRel 0)) = true.
 Proof. reflexivity. Qed.
 
 Example static_dependency :
-  usage [] MMany (tProd zero s s A (tRel 0)) = true.
+  usage empty_global_env [] MMany (tProd zero s s A (tRel 0)) = true.
 Proof. reflexivity. Qed.
 
 Example erased_argument :
-  usage [MZero; MMany] MMany (tApp zero s s A A (tRel 1) (tRel 0)) = true.
+  usage empty_global_env [MZero; MMany] MMany (tApp zero s s A A (tRel 1) (tRel 0)) = true.
 Proof. reflexivity. Qed.
 
 Example runtime_argument :
-  usage [MZero; MMany] MMany (tApp many s s A A (tRel 1) (tRel 0)) = false.
+  usage empty_global_env [MZero; MMany] MMany (tApp many s s A A (tRel 1) (tRel 0)) = false.
 Proof. reflexivity. Qed.
 
 Example erased_let_escape :
-  usage [] MMany (tLetIn zero s A A (tRel 0) A) = false.
+  usage empty_global_env [] MMany (tLetIn zero s A A (tRel 0) A) = false.
 Proof. reflexivity. Qed.
 Example sprop_argument_is_static :
-  usage [MZero; MMany] MMany (tApp many sSProp s A A (tRel 1) (tRel 0)) = true.
+  usage empty_global_env [MZero; MMany] MMany (tApp many sSProp s A A (tRel 1) (tRel 0)) = true.
 Proof. reflexivity. Qed.
 
 Example prop_argument_respects_annotation :
-  usage [MZero; MMany] MMany (tApp many sProp s A A (tRel 1) (tRel 0)) = false.
+  usage empty_global_env [MZero; MMany] MMany (tApp many sProp s A A (tRel 1) (tRel 0)) = false.
 Proof. reflexivity. Qed.
 
 Example erased_let_static_only :
-  usage [MZero] MMany (tLetIn zero s (tRel 0) A (tProd many s s (tRel 0) A) A) = true.
+  usage empty_global_env [MZero] MMany (tLetIn zero s (tRel 0) A (tProd many s s (tRel 0) A) A) = true.
 Proof. reflexivity. Qed.
 End UsageTests.
 

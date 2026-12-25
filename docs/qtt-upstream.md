@@ -24,15 +24,55 @@ typing derivation with a successful [usage check](../pcuic/theories/Typing/PCUIC
 on the same term and context. **Plain `typing` remains the static judgment.**
 For example, the identity with a zero-use parameter is well typed statically.
 Its body cannot return the parameter at runtime. A caller checking runtime
-code must require `graded_typing Σ Γ MMany t T`. Multiplicity in syntax alone
-does not enforce usage.
+code must require `graded_typing Σ Γ MMany t T` and validate the global
+environment. For a closed runtime term, `graded_program Σ t T` pairs the
+two obligations in a monomorphic ambient universe context.
 
 The proof reuse is visible in the diff. Of 213 original PCUIC theory files,
-177 are unchanged. The other 36 have 165 added and 141 removed lines against
-the base. Six new PCUIC files contain the checks, proofs and tests. These
+174 are unchanged. The other 39 have 172 added and 148 removed lines against
+the base. Eleven new PCUIC files contain the checks, proofs and tests. These
 counts exclude changes to shared definitions, the guard checker, the set
 model and build metadata. The first commit after the base isolates five
 Rocq 9.4 compatibility changes.
+
+## Global declarations and inductives
+
+A constant now carries `cst_mult` in the original
+[environment](../common/theories/Environment.v). Runtime use requires
+ω, relevance and a body. Zero-use constants can still occur in types.
+Bodyless constants, including axioms and primitives, supply no runtime
+code. Opacity retains its upstream meaning.
+
+[Global usage](../pcuic/theories/Typing/PCUICGlobalUsage.v) checks that
+each runtime body is closed and passes the usage check in the empty
+context. A term check alone looks up permissions and cannot establish
+that a referenced body satisfies them. `graded_wf` requires both ordinary
+PCUIC well-formedness and `check_globals`. The latter also checks local
+definitions in parameters, indices and constructor fields.
+
+Constructor arguments follow PCUIC's telescope order, parameters first.
+A let occupies a slot in the substitution but consumes no argument.
+For example, an erased parameter, an erased field, a let and a retained
+field give the spine grades `[MZero; MZero; MMany]`. An SProp inductive
+makes the whole spine static. Runtime projection checks the slot at
+`proj_npars + proj_arg`, the index used by upstream conversion.
+
+The [16 executable checks](../pcuic/theories/Typing/PCUICGlobalUsageTests.v)
+include a static dependency in a runtime body, a let capturing an erased
+field, and both projection outcomes. These exercise declaration shapes.
+The [typed controls](../pcuic/theories/Typing/PCUICGlobalTypingTests.v)
+derive ordinary PCUIC typing for the same open constructor in two
+signatures. The zero-use variable is permitted in an erased field and
+rejected in a retained field at runtime. These constructor controls prove
+local typing and usage, leaving global well-formedness of the inductive
+signatures unchecked.
+
+In the same file, `GlobalProgramTests.identity_wf` proves **global**
+well-formedness for a one-definition signature for every choice of
+constant and binder grade. The unrestricted identity is a checked runtime
+program. The identity with an erased binder can be declared static.
+Exporting that identity as runtime code fails even though ordinary PCUIC
+accepts the declaration.
 
 ## Contextual metavariables
 
@@ -77,11 +117,14 @@ annotation and rejection of static-to-runtime promotion.
 | --- | --- |
 | [Usage under binders](../pcuic/theories/Typing/PCUICUsage.v) | Lifting past an arbitrary prefix and capture-avoiding single substitution preserve the check. The argument is checked at the ambient mode multiplied by the binder's effective grade. |
 | [Typed rules](../pcuic/theories/Typing/PCUICUsageTyping.v) | Variable, lambda, application and let rules, typed weakening, substitution under a dependent context extension, substitution at index zero and let substitution reuse PCUIC's structural theorems. |
+| [Global rules](../pcuic/theories/Typing/PCUICGlobalTyping.v) | Graded constant, inductive, constructor and projection rules. `graded_constructor_inv` recovers a graded argument derivation at an arbitrary assigned type. `graded_constructor_substitution` relates the check to PCUIC's full typed telescope substitution, including computed lets. |
+| [Global weakening](../pcuic/theories/Typing/PCUICGlobalWeakening.v) | `graded_weakening_env` transports typing across well-formed extensions. `graded_wf_add` requires ordinary well-formedness of the extended environment and a usage check of the new declaration there. Earlier declarations retain their permissions. |
 | [Open terms](../pcuic/theories/Typing/PCUICEvars.v) | Open usage is stable under lifting and substitution. `graded_parallel` handles full telescopes. `assigned_evar` proves the instantiated solution has its occurrence type. `fill_head_lift` and `fill_head_subst` prove capture avoidance. |
 | [Whole-term resolution](../pcuic/theories/Typing/PCUICEvars.v) | For a valid solution store, `resolve_graded_usage` proves successful resolution preserves usage and leaves no holes or free names. `resolve_graded_typing` combines this with ordinary kernel typing of the output. Whole-term typing still needs that check. |
 | [Comparison and tests](../pcuic/theories/Typing/PCUICUsageTests.v) | Successful finite product comparison implies equal grades without a normalization hypothesis. Tests include a closed identity with actual PCUIC typing derivations, rejection of runtime zero use, and static dependencies. |
 | [Chain collapse](../pcuic/theories/Conversion/PCUICChainCollapse.v) | `chain_product_mult` transports grade agreement across chains of conversions and explicit lifts under upstream normalization and constructor agreement hypotheses. |
 | [Reduction](../pcuic/theories/Conversion/PCUICUsageReduction.v) | `conv_product_mult` projects grade agreement from upstream constructor injectivity. `beta_binders` derives agreement even when lambda and application have different annotations. `graded_beta` preserves the assigned type at the effective result mode. `graded_zeta` preserves the ambient mode. |
+| [Global reduction](../pcuic/theories/Conversion/PCUICUsageReduction.v) | `graded_delta` preserves type and mode when unfolding a definition. `graded_program_delta` also derives the body's existence. `graded_proj` recovers the selected argument's type and mode from a typed redex, its field index and successful universe-instance comparison. |
 | [Set model](../setmodel/theories/Consistency.v) | `graded_consistency_gen` and `graded_empty_inductive_gen` follow from the original model by projecting the typing derivation. They keep the model, environment, support and axiom assumptions of the original results. |
 
 **The injectivity result is conditional.** In particular,
@@ -89,7 +132,9 @@ annotation and rejection of static-to-runtime promotion.
 requires agreement of convertible weak-head type constructors. Its product
 case now includes the grade through `eq_binder_annot`. The theorem
 `conv_product_mult` uses this strengthened hypothesis directly. The
-chain and beta results also require `DeepNormalizationIn`. Recompiling the
+chain, beta and projection results also require `DeepNormalizationIn`.
+Delta, zeta and the telescope substitution theorem use neither comparison
+hypothesis. Recompiling the
 [comparison equivalence](../pcuic/theories/Conversion/PCUICNormalComparisonEquivalence.v)
 preserves its hypotheses, including declarative comparison injectivity.
 Proving these hypotheses for graded PCUIC remains a separate obligation.
@@ -97,26 +142,26 @@ The set-model consistency corollaries do not need these comparison hypotheses.
 
 ## Limits of the experiment
 
-* The computational fragment checks variables, lambdas, applications and
-  lets. Type codes and annotations are static. Other computational nodes
-  fail the check, including constants, constructors, cases, projections,
-  recursion, primitives and arity lifts. Static mode permits any term with
-  a PCUIC typing derivation.
+* The computational fragment checks variables, lambdas, applications,
+  lets, defined runtime constants, constructor spines and projections.
+  Type codes and annotations are static. Cases, recursion, primitives
+  and arity lifts still fail in computational positions. Static mode
+  permits any term with a PCUIC typing derivation.
 * Only `SProp` triggers automatic proof erasure here. PCUIC distinguishes
   `SProp` by relevance, while `Prop` and `Type` can have the same relevance.
   The previous branch dropped both propositional sorts. The current proof
   uses exactly the relevance agreement available after product conversion.
   A let has no stored result sort, so its body keeps the ambient mode.
-* The local check reads declared grades. It does not certify the bodies of
-  definitions in an arbitrary input environment. Let substitution requires
-  the value's usage evidence. Global declarations, inductive telescopes and
-  recursive argument selection still need corresponding invariants.
-* Beta and zeta are the covered reduction steps. There is no general graded
+* A local context supplied by a caller can contain definitions. Unfolding
+  them requires usage evidence for their values. The global telescope
+  checks provide such evidence for constructor substitution. Case branches
+  and recursive argument selection still need their own proofs.
+* Beta, zeta, delta and projection cover individual steps. There is no general graded
   subject reduction, runtime erasure simulation, extracted checker or
   end-to-end checker equivalence yet. The original annotation erasure used
   by conversion has a different purpose from erasing zero arguments.
-* Other packages still contain two-field binder literals and may fail to
-  build against the new record. Only the guard-checking and set-model
+* Other packages still contain binder and constant literals that lack
+  the new multiplicity fields. Only the guard-checking and set-model
   dependencies listed below have been ported outside common and PCUIC.
   A repository-wide build is outside this milestone.
 
@@ -165,12 +210,34 @@ Print Assumptions fill_head_subst.
 Print Assumptions resolve_graded_usage.
 Print Assumptions resolve_graded_typing.
 Print Assumptions EvarTests.typed_under_binder.
+From MetaRocq.PCUIC Require Import PCUICGlobalUsage PCUICGlobalTyping
+  PCUICGlobalWeakening PCUICGlobalUsageTests PCUICGlobalTypingTests.
+Check graded_constructor_substitution.
+Check graded_program_delta.
+Check graded_proj.
+Print Assumptions graded_constant.
+Print Assumptions static_constant_unavailable.
+Print Assumptions graded_constructor.
+Print Assumptions graded_constructor_inv.
+Print Assumptions graded_constructor_substitution.
+Print Assumptions graded_projection.
+Print Assumptions graded_weakening_env.
+Print Assumptions graded_wf_add.
+Print Assumptions graded_delta.
+Print Assumptions graded_program_delta.
+Print Assumptions graded_proj.
+Print Assumptions GlobalTypingTests.erased_field.
+Print Assumptions GlobalTypingTests.cannot_retain_field.
+Check GlobalProgramTests.checked_identity.
+Print Assumptions GlobalProgramTests.identity_wf.
+Print Assumptions GlobalProgramTests.checked_identity.
+Print Assumptions GlobalProgramTests.invalid_export.
 ```
 
-On this build the 17 assumption queries above reported only Rocq's
+On this build the 33 assumption queries above reported only Rocq's
 primitive integer, string and float modules and their specifications.
 The type signatures still contain the explicit hypotheses described above.
-An additional kernel recheck of the six new modules can be run from
+An additional kernel recheck of the eleven new modules can be run from
 `pcuic/` after the build. The `-norec` options use already compiled
 dependencies without recursively rechecking them.
 
@@ -181,5 +248,10 @@ rocq check -silent $(grep '^-R' _RocqProject) \
   -norec MetaRocq.PCUIC.Typing.PCUICUsageTests \
   -norec MetaRocq.PCUIC.Typing.PCUICEvars \
   -norec MetaRocq.PCUIC.Typing.PCUICEvarTests \
+  -norec MetaRocq.PCUIC.Typing.PCUICGlobalUsage \
+  -norec MetaRocq.PCUIC.Typing.PCUICGlobalTyping \
+  -norec MetaRocq.PCUIC.Typing.PCUICGlobalWeakening \
+  -norec MetaRocq.PCUIC.Typing.PCUICGlobalUsageTests \
+  -norec MetaRocq.PCUIC.Typing.PCUICGlobalTypingTests \
   -norec MetaRocq.PCUIC.Conversion.PCUICUsageReduction
 ```

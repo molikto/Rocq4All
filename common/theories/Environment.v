@@ -566,13 +566,15 @@ Proof. decide equality. Defined.
     (** Opaque in the source: a Rocq [Qed] constant, a Lean theorem or a Lean
         [opaque] declaration.  Recorded so that it round-trips; it never
         changes typing or conversion. *)
-    cst_opaque : bool }.
+    cst_opaque : bool;
+    (** Runtime availability, independent of proof relevance and opacity. *)
+    cst_mult : mult }.
 
   Definition map_constant_body f decl :=
     {| cst_type := f decl.(cst_type);
        cst_body := option_map f decl.(cst_body);
        cst_universes := decl.(cst_universes);
-       cst_relevance := decl.(cst_relevance);
+       cst_relevance := decl.(cst_relevance); cst_mult := decl.(cst_mult);
        cst_quot := decl.(cst_quot) ; cst_height := decl.(cst_height); cst_abbrev := decl.(cst_abbrev); cst_opaque := decl.(cst_opaque)  |}.
 
   (** The constants whose body a sealing step may drop once checked: opaque in

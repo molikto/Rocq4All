@@ -20,27 +20,27 @@ Local Definition solved := put_solution unsolved 0 (tRel 0).
 
 (** The erased parameter A is allowed in the type of x, and in the
     corresponding static argument slot. Returning A as a value is forbidden. *)
-Example open_identity : open_usage E (context_grades Δ) MMany hole = true.
+Example open_identity : open_usage empty_global_env E (context_grades Δ) MMany hole = true.
 Proof. reflexivity. Qed.
 
 Example wrong_slot :
-  open_usage E (context_grades Δ) MMany (tEvar 0 [tRel 1; tRel 0]) = false.
+  open_usage empty_global_env E (context_grades Δ) MMany (tEvar 0 [tRel 1; tRel 0]) = false.
 Proof. reflexivity. Qed.
 
 Example solution_uses_prior_assignment :
-  prepare_evar [goal; goal] solved 1 hole = Some (tRel 0).
+  prepare_evar empty_global_env [goal; goal] solved 1 hole = Some (tRel 0).
 Proof. reflexivity. Qed.
 
 Example blocked_dependency :
-  prepare_evar [goal; goal] unsolved 1 hole = None.
+  prepare_evar empty_global_env [goal; goal] unsolved 1 hole = None.
 Proof. reflexivity. Qed.
 
 Example hidden_in_erased_slot :
-  resolve_graded E solved (context_grades Δ) MMany
+  resolve_graded empty_global_env E solved (context_grades Δ) MMany
     (tEvar 0 [tRel 0; tEvar 1 []]) = None.
 Proof. reflexivity. Qed.
 
-Example unresolved : resolve_graded E unsolved (context_grades Δ) MMany hole = None.
+Example unresolved : resolve_graded empty_global_env E unsolved (context_grades Δ) MMany hole = None.
 Proof. reflexivity. Qed.
 
 Example wrong_arity : resolve_evars E solved (tEvar 0 [tRel 0]) = None.
@@ -49,29 +49,29 @@ Proof. reflexivity. Qed.
 Example unknown_key : resolve_evars E solved (tEvar 1 args) = None.
 Proof. reflexivity. Qed.
 
-Example out_of_scope : prepare_evar E unsolved 0 (tRel 2) = None.
+Example out_of_scope : prepare_evar empty_global_env E unsolved 0 (tRel 2) = None.
 Proof. reflexivity. Qed.
 
-Example erased_capture : prepare_evar E unsolved 0 (tRel 1) = None.
+Example erased_capture : prepare_evar empty_global_env E unsolved 0 (tRel 1) = None.
 Proof. reflexivity. Qed.
 
-Example assign_once : prepare_evar E solved 0 (tRel 0) = None.
+Example assign_once : prepare_evar empty_global_env E solved 0 (tRel 0) = None.
 Proof. reflexivity. Qed.
 
 Example occurs_in_type :
-  prepare_evar E unsolved 0 (tLambda many U U hole P (tRel 0)) = None.
+  prepare_evar empty_global_env E unsolved 0 (tLambda many U U hole P (tRel 0)) = None.
 Proof. reflexivity. Qed.
 
 Example unbound_name : resolve_evars E solved (tVar "x") = None.
 Proof. reflexivity. Qed.
 
 Example nested_resolution :
-  resolve_graded E solved (context_grades Δ) MMany (tEvar 0 [hole; tRel 1])
+  resolve_graded empty_global_env E solved (context_grades Δ) MMany (tEvar 0 [hole; tRel 1])
     = Some (tRel 0).
 Proof. reflexivity. Qed.
 
 Example underneath_binder :
-  resolve_graded E solved (context_grades Δ) MMany
+  resolve_graded empty_global_env E solved (context_grades Δ) MMany
     (tLambda many U sProp P (tRel 2) (lift0 1 hole)) =
   Some (tLambda many U sProp P (tRel 2) (tRel 1)).
 Proof. reflexivity. Qed.
@@ -85,15 +85,15 @@ Local Definition static := [mkEvarDecl [] MZero (tSort U)].
 Local Definition static_solution := put_solution unsolved 0 P.
 
 Example static_only :
-  resolve_graded static static_solution [] MZero (tEvar 0 []) = Some P.
+  resolve_graded empty_global_env static static_solution [] MZero (tEvar 0 []) = Some P.
 Proof. reflexivity. Qed.
 
 Example no_static_promotion :
-  resolve_graded static static_solution [] MMany (tEvar 0 []) = None.
+  resolve_graded empty_global_env static static_solution [] MMany (tEvar 0 []) = None.
 Proof. reflexivity. Qed.
 
 Example no_nested_promotion :
-  resolve_graded static static_solution [] MMany
+  resolve_graded empty_global_env static static_solution [] MMany
     (tLambda many U U P P (tEvar 0 [])) = None.
 Proof. reflexivity. Qed.
 

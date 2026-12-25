@@ -10,25 +10,28 @@ From MetaRocq.PCUIC Require Import PCUICAst PCUICTyping PCUICLiftSubst
 
 (** Both lists are in de Bruijn order, including let entries. The ordinary
     [subslet] check below enforces the types and values of those entries. *)
+Section Spines.
+Variable Σ : global_env.
+
 Fixpoint spine_usage (γ : list mult) σ (δ : list mult) (args : list term) :=
   match δ, args with
   | [], [] => true
   | ρ :: δ, a :: args =>
-      usage γ (mult_mul σ ρ) a && spine_usage γ σ δ args
+      usage Σ γ (mult_mul σ ρ) a && spine_usage γ σ δ args
   | _, _ => false
   end.
 
 Lemma usage_parallel γ σ δ args :
   spine_usage γ σ δ args = true ->
-  forall pre t, usage (pre ++ δ ++ γ) σ t = true ->
-    usage (pre ++ γ) σ (subst args #|pre| t) = true.
+  forall pre t, usage Σ (pre ++ δ ++ γ) σ t = true ->
+    usage Σ (pre ++ γ) σ (subst args #|pre| t) = true.
 Proof.
   induction δ as [|ρ δ IH] in args |- *; destruct args as [|a args];
     cbn [spine_usage]; try discriminate.
   - intros _ pre t ht. now rewrite subst_empty.
   - intros h pre t ht. apply Bool.andb_true_iff in h. destruct h as [ha hs].
     rewrite (subst_app_simpl [a] args), Nat.add_1_r.
-    apply (usage_subst σ _ pre γ ρ a ha).
+    apply (usage_subst Σ σ _ pre γ ρ a ha).
     specialize (IH args hs (pre ++ [ρ]) t).
     rewrite !List.length_app, <- !List.app_assoc in IH. cbn in IH.
     rewrite Nat.add_1_r in IH. exact (IH ht).
@@ -37,13 +40,15 @@ Qed.
 Lemma usage_parallel_closed γ σ δ args t :
   spine_usage γ σ δ args = true ->
   closedn #|δ| t = true ->
-  usage δ σ t = true ->
-  usage γ σ (subst0 args t) = true.
+  usage Σ δ σ t = true ->
+  usage Σ γ σ (subst0 args t) = true.
 Proof.
   intros hs cl hu. apply (usage_parallel _ _ _ _ hs [] t).
-  pose proof (usage_lift σ t δ [] γ) as h.
+  pose proof (usage_lift Σ σ t δ [] γ) as h.
   rewrite !List.app_nil_r, (lift_closed _ _ _ cl) in h. exact (h hu).
 Qed.
+
+End Spines.
 
 Section Parallel.
 Context {positivity_criterion : PositivityCriterion} {positivity_stable : PositivityStable}
@@ -53,14 +58,14 @@ Context {positivity_criterion : PositivityCriterion} {positivity_stable : Positi
 Lemma graded_parallel Γ Δ σ args t T :
   wf_local Σ Γ ->
   subslet Σ Γ args Δ ->
-  spine_usage (context_grades Γ) σ (context_grades Δ) args = true ->
+  spine_usage Σ (context_grades Γ) σ (context_grades Δ) args = true ->
   graded_typing Σ Δ σ t T ->
   graded_typing Σ Γ σ (subst0 args t) (subst0 args T).
 Proof.
   intros hw hs hu [ht ut]. split.
   - eapply (substitution (wfΣ := wfΣ) (Γ' := Δ) (Δ := [])); [exact hs|].
     exact (weaken_ctx (wfΣ := wfΣ) Γ hw ht).
-  - apply (usage_parallel_closed _ _ _ _ _ hu); [|exact ut].
+  - apply (usage_parallel_closed Σ _ _ _ _ _ hu); [|exact ut].
     unfold context_grades. rewrite List.length_map.
     exact (subject_closed (wfΣ := wfΣ) ht).
 Qed.
@@ -86,9 +91,9 @@ Proof. cbn. rewrite List.nth_error_app2, Nat.sub_diag; [reflexivity|apply Nat.le
 Definition allowed_mode (σ ρ : mult) :=
   match σ, ρ with MMany, MZero => false | _, _ => true end.
 
-Definition evar_usage d γ σ args :=
+Definition evar_usage (Σ : global_env) d γ σ args :=
   allowed_mode σ d.(ev_mode) &&
-  spine_usage γ σ (context_grades d.(ev_context)) args.
+  spine_usage Σ γ σ (context_grades d.(ev_context)) args.
 
 Definition runtime_evar (E : evar_signature) i :=
   match nth_error E i with
@@ -100,18 +105,18 @@ Definition runtime_evar (E : evar_signature) i :=
   | None => None
   end.
 
-Definition open_usage E γ σ t :=
-  at_grade σ (runtime_usage_in (runtime_evar E) t γ).
+Definition open_usage (Σ : global_env) E γ σ t :=
+  at_grade σ (runtime_usage_in Σ (runtime_evar E) t γ).
 
-Lemma open_usage_lift E σ t pre γ δ :
-  open_usage E (pre ++ γ) σ t = true ->
-  open_usage E (pre ++ δ ++ γ) σ (lift #|δ| #|pre| t) = true.
+Lemma open_usage_lift (Σ : global_env) E σ t pre γ δ :
+  open_usage Σ E (pre ++ γ) σ t = true ->
+  open_usage Σ E (pre ++ δ ++ γ) σ (lift #|δ| #|pre| t) = true.
 Proof. destruct σ; [reflexivity|apply runtime_usage_in_lift]. Qed.
 
-Lemma open_usage_subst E σ t pre γ ρ u :
-  open_usage E γ (mult_mul σ ρ) u = true ->
-  open_usage E (pre ++ ρ :: γ) σ t = true ->
-  open_usage E (pre ++ γ) σ (subst [u] #|pre| t) = true.
+Lemma open_usage_subst (Σ : global_env) E σ t pre γ ρ u :
+  open_usage Σ E γ (mult_mul σ ρ) u = true ->
+  open_usage Σ E (pre ++ ρ :: γ) σ t = true ->
+  open_usage Σ E (pre ++ γ) σ (subst [u] #|pre| t) = true.
 Proof. destruct σ; [reflexivity|apply runtime_usage_in_subst]. Qed.
 
 (** [closedn] alone accepts a free name or an unresolved hole. Inspect all
@@ -134,9 +139,9 @@ Fixpoint ground (t : term) : bool :=
   | tPrim p => test_prim ground p
   end.
 
-Definition candidate_ok d t :=
+Definition candidate_ok (Σ : global_env) d t :=
   ground t && closedn #|d.(ev_context)| t &&
-  usage (context_grades d.(ev_context)) d.(ev_mode) t.
+  usage Σ (context_grades d.(ev_context)) d.(ev_mode) t.
 
 Definition fill_evar (E : evar_signature) (θ : evar_solutions) i args :=
   match nth_error E i, θ i with
@@ -191,12 +196,12 @@ Qed.
 
 (** A candidate can refer to holes already solved. Expand them before the
     occurs and scope checks. Never overwrite an existing assignment. *)
-Definition prepare_evar (E : evar_signature) (θ : evar_solutions) i raw :=
+Definition prepare_evar (Σ : global_env) (E : evar_signature) (θ : evar_solutions) i raw :=
   match nth_error E i, θ i with
   | Some d, None =>
       let v := instantiate_evars E θ raw in
-      if open_usage E (context_grades d.(ev_context)) d.(ev_mode) raw &&
-         candidate_ok d v then Some v else None
+      if open_usage Σ E (context_grades d.(ev_context)) d.(ev_mode) raw &&
+         candidate_ok Σ d v then Some v else None
   | _, _ => None
   end.
 
@@ -233,7 +238,7 @@ Qed.
 
 Definition solve_evar (E : evar_signature) θ i raw d v
     (ok : valid_solutions E θ)
-    (hd : nth_error E i = Some d) (hv : prepare_evar E θ i raw = Some v)
+    (hd : nth_error E i = Some d) (hv : prepare_evar Σ E θ i raw = Some v)
     (ht : Σ ⨾ d.(ev_context) ⊢ v : d.(ev_type)) :
     ∑ θ', valid_solutions E θ' × (θ' i = Some v) ×
       (forall j, j <> i -> θ' j = θ j).
@@ -242,9 +247,9 @@ Proof.
   - intros j w hw. unfold put_solution in hw. destruct (Nat.eqb j i) eqn:e.
     + apply Nat.eqb_eq in e. subst j. injection hw as <-.
       unfold prepare_evar in hv. rewrite hd in hv. destruct (θ i); [discriminate|].
-      destruct (open_usage E (context_grades d.(ev_context)) d.(ev_mode) raw);
+      destruct (open_usage Σ E (context_grades d.(ev_context)) d.(ev_mode) raw);
         [|discriminate]. cbn [andb] in hv.
-      destruct (candidate_ok d (instantiate_evars E θ raw)) eqn:check; [|discriminate].
+      destruct (candidate_ok Σ d (instantiate_evars E θ raw)) eqn:check; [|discriminate].
       injection hv as <-. unfold candidate_ok in check.
       apply Bool.andb_true_iff in check as [hg hu].
       apply Bool.andb_true_iff in hg as [hg _].
@@ -262,7 +267,7 @@ Inductive pending_evar (E : evar_signature) (Γ : context) σ : term -> term -> 
     isType Σ d.(ev_context) d.(ev_type) ->
     wf_local Σ Γ ->
     subslet Σ Γ args d.(ev_context) ->
-    evar_usage d (context_grades Γ) σ args = true ->
+    evar_usage Σ d (context_grades Γ) σ args = true ->
     pending_evar E Γ σ (tEvar i args) (subst0 args d.(ev_type)).
 
 Lemma pending_extend E Γ σ t T d :
@@ -371,8 +376,8 @@ End Instantiation.
 
 (** Check open uses before substitution. Otherwise a static-only assignment
     that happens to be closed could be used in a runtime position. *)
-Definition resolve_graded E θ γ σ t :=
-  if open_usage E γ σ t then resolve_evars E θ t else None.
+Definition resolve_graded (Σ : global_env) E θ γ σ t :=
+  if open_usage Σ E γ σ t then resolve_evars E θ t else None.
 
 Section OpenUsage.
 Context {positivity_criterion : PositivityCriterion}
@@ -383,8 +388,8 @@ Lemma runtime_fill γ i args v :
   fill_evar E θ i args = Some v ->
   (forall d, nth_error E i = Some d ->
     d.(ev_mode) = MMany /\
-    spine_usage γ MMany (context_grades d.(ev_context)) args = true) ->
-  runtime_usage v γ = true.
+    spine_usage Σ γ MMany (context_grades d.(ev_context)) args = true) ->
+  runtime_usage Σ v γ = true.
 Proof.
   unfold fill_evar. destruct (nth_error E i) as [d|] eqn:hd; [|discriminate].
   destruct (θ i) as [u|] eqn:e; [|discriminate].
@@ -393,7 +398,7 @@ Proof.
   destruct (ok i u e) as [d' [hd' [_ [ht ut]]]].
   rewrite hd in hd'. injection hd' as <-.
   destruct (hu d eq_refl) as [hm hs]. rewrite hm in ut.
-  apply (usage_parallel_closed _ _ _ _ _ hs); [|exact ut].
+  apply (usage_parallel_closed Σ _ _ _ _ _ hs); [|exact ut].
   unfold context_grades. rewrite List.length_map.
   exact (subject_closed (wfΣ := wfΣ) ht).
 Qed.
@@ -402,8 +407,8 @@ Qed.
     under binders and inside another occurrence's substitution. *)
 Lemma instantiate_runtime : forall t γ,
   ground (instantiate_evars E θ t) = true ->
-  runtime_usage_in (runtime_evar E) t γ = true ->
-  runtime_usage (instantiate_evars E θ t) γ = true.
+  runtime_usage_in Σ (runtime_evar E) t γ = true ->
+  runtime_usage Σ (instantiate_evars E θ t) γ = true.
 Proof.
   fix IH 1. destruct t; intros γ; cbn [instantiate_evars runtime_usage
     runtime_usage_in no_evars ground]; try discriminate; try reflexivity.
@@ -435,14 +440,24 @@ Proof.
     rewrite !Bool.andb_true_iff. intros [hf ha]. split.
     + now apply IH.
     + destruct (runtime_grade na sA); [reflexivity|]. now apply IH.
+  - trivial.
+  - destruct (runtime_constructor Σ ind n) as [grades|]; [|discriminate].
+    revert grades. induction args as [|a args ih]; intros [|ρ δ];
+      cbn [map check_spine]; try discriminate; try reflexivity.
+    cbn [forallb]. rewrite !Bool.andb_true_iff. intros [ga gl] [ha hl]. split.
+    + destruct ρ; [reflexivity|exact (IH a γ ga ha)].
+    + now apply ih.
+  - intros hg. apply Bool.andb_true_iff in hg as [_ gc'].
+    rewrite !Bool.andb_true_iff. intros [hp hc]. split; [exact hp|].
+    now apply IH.
 Qed.
 
 Theorem resolve_graded_usage γ σ t u :
-  resolve_graded E θ γ σ t = Some u ->
-  ground u = true /\ usage γ σ u = true.
+  resolve_graded Σ E θ γ σ t = Some u ->
+  ground u = true /\ usage Σ γ σ u = true.
 Proof.
   unfold resolve_graded, resolve_evars.
-  destruct (open_usage E γ σ t) eqn:hu; [|discriminate].
+  destruct (open_usage Σ E γ σ t) eqn:hu; [|discriminate].
   destruct (ground (instantiate_evars E θ t)) eqn:hg; [|discriminate].
   intro h. injection h as <-. split; [exact hg|].
   destruct σ; [reflexivity|exact (instantiate_runtime t γ hg hu)].
@@ -451,7 +466,7 @@ Qed.
     term. The usage obligation follows from the open check and assignment
     invariant, without running a second usage check. *)
 Corollary resolve_graded_typing Γ σ t u T :
-  resolve_graded E θ (context_grades Γ) σ t = Some u ->
+  resolve_graded Σ E θ (context_grades Γ) σ t = Some u ->
   Σ ⨾ Γ ⊢ u : T -> graded_typing Σ Γ σ u T.
 Proof.
   intros h ht. split; [exact ht|].

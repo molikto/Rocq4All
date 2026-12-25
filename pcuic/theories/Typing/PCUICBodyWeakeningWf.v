@@ -30,7 +30,7 @@ Implicit Types (cf : checker_flags).
 (** The bodiless copy of a constant. *)
 Definition strip_constant (d : constant_body) : constant_body :=
   {| cst_type := d.(cst_type); cst_body := None; cst_universes := d.(cst_universes);
-     cst_relevance := d.(cst_relevance); cst_quot := d.(cst_quot);
+     cst_relevance := d.(cst_relevance); cst_mult := d.(cst_mult); cst_quot := d.(cst_quot);
      cst_height := d.(cst_height); cst_abbrev := d.(cst_abbrev); cst_opaque := d.(cst_opaque) |}.
 
 (** [kn] is no primitive constant of [retro]. *)
