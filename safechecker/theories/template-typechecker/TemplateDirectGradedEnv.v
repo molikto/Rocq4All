@@ -12,7 +12,7 @@ From MetaRocq.PCUIC.Conversion Require Import PCUICNormalCertificate
 From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate TemplateEnvWalk.
 From MetaRocq.SafeChecker Require Import TemplateConversion TemplateConversionPartial
   TemplateConversionTwoContexts TemplateConversionFoundations TemplateConversionBackend
-  TemplateDirectConversionModel TemplateDirectCheck TemplateDirectEnvCheck TemplateDirectGraded.
+  TemplateDirectConversionModel TemplateDirectCheck TemplateDirectEnvCheck TemplateDirectGradedStatic TemplateDirectGraded.
 From Partial Require Import Util Partial.
 From Stdlib Require Import ssreflect ssrbool.
 Set Default Goal Selector "!".
@@ -30,7 +30,7 @@ Definition direct_graded_constant declarations universes valid_sort valid_instan
   match cb.(E.cst_quot) with
   | Some _ => p_ret None
   | None =>
-    let static := template_direct_infer declarations universes valid_sort valid_instance in
+    let static := direct_graded_static declarations universes valid_sort valid_instance in
     let* s := direct_sort declarations universes [] (static cb.(E.cst_type) []) in
     if eqb (relevance_of_sort s) cb.(E.cst_relevance) then
       match cb.(E.cst_body) with
@@ -67,7 +67,7 @@ Lemma direct_graded_constant_correct kn raw :
          (trans_constant_body d = raw) * (check_declaration_usage Σ (ConstantDecl d) = true) ∥
     end.
 Proof.
-  pose proof (static := template_direct_infer_correct wfΣ hInj hNorm hComparison
+  pose proof (static := direct_graded_static_correct wfΣ hInj hNorm hComparison
     model conv sorts instances (direct_sortb_spec Σ) (direct_instanceb_spec _ _)).
   destruct raw as [rawA rawb u rel grade [quot|] height abbrev opaque].
   1: { exists None. split; [apply hasdef_ret|exact I]. }
@@ -83,7 +83,7 @@ Proof.
   - pose proof (runtime := template_direct_runtime_correct wfΣ hInj hNorm hComparison
       model conv sorts instances (direct_sortb_spec Σ) (direct_instanceb_spec _ _) rawb [] localenv_nil).
     destruct (direct_mode_check_correct wfΣ hInj hNorm hComparison model conv [] rawb
-      (fun _ => template_direct_infer decls (template_universes Σ) sorts instances rawb [])
+      (fun _ => direct_graded_static decls (template_universes Σ) sorts instances rawb [])
       (fun _ => template_direct_runtime decls (template_universes Σ) sorts instances rawb [])
       (static rawb [] localenv_nil) runtime (direct_constant_mode rel grade) A s typedA)
       as [[[]|] [checked sound]].

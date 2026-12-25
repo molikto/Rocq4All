@@ -13,7 +13,7 @@ From MetaRocq.Template Require Ast AstUtils TemplateBasicAst.
 From MetaRocq.TemplatePCUIC Require Import PCUICToTemplate.
 From MetaRocq.SafeChecker Require Import TemplateConversion TemplateConversionPartial
   TemplateConversionTwoContexts TemplateConversionFoundations TemplateConversionBackend
-  TemplateConversionEnvironmentModel TemplateConversionSimulations TemplateDirectConversionModel TemplateDirectCheck.
+  TemplateConversionEnvironmentModel TemplateConversionSimulations TemplateDirectConversionModel TemplateDirectCheck TemplateDirectGradedStatic.
 From Partial Require Import Util Partial.
 From Equations Require Import Equations.
 From Stdlib Require Import ssreflect ssrbool.
@@ -57,6 +57,7 @@ Definition direct_runtime_constant declarations kn :=
 Section Algorithm.
 Context (declarations : E.global_declarations) (universes : template_universe_comparison)
     (valid_sort : sort -> bool) (valid_instance : universes_decl -> Instance.t -> bool).
+Context `{signatures : direct_signature_backend declarations}.
 Context `{backend : template_split_driver declarations universes}.
 
 (** A retained term must check without inserting a computational arity
@@ -93,7 +94,7 @@ Fixpoint direct_runtime_spine Γ
   end.
 
 Local Abbreviation static :=
-  (template_direct_infer declarations universes valid_sort valid_instance).
+  (direct_graded_static declarations universes valid_sort valid_instance).
 
 Fixpoint template_direct_runtime (raw : T.term) (Γ : E.context) : partial (option T.term) :=
   match raw with
@@ -403,19 +404,16 @@ Proof.
 Qed.
 
 
-Local Lemma runtime_mkApps_nonapp f a args :
-  T.isApp f = false -> T.mkApps f (a :: args) = T.tApp f (a :: args).
-Proof. destruct f; cbn; intros; congruence. Qed.
 
 Local Abbreviation static :=
-  (template_direct_infer declarations universes valid_sort valid_instance).
+  (direct_graded_static declarations universes valid_sort valid_instance).
 Local Abbreviation runtime :=
   (template_direct_runtime declarations universes valid_sort valid_instance).
 
 Local Lemma static_correct raw Γ (wfΓ : wf_local Σ Γ) :
   direct_inference_correct (Σ := Σ) Γ raw (static raw (trans_local Γ)).
 Proof.
-  exact (template_direct_infer_correct wfΣ hInj hNorm hComparison translated conversion
+  exact (direct_graded_static_correct wfΣ hInj hNorm hComparison translated conversion
     valid_sort valid_instance valid_sort_spec valid_instance_spec raw Γ wfΓ).
 Qed.
 
@@ -434,12 +432,12 @@ Proof.
     apply sq. exists (tRel n), (lift0 (S n) d.(decl_type)).
     split; [split; [eapply graded_rel; [exact wfΓ|exact found|now intros]|reflexivity]|].
     apply trans_lift.
-  - cbn [template_direct_infer]. destruct (valid_sort s) eqn:valid.
+  - cbn [direct_graded_static template_direct_infer]. destruct (valid_sort s) eqn:valid.
     + exists (Some (T.tSort (Sort.super s))). split; [apply hasdef_ret|].
       apply sq. exists (tSort s), (tSort (Sort.super s)).
       repeat split. apply type_Sort; [exact wfΓ|now apply (proj1 (valid_sort_spec s))].
     + exists None. split; [apply hasdef_ret|exact I].
-  - cbn [template_direct_infer]. apply runtime_product_correct; [now apply static_correct|].
+  - cbn [direct_graded_static]. apply runtime_product_correct; [now apply static_correct|].
     intros sa A typedA erasedA rel.
     rw -erasedA -(trans_local_assumption na sa A Γ).
     apply static_correct. apply All_local_env_snoc; [exact wfΓ|].
@@ -467,7 +465,7 @@ Proof.
       - exact restIH. }
     pose proof (complete := runtime_spine_correct Γ raw _ _ (ih raw Γ wfΓ) arguments_correct).
     cbn [map fst] in complete. rw map_map in complete. cbn in complete. rw map_id in complete.
-    rw -(runtime_mkApps_nonapp raw a args canonical). exact complete.
+    rw -(graded_mkApps_nonapp raw a args canonical). exact complete.
   - match goal with |- context [direct_runtime_constant declarations ?kn] =>
       destruct (direct_runtime_constant declarations kn) eqn:ok end.
     + now apply runtime_constant_correct.
