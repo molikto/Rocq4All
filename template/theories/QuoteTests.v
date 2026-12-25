@@ -10,6 +10,7 @@
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Template Require Import Loader.
 From MetaRocq.Template Require Import Ast.
+From Stdlib Require Vectors.Vector.
 Set Default Goal Selector "!".
 
 (** A term with no environment around it. *)

@@ -288,8 +288,8 @@ let tmInductive (infer_univs : bool) (mie : mutual_inductive_entry) : unit tm =
         mie
       else mie
     in
-    let names = (UState.Monomorphic_entry Univ.ContextSet.empty, UnivNames.empty_binders) in
-    ignore (DeclareInd.declare_mutual_inductive_with_eliminations mie names []) ;
+    let names = (UState.Monomorphic_entry (Univ.ContextSet.empty, Univ.Level.Map.empty), UnivNames.empty_binders) in
+    ignore (DeclareInd.declare_mutual_inductive_with_eliminations ~poly:PolyFlags.default mie names []) ;
     success ~st (Global.env ()) evd ()
 
 let tmExistingInstance (locality : Hints.hint_locality) (gr : Names.GlobRef.t) : unit tm =

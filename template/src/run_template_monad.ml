@@ -197,7 +197,7 @@ type universe_context_type =
   | Polymorphic_uctx of AbstractContext.t
 
 let _to_entry_inductive_universes = function
-  | Monomorphic_uctx ctx -> UState.Monomorphic_entry ctx
+  | Monomorphic_uctx ctx -> UState.Monomorphic_entry (ctx, Univ.Level.Map.empty)
   | Polymorphic_uctx ctx -> UState.Polymorphic_entry (AbstractContext.repr ctx)
 
 let _denote_universes_decl env evm trm (* of type universes_decl *) : _ * universe_context_type =
@@ -218,7 +218,7 @@ let denote_universes_entry env evm trm (* of type universes_entry *) : _ * UStat
   match args with
   | [] ->
     if constr_equall h cMonomorphic_entry then
-      evm, UState.Monomorphic_entry Univ.ContextSet.empty
+      evm, UState.Monomorphic_entry (Univ.ContextSet.empty, Univ.Level.Map.empty)
     else bad_term_verb trm "denote_universes_entry"
   | ctx :: [] -> if constr_equall h cPolymorphic_entry then
                    let evm, ctx = denote_ucontext env evm ctx in
@@ -285,7 +285,7 @@ let unquote_mutual_inductive_entry env evm trm (* of type mutual_inductive_entry
        in
        let priv = unquote_map_option unquote_bool priv in
        let ctx, univs = match univs with
-       | UState.Monomorphic_entry ctx ->
+       | UState.Monomorphic_entry (ctx, _) ->
           (* a template polymorphic entry now carries a universe context and
              a default instance, which a quoted entry does not record *)
           if template then
@@ -320,13 +320,13 @@ let declare_inductive (env: Environ.env) (evm: Evd.evar_map) (infer_univs : bool
       Evd.merge_universe_context_set Evd.UnivRigid evm ctx, mind
     else evm, mind
   in
-  let names = (UState.Monomorphic_entry Univ.ContextSet.empty, UnivNames.empty_binders) in
+  let names = (UState.Monomorphic_entry (Univ.ContextSet.empty, Univ.Level.Map.empty), UnivNames.empty_binders) in
   let primitive_expected =
     match mind.mind_entry_record with
     | Some (Some _) -> true
     | _ -> false
   in
-  let ind_kn = DeclareInd.declare_mutual_inductive_with_eliminations mind names [] in
+  let ind_kn = DeclareInd.declare_mutual_inductive_with_eliminations ~poly:PolyFlags.default mind names [] in
   if primitive_expected
   then begin
     let open Record.Data in
@@ -364,7 +364,7 @@ let rec run_template_program_rec ~opaque_access ~poly ?(intactic=false) (k : Con
       let name = unquote_ident (reduce_all env evm name) in
       let kind = Decls.IsAssumption Decls.Definitional in
       (* FIXME: better handling of evm *)
-      let empty_mono_univ_entry = UState.Monomorphic_entry Univ.ContextSet.empty, UnivNames.empty_binders in
+      let empty_mono_univ_entry = UState.Monomorphic_entry (Univ.ContextSet.empty, Univ.Level.Map.empty), UnivNames.empty_binders in
       Declare.declare_variable ~typing_flags:None ~name ~kind (SectionLocalAssum { typ; impl=Glob_term.Explicit; univs=empty_mono_univ_entry });
       let env = Global.env () in
       k ~st env evm (Lazy.force unit_tt)
