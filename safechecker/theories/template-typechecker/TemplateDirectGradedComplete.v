@@ -26,6 +26,9 @@ From Stdlib Require Import Lia.
 From MetaRocq.PCUIC Require Import PCUICSubstitution PCUICFixArgumentRelevance PCUICCtxInst PCUICInduction.
 From MetaRocq.SafeChecker Require Import TemplateDirectGradedDomains TemplateDirectGradedSort TemplateDirectGradedDataComplete TemplateDirectGradedProjection.
 From MetaRocq.PCUIC Require Import PCUICGlobalEnv.
+From MetaRocq.PCUIC Require Import PCUICUsageFix PCUICLiftSubst.
+From MetaRocq.SafeChecker Require Import TemplateDirectGradedRecursion TemplateDirectGradedFix
+  TemplateRecursiveTyping TemplateAnnotationSearch TemplateBidirectional.
 Import ComputationalSoundness.
 
 Section Runtime.
@@ -70,6 +73,21 @@ Definition field_input t :=
 Definition retained_domain A a :=
   field_input a || returns_data A || match A with tSort _ => true | _ => false end.
 
+Lemma retained_lift n A a : retained_domain A a = true -> retained_domain (lift0 n A) a = true.
+Proof.
+  assert (same : forall k, returns_data (lift n k A) = returns_data A).
+  { induction A; intros cutoff; cbn; try reflexivity; now apply IHA2. }
+  unfold retained_domain, lift0. rw same.
+  destruct A; cbn [lift]; trivial.
+Qed.
+
+Definition block_member (d : def sort term) (body_ok : bool) :=
+  supported d.(dtype) &&
+  match rec_grade d with
+  | MZero => supported d.(dbody)
+  | MMany => retained_domain d.(dtype) d.(dbody) && body_ok
+  end.
+
 Fixpoint runtime_fragment (t : term) : bool :=
   match t with
   | tRel _ | tConst _ _ | tSort _ => true
@@ -82,6 +100,8 @@ Fixpoint runtime_fragment (t : term) : bool :=
         check_spine δ (map (fun a => field_input a && runtime_fragment a) args)
     end
   | tProj _ _ _ _ c => runtime_fragment c
+  | tFix ds _ | tCoFix ds _ =>
+    forallb (fun d => block_member d (runtime_fragment d.(dbody))) ds
   | tUp _ _ A => runtime_fragment A
   | tLambda _ _ sb A _ b =>
     negb (Sort.is_sprop sb) && supported A && runtime_fragment b
@@ -445,6 +465,79 @@ Proof.
     Γ p u args s c md id cd pd _ decl hc proj sorted (prefix_finish (rec _ (hc, use) ok))).
 Qed.
 
+Definition block_inputs Γ ds : list direct_recursive_input :=
+  map (fun d : TB.def T.term =>
+    (d, ((fun _ : unit => infer_static settings d.(TB.dtype) (trans_local Γ)),
+      (fun Ξ => (input Ξ d.(TB.dbody)).2 (direct_grade d.(TB.dname))))))
+    (map template_erased_definition ds).
+
+Lemma block_types Γ ds
+    (types : All (on_def_type (lift_typing1 (typing Σ)) Γ) ds)
+    (ok : forallb (fun d => block_member d (runtime_fragment d.(dbody))) ds = true) :
+  All2 (fun i d => direct_inference_accepts Σ Γ d.(dtype) (i.2.1 tt)) (block_inputs Γ ds) ds.
+Proof.
+  induction types as [|d ds ty _ ih]; [constructor|].
+  cbn [forallb] in ok. apply Bool.andb_true_iff in ok as [head tail].
+  constructor; [|now apply ih]. unfold block_member in head.
+  apply Bool.andb_true_iff in head as [dom _].
+  exact (fragment_static_complete settings (recursive_declaration_type ty) dom).
+Qed.
+
+Lemma block_bodies Γ Ξ ds
+    (types : All (on_def_type (lift_typing1 (typing Σ)) Γ) ds)
+    (bodies : All (on_def_body (lift_typing1 (typing Σ)) Ξ Γ) ds)
+    (sub : All (fun d => subterm_complete (Γ ,,, Ξ) d.(dbody)) ds)
+    (ok : forallb (fun d => block_member d (runtime_fragment d.(dbody))) ds = true)
+    (used : forallb (fun d => usage Σ (context_grades (Γ ,,, Ξ)) (rec_grade d) d.(dbody)) ds = true) :
+  All2 (fun i d => direct_check_accepted Σ (Γ ,,, Ξ) d.(dbody)
+      (i.2.2 (trans_local (Γ ,,, Ξ)))) (block_inputs Γ ds) ds.
+Proof.
+  induction types as [|d ds ty _ ih] in bodies, sub, ok, used |- *; [constructor|].
+  depelim bodies. depelim sub.
+  cbn [forallb] in ok, used.
+  apply Bool.andb_true_iff in ok as [head rest]. apply Bool.andb_true_iff in used as [use tail].
+  constructor; [|now apply ih].
+  unfold block_member in head. apply Bool.andb_true_iff in head as [_ head].
+  change (direct_check_accepted Σ (Γ ,,, Ξ) d.(dbody) (argument (Γ ,,, Ξ) d.(dbody) (direct_grade d.(dname)))).
+  rw (direct_grade_spec _ _ (recursive_declaration_relevance ty)).
+  change (direct_check_accepted Σ (Γ ,,, Ξ) d.(dbody) (argument (Γ ,,, Ξ) d.(dbody) (rec_grade d))).
+  destruct (rec_grade d).
+  - exact (static_argument (unlift_TermTyp o) head).
+  - apply Bool.andb_true_iff in head as [data frag].
+    apply (retained_argument_complete (unlift_TermTyp o)).
+    + now apply retained_lift.
+    + apply prefix_finish. eapply s; [exact (unlift_TermTyp o, use)|exact frag].
+Qed.
+
+Lemma block_accepts Γ (co : bool) ds n d
+    (local : wf_local Σ Γ)
+    (types : All (on_def_type (lift_typing1 (typing Σ)) Γ) ds)
+    (bodies : All (on_def_body (lift_typing1 (typing Σ)) (fix_context ds) Γ) ds)
+    (guarded : if co then cofix_guard Σ Γ ds /\ wf_cofixpoint Σ ds
+               else fix_guard Σ Γ ds /\ wf_fixpoint Σ ds)
+    (sel : nth_error ds n = Some d)
+    (sub : All (fun x => subterm_complete (Γ ,,, fix_context ds) x.(dbody)) ds)
+    (ok : forallb (fun x => block_member x (runtime_fragment x.(dbody))) ds = true)
+    (slot : co || rec_guards ds = true)
+    (entry : available (rec_grades ds) n = true)
+    (used : recursive_bodies Σ (context_grades Γ) ds = true) :
+  @direct_graded_recursive declarations (template_universes Σ) backend guard
+    (trans_local Γ) co (block_inputs Γ ds) n ↦ Some (trans d.(dtype)).
+Proof.
+  assert (erased : direct_recursive_definitions (block_inputs Γ ds) =
+    map template_erased_definition ds).
+  { unfold direct_recursive_definitions, block_inputs. now rw map_map map_id. }
+  assert (checks : direct_rec_allowed co (direct_recursive_definitions (block_inputs Γ ds)) n = true).
+  { unfold direct_rec_allowed. rw erased (direct_rec_grades_sound Γ ds types) entry.
+    destruct co; [reflexivity|]. exact (direct_rec_guards_complete Γ ds types slot). }
+  unfold direct_graded_recursive. rw checks.
+  refine (direct_recursive_accepts wfΣ hInj hHeads hNorm hComparison translated conversion
+    guard settings.(direct_complete_guard_total) Γ co _ ds n d local erased types bodies
+    guarded sel (block_types Γ ds types ok) (block_bodies Γ _ ds types bodies sub ok _)).
+  unfold context_grades, app_context. rw map_app.
+  unfold recursive_bodies in used. rw -grades_fix_context in used. exact used.
+Qed.
+
 Lemma fragment_prefix_complete {Γ t A} (ht : graded_typing Σ Γ MMany t A)
     (ok : runtime_fragment t = true) : prefix_ready Γ t.
 Proof.
@@ -500,6 +593,28 @@ Proof.
   - destruct ht as [ty use]. cbn [usage at_grade runtime_usage runtime_usage_in] in use.
     apply Bool.andb_true_iff in use as [allowed used].
     exact (prefix_projection ty allowed (ih Γ _) used ok).
+  - destruct ht as [ty use].
+    destruct (inversion_tFix (wfΣ := wfΣ) ty)
+      as [d [local [guarded [sel [types [bodies [wfblock obligations]]]]]]].
+    cbn [usage at_grade runtime_usage runtime_usage_in] in use.
+    rw !Bool.andb_true_iff in use. destruct use as [[slots entry] used].
+    pose proof (fixterm := type_Fix Σ Γ _ _ d local guarded sel types bodies wfblock obligations).
+    destruct (annotated_typing_boundary (wfΣ := wfΣ) fixterm) as [r sorted].
+    eexists _, _, r. split; [exact (sq ((fixterm, sorted), raise_refl Σ Γ _))|].
+    refine (block_accepts Γ false _ _ d local types bodies (conj guarded wfblock) sel _ ok slots entry used).
+    clear -ih. generalize (Γ ,,, fix_context mfix). intro Ξ.
+    induction mfix as [|def ds tail]; constructor; [exact (ih Ξ def.(dbody))|exact tail].
+  - destruct ht as [ty use].
+    destruct (inversion_tCoFix (wfΣ := wfΣ) ty)
+      as [d [local [guarded [sel [types [bodies wfblock]]]]]].
+    cbn [usage at_grade runtime_usage runtime_usage_in] in use.
+    apply Bool.andb_true_iff in use as [entry used].
+    pose proof (cofixterm := type_CoFix Σ Γ _ _ d local guarded sel types bodies wfblock).
+    destruct (annotated_typing_boundary (wfΣ := wfΣ) cofixterm) as [r sorted].
+    eexists _, _, r. split; [exact (sq ((cofixterm, sorted), raise_refl Σ Γ _))|].
+    refine (block_accepts Γ true _ _ d local types bodies (conj guarded wfblock) sel _ ok eq_refl entry used).
+    clear -ih. generalize (Γ ,,, fix_context mfix). intro Ξ.
+    induction mfix as [|def ds tail]; constructor; [exact (ih Ξ def.(dbody))|exact tail].
 Qed.
 
 Theorem runtime_fragment_complete {Γ t A} (ht : graded_typing Σ Γ MMany t A)
