@@ -1,3 +1,4 @@
+From MetaRocq.SafeChecker Require Import TemplateArgumentKeys.
 From MetaRocq.TemplatePCUIC Require Import TemplateNatLiteralComparison.
 (* Distributed under the terms of the MIT license. *)
 From MetaRocq.PCUIC Require Import PCUICPrimitiveFree.
@@ -126,9 +127,9 @@ Definition template_partial_structure (x y : Ast.term) : bool :=
       eqb k k' &&& template_partial_shortcut t t' &&& template_partial_shortcut A A'
   | tProd na A B, tProd na' A' B'
   | tLambda na A B, tLambda na' A' B' =>
-      eqb na.(binder_relevance) na'.(binder_relevance) &&& template_partial_shortcut A A' &&& template_partial_shortcut B B'
+      eqb (binder_key na) (binder_key na') &&& template_partial_shortcut A A' &&& template_partial_shortcut B B'
   | tLetIn na b A t, tLetIn na' b' A' t' =>
-      eqb na.(binder_relevance) na'.(binder_relevance) &&& template_partial_shortcut b b' &&& template_partial_shortcut A A' &&& template_partial_shortcut t t'
+      eqb (binder_key na) (binder_key na') &&& template_partial_shortcut b b' &&& template_partial_shortcut A A' &&& template_partial_shortcut t t'
   | tApp f args, tApp f' args' =>
       template_partial_shortcut f f' &&& lazy_forallb2 template_partial_shortcut args args'
   | tConst c u, tConst c' u' => eqb c c' &&& eqb u u'
@@ -327,13 +328,13 @@ Lemma template_partial_shortcut_product_components na A B nb D E
    template_partial_shortcut B E = true.
 Proof.
  change ((if TemplateSyntaxEquality.eqb_template_term (Ast.tProd na A B) (Ast.tProd nb D E) then true else
-   if (if eqb na.(binder_relevance) nb.(binder_relevance) then template_partial_shortcut A D else false)
+   if (if eqb (binder_key na) (binder_key nb) then template_partial_shortcut A D else false)
    then template_partial_shortcut B E else false) = true) in accepted.
  destruct (TemplateSyntaxEquality.eqb_template_term (Ast.tProd na A B) (Ast.tProd nb D E)) eqn:same.
  - apply (@ReflectEq.eqb_eq Ast.term template_term_reflect) in same.
    injection same as -> -> ->. split; [reflexivity|].
    split; apply template_partial_shortcut_reflexive.
- - destruct (eqb na.(binder_relevance) nb.(binder_relevance)) eqn:names; [|discriminate].
+ - destruct (eqb (binder_key na) (binder_key nb)) eqn:names; [|discriminate].
    destruct (template_partial_shortcut A D) eqn:domains; [|discriminate].
    split; [exact (ReflectEq.eqb_eq _ _ names)|]. exact (conj eq_refl accepted).
 Qed.
@@ -435,19 +436,19 @@ Proof.
  pose proof (template_type_origin_right_common wfΣ parent) as [right_common_product].
  rw left_shape in left_typed. rw right_shape in right_typed, right_common_product.
  unfold template_split_type_agreement. rw left_shape right_shape.
- destruct (eqb na.(binder_relevance) nb.(binder_relevance)) eqn:binders.
+ destruct (eqb (binder_key na) (binder_key nb)) eqn:binders.
  2: {
    assert (shortcut : template_partial_shortcut (trans (tProd na sa sb A B))
      (trans (tProd nb sc sd D E)) = false).
    { destruct (template_partial_shortcut _ _) eqn:checked; [|reflexivity].
      destruct (template_partial_shortcut_product_components _ _ _ _ _ _ checked) as [annots _].
-     change (na.(binder_relevance) = nb.(binder_relevance)) in annots.
+     change (binder_key na = binder_key nb) in annots.
      rw annots ReflectEq.eqb_refl in binders. discriminate. }
    exists false. split.
    - apply template_backend_compare_products; [exact shortcut|]. rw binders. constructor.
    - split; [discriminate|]. intros [chain].
      destruct (PCUICSafeConversionElChains.chain_products_domains wfΣ hNorm hInj left_typed right_common_product chain) as [annots _].
-     change (na.(binder_relevance) = nb.(binder_relevance)) in annots.
+     change (binder_key na = binder_key nb) in annots.
      rw annots ReflectEq.eqb_refl in binders. discriminate. }
  pose proof (ReflectEq.eqb_eq _ _ binders) as annots.
  pose (domain_request := template_contextual_types wfΣ
@@ -1160,19 +1161,19 @@ Proof.
    apply ReflectEq.eqb_eq in structural. subst n0. exact (join_refl _ _ left right).
  - cbn [trans template_partial_structure] in structural.
    apply ReflectEq.eqb_eq in structural. subst u. exact (join_refl _ _ left right).
- - change (eqb n.(binder_relevance) na.(binder_relevance) &&
+ - change (eqb (binder_key n) (binder_key na) &&
      template_partial_shortcut (trans t1) (trans other1) &&
      template_partial_shortcut (trans t2) (trans other2) = true) in structural.
    apply andb_true_iff in structural as [prefix bodies].
    apply andb_true_iff in prefix as [names domains]. apply ReflectEq.eqb_eq in names.
    exact (join_product wfΣ names (IHt1 _ _ _ domains) (IHt2 _ _ _ bodies) _ _ left right).
- - change (eqb n.(binder_relevance) na.(binder_relevance) &&
+ - change (eqb (binder_key n) (binder_key na) &&
      template_partial_shortcut (trans t1) (trans other1) &&
      template_partial_shortcut (trans t3) (trans other3) = true) in structural.
    apply andb_true_iff in structural as [prefix bodies].
    apply andb_true_iff in prefix as [names domains]. apply ReflectEq.eqb_eq in names.
    exact (join_lambda wfΣ names (IHt1 _ _ _ domains) (IHt3 _ _ _ bodies) _ _ left right).
- - change (eqb n.(binder_relevance) na.(binder_relevance) &&
+ - change (eqb (binder_key n) (binder_key na) &&
      template_partial_shortcut (trans t1) (trans other1) &&
      template_partial_shortcut (trans t2) (trans other2) &&
      template_partial_shortcut (trans t3) (trans other3) = true) in structural.
@@ -1576,7 +1577,7 @@ Proof.
  (* Only the product/product branch observes the supplied sorts. *)
  destruct left_type; try exact rest'.
  destruct right_type; try exact rest'.
- destruct (eqb (binder_relevance na) (binder_relevance na0)) eqn:names; [|exact rest'].
+ destruct (eqb (binder_key na) (binder_key na0)) eqn:names; [|exact rest'].
  eapply template_split_bind_transport; [|exact rest'].
  intros f headed_left rest''.
  eapply template_split_bind_transport; [|exact rest''].
@@ -1777,6 +1778,8 @@ Record template_split_declared_argument_view Γ a args tel n
  declared_argument_relevance :
    Sort.is_sprop (template_relevance_sort declared_argument_name.(binder_relevance)) =
    Sort.is_sprop declared_argument_sort;
+ declared_argument_keys : argument_keys tel =
+   binder_key declared_argument_name :: argument_keys declared_argument_tail;
  declared_argument_tail_relevances : template_split_telescope_relevances declared_argument_tail;
  declared_argument_certificate : C.deep_normal Σ Γ a declared_argument_form
    declared_argument_domain declared_argument_domain_form declared_argument_sort;
@@ -1801,6 +1804,7 @@ Proof.
      * cbn [List.rev]. rw it_mkProd_or_LetIn_app.
        apply template_backend_whnf_product.
      * exact (Forall_inv flags eq_refl).
+     * reflexivity.
      * exact (Forall_inv_tail flags).
      * change (csize source2 + csize source3 <
          S (csize source1 + csize source2 + csize source3)). lia.
@@ -1808,7 +1812,7 @@ Proof.
      { change (S (csize source) <= S budget) in bounded. lia. }
      destruct (ih Γ a args _ _ source s0 (subst [b] #|Δ| T) tail_bound
        (template_split_telescope_relevances_subst [b] 0 Δ (Forall_inv_tail flags)))
-       as [nb r D tail R nx nD ns exposed relevance remaining argument rest smaller].
+       as [nb r D tail R nx nD ns exposed relevance keys remaining argument rest smaller].
      refine {| declared_argument_name := nb; declared_argument_sort := r;
        declared_argument_domain := D; declared_argument_tail := tail;
        declared_argument_result := R; declared_argument_certificate := argument;
@@ -1818,6 +1822,7 @@ Proof.
        rw -(trans_subst _ [b] 0) template_split_subst_products.
        exact exposed.
      * exact relevance.
+     * now rw argument_keys_subst in keys.
      * exact remaining.
      * change (csize argument + csize rest < S (csize source)). lia.
 Qed.
@@ -2244,6 +2249,7 @@ Theorem template_split_declared_prefix_agreement tel :
  ∥ wf_local Σ (Γ ,,, Ξ ,,, List.rev tel) ∥ ->
  ∥ ctx_inst (typing Σ) Γ args' (subst_telescope values' 0 tel) ∥ ->
  template_split_telescope_relevances ownTel ->
+ argument_keys tel = argument_keys ownTel ->
  csize left + csize right <= comparison_forest_size evidence.1 ->
  exists answer, exec (TemplateSplit.arguments (trans_local Γ) (trans_local Δ)
    (trans (subst0 values (it_mkProd_or_LetIn (List.rev tel) s T)))
@@ -2253,7 +2259,7 @@ Theorem template_split_declared_prefix_agreement tel :
    (All2 (fun a b => template_partial_shortcut (trans a) (trans b) = true) args args' -> answer = true).
 Proof.
  induction tel as [|[binder [value|] A sd] tel ih];
-   intros Ξ values values' args args' n m ownTel left right s T r U prefix local common relR bounded;
+   intros Ξ values values' args args' n m ownTel left right s T r U prefix local common relR keys bounded;
    destruct args as [|a args], args' as [|b args'].
  all: try solve [exists false; split; [constructor|split;
    [split; [discriminate|intros [walk];
@@ -2279,7 +2285,7 @@ Proof.
      (a :: args) (b :: args') _ _ ownTel tailL right s T r U
      (prefix_extend_def (sq wfΣ) prefix (prefix_head_let local))
      (prefix_tail_wf local)
-     (ctx_inst_prefix_move (ctx_inst_def_tail (ctx_inst_cons_move common))) relR tail_bound)
+     (ctx_inst_prefix_move (ctx_inst_def_tail (ctx_inst_cons_move common))) relR keys tail_bound)
      as [answer [continued [sound shortcuts]]].
    exists answer. split.
    + rw template_telescope_product_cons.
@@ -2300,7 +2306,8 @@ Proof.
    change (S (csize source1 + csize source2 + csize source3) = csize left) in sizeL.
    destruct (template_split_declared_argument_view_of declarations universes
      Δ b args' ownTel m right r U relR)
-     as [nb sb B tailR UR ny nB ms exposedR relevanceR remainingR argumentR restR smallerR].
+     as [nb sb B tailR UR ny nB ms exposedR relevanceR keysR remainingR argumentR restR smallerR].
+   rewrite keysR in keys. injection keys as relKey gradeKey restKeys.
    assert (argument_lower : csize source2 + csize argumentR < comparison_forest_size evidence.1).
    { eapply Nat.lt_le_trans; [|exact bounded]. rw -sizeL. lia. }
    destruct (template_split_prefix_argument_agreement declarations evidence earlier wfΣ
@@ -2321,16 +2328,10 @@ Proof.
      - symmetry. destruct local as [typed]. exact (prefix_head_relevance typed).
      - symmetry. exact relevanceR.
      - exact compared. }
-   assert (names : eqb binder.(binder_relevance) nb.(binder_relevance) = true).
-   { assert (same : binder.(binder_relevance) = nb.(binder_relevance)).
-     { apply template_split_relevance_sort_injective.
-     pose proof (related := template_split_argument_relevance wfΣ hInj hNorm
-       Γ Δ a b _ B sd sb _ _ _ _ source2 argumentR contexts
-       (prefix_right_head (sq wfΣ) prefix (prefix_head_sorted local)
-         (ctx_inst_ass_head (ctx_inst_cons_move common)))).
-     rw relevanceR. destruct local as [typed]. rw (prefix_head_relevance typed).
-       exact related. }
-     rw same ReflectEq.eqb_refl. reflexivity. }
+   assert (names : eqb (binder_key binder) (binder_key nb) = true).
+   { now unfold binder_key; rw relKey gradeKey ReflectEq.eqb_refl. }
+   assert (remaining_keys : argument_keys tel = argument_keys (subst_telescope [b] 0 tailR)).
+   { now rw argument_keys_subst. }
    assert (shortcut_answer : template_partial_shortcut (trans a) (trans b) = true -> answer = true).
    { intro shortcut. exact (template_split_shortcut_answer declarations universes _ _ _ _ _ _ _ _ _ compared shortcut). }
    destruct answer.
@@ -2344,7 +2345,7 @@ Proof.
        args args' _ _ _ tailL restR s T r (subst [b] #|tailR| UR)
        (extend eq_refl) (prefix_tail_wf local)
        (ctx_inst_prefix_move (ctx_inst_ass_tail (ctx_inst_cons_move common)))
-       (template_split_telescope_relevances_subst [b] 0 tailR remainingR) tail_bound)
+       (template_split_telescope_relevances_subst [b] 0 tailR remainingR) remaining_keys tail_bound)
        as [last [continued [sound shortcuts]]].
      exists last. split.
      * rw template_telescope_product_cons.
@@ -2380,6 +2381,7 @@ Corollary template_split_declared_arguments_from_shared_order tel ownTel args ar
  (localL : wf_local Σ (Γ ,,, List.rev tel))
  (localR : wf_local Σ (Δ ,,, List.rev ownTel))
  (common : ctx_inst (typing Σ) Γ args' tel)
+ (keys : argument_keys tel = argument_keys ownTel)
  (bounded : csize left + csize right <= comparison_forest_size evidence.1) :
  exists answer, exec (TemplateSplit.arguments (trans_local Γ) (trans_local Δ)
    (trans (it_mkProd_or_LetIn (List.rev tel) s T))
@@ -2394,7 +2396,7 @@ Proof.
  { now rw same_size. }
  destruct (template_split_declared_prefix_agreement tel [] [] [] args args' n m ownTel
    source right s T r U conv_subslet2_empty (sq localL) (ctx_inst_empty_move (sq common))
-   (template_split_telescope_relevances_typed ownTel Δ localR) bound)
+   (template_split_telescope_relevances_typed ownTel Δ localR) keys bound)
    as [answer [computed [sound shortcuts]]].
  exists answer. split.
  - now rw subst_empty in computed.
@@ -2811,8 +2813,8 @@ Proof.
    pose proof (domain := C.deep_type_has_type Σ _ _ _ _ (C.deep_normal_boundary Σ _ _ _ _ _ _ argL)).
    destruct (template_split_spine_argument_common wfΣ hInj hNorm Γ Δ h k na sa sb D E nb sc sd F G sT sU
      b.(aa_arg) contexts heads headL headR productL productR domain typedR) as [names common].
-   assert (namesb : eqb na.(binder_relevance) nb.(binder_relevance) = true).
-   { change (na.(binder_relevance) = nb.(binder_relevance)) in names. rw names. apply ReflectEq.eqb_refl. }
+   assert (namesb : eqb (binder_key na) (binder_key nb) = true).
+   { change (binder_key na = binder_key nb) in names. rw names. apply ReflectEq.eqb_refl. }
    assert (argument_lower : csize argL + csize argR < comparison_forest_size evidence.1) by lia.
    destruct (template_split_retained_argument_agreement declarations evidence earlier_values
      Γ Δ a.(aa_arg) b.(aa_arg) D F sa sc nD nF nx ny argL argR contexts common
