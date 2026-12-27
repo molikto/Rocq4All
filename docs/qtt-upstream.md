@@ -938,6 +938,32 @@ The set-model consistency corollaries do not need these comparison hypotheses.
   `--runtime` path for usage checking in the supported fragment. The set-model
   build below excludes the historical `Legacy` tree and its test suites.
 
+## Inherited Rocq and Lean constructs not targeted by QTT
+
+Because this branch threads `{0, ω}` through `Rocq4All`'s shared AST,
+conversion relation and checkers rather than defining a separate QTT
+kernel syntax, several Rocq- or Lean-specific constructs that a standalone
+QTT language would omit still appear in the proofs. Each construct is
+either handled in the PCUIC metatheory (because existing typing or
+reduction rules can produce or traverse it) or fenced off at the
+`--runtime` boundary so upstream static builds remain intact.
+
+| Inherited construct | Origin | Treatment in PCUIC & erasure proofs | Treatment in `checker.exe --runtime` |
+| --- | --- | --- | --- |
+| Inline `let` definitions (`vdef`) inside `Inductive` / `Record` telescopes | Rocq records and constructors with computed fields (absent in Lean) | Handled in [`check_lets`](../pcuic/theories/Typing/PCUICGlobalUsage.v), [`PCUICUsageIota.v`](../pcuic/theories/Conversion/PCUICUsageIota.v) and [`PCUICRuntimeCases.v`](../pcuic/theories/Conversion/PCUICRuntimeCases.v); forces `runtime_usage` on `tCase` to check `p.(pparams)` because iota reduction recomputes branch `let` fields from the match predicate's parameters rather than the constructor's stored arguments | Fenced off at declaration checking: [`graded_block_fields`](../safechecker/theories/template-typechecker/TemplateDirectGradedBlock.v) requires assumption-only parameter, index and constructor telescopes |
+| Coinductive blocks and `tCoFix` corecursion | Rocq `CoInductive` / `cofix` (absent in Lean and upstream `setmodel`) | Handled through [`PCUICUsageFix.v`](../pcuic/theories/Conversion/PCUICUsageFix.v), weak-head preservation, and projection-forced unfolding (`force_cofix` in [`PCUICRuntimeMachine.v`](../pcuic/theories/Conversion/PCUICRuntimeMachine.v)) | Rejected by `ElimGuard` ([`TemplateGradedElimGuard.v`](../safechecker/theories/pipeline/TemplateGradedElimGuard.v)) |
+| Explicit Tarski universe and arity lifts (`tUp`, `tUpA`) and inductive variance | Rocq universe cumulativity (absent in non-cumulative kernels) | `tUp` is transparent to `runtime_usage` and preserved across `conv_up_refl`, `conv_up_up` and `conv_up_prod` ([`PCUICUsageReduction.v`](../pcuic/theories/Conversion/PCUICUsageReduction.v)) because `Template` erases `tUp`, so ignoring lifted payloads would smuggle `@0` variables; [`PCUICArityRaise.v`](../pcuic/theories/Conversion/PCUICArityRaise.v) enforces `eq_binder_annot` across `Raise`. `tUpA` fails closed in `@ω` positions | `tUp` sort cumulativity is recovered on retained type codes ([`TemplateDirectGradedSort.v`](../safechecker/theories/template-typechecker/TemplateDirectGradedSort.v)); computational `tUpA` lifts are rejected |
+| Dual propositional sorts (`Prop` vs `SProp`) and relevance flags | Rocq's split between proof-relevant impredicative `Prop` and definitional-irrelevance `SProp` | Because PCUIC shares `Relevant` between `Prop` and `Type` and reserves `Irrelevant` for `SProp`, automatic sort-based erasure applies only to `SProp` (requiring the `result_grade` effective-mode split in [`PCUICResultSafety.v`](../pcuic/theories/Conversion/PCUICResultSafety.v)), while `Prop` binders follow explicit `MZero` / `MMany` grades | Same rule, plus [`retry_proof`](../safechecker/theories/template-typechecker/TemplateDirectGradedProof.v) static fallback for `SProp`-valued lambdas and calls |
+| Kernel `tEvar` holes and `tVar` named section variables | Rocq interactive proofs and `Section` quoting | Bare `tEvar` and `tVar` fail closed (`false`) in `runtime_usage`; [`PCUICEvars.v`](../pcuic/theories/Typing/PCUICEvars.v) separately models a grade-checked hole store prior to kernel checking | Rejected unless already resolved before export |
+| Raw `Ast.tCast` wrappers and `template_adaptation` syntax rewrites | Rocq `vm_compute` / `native_compute` cast nodes and partial-constructor adaptation | Absent from annotated PCUIC; lives in the `Template` static bridge | Syntax-changing adaptations are rejected in [`TemplateDirectGradedStatic.v`](../safechecker/theories/template-typechecker/TemplateDirectGradedStatic.v) and `@ω` runtime inference so checked terms match runtime guard slots |
+| Hardware primitives (`tPrim`, retroknowledge), Lean quotients (`cst_quot`) and kernel literals (`tNat`, `tStr`) | Rocq `int63`/`float`/`string`/`array` and Lean `Quot` / literal nodes | Retained in static typing and conversion with `cst_mult` metadata; fail closed (`false`) in `@ω` `runtime_usage` | Excluded from `--runtime` and `environment_fragment` |
+
+A standalone QTT compiler targeting `--runtime` as an external reference
+verifier can omit all seven constructs above — sticking to assumption-only
+inductives, explicit `@0` / `@ω` binder and constant grades (with or
+without `SProp`), saturated constructors, eliminator recursion, and
+resolved closed terms.
+
 ## Reproduce
 
 Tested with Rocq 9.4+alpha and OCaml 4.14.2. From the repository root,

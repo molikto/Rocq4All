@@ -6,7 +6,9 @@ use [`pipeline/checker.exe --runtime INPUT.ndjson`](docs/qtt-upstream.md#raw-run
 to check runtime usage with the last declaration as the entry point.
 [Runtime completeness](docs/qtt-upstream.md#runtime-completeness-from-terms-to-exports)
 describes which graded programs the checker provably accepts and the
-kernel assumptions used in both directions.
+kernel assumptions used in both directions, and
+[inherited Rocq/Lean constructs](docs/qtt-upstream.md#inherited-rocq-and-lean-constructs-not-targeted-by-qtt)
+lists upstream features carried by the proofs that a standalone QTT target does not need to implement.
 
 Rocq4All is a verified type checker for the type theories of
 [Lean](https://lean-lang.org/) and [Rocq](https://rocq-prover.org/),
